@@ -1,3 +1,4 @@
+import { derived } from "./analysis";
 import type { Mino } from "@haelp/teto/engine";
 import type { PlayerSimulator, ReplayKey } from "./engine";
 import { EDGE, type CustomSkin } from "./skin";
@@ -13,6 +14,8 @@ export interface RenderSettings {
   ghostOpacity: number; // 0 .. 0.6
   showKeys: boolean;
   showStats: boolean;
+  moreStats: boolean; // APP and DS/S as well
+  showMarkers: boolean; // big moments on the time bar
   boardBounce: boolean;
   showAttackBeams: boolean;
 }
@@ -23,6 +26,8 @@ export const DEFAULT_RENDER_SETTINGS: RenderSettings = {
   ghostOpacity: 0.3,
   showKeys: false,
   showStats: true,
+  moreStats: true,
+  showMarkers: true,
   boardBounce: true,
   showAttackBeams: true
 };
@@ -370,7 +375,7 @@ export class BoardRenderer {
 
     const left = wellX - 0.32 * c;
     this.#callout(s.sim, left, wellY + 6.9 * c, c, frame, "right");
-    if (set.showStats) this.#sideStats(s, left, nextX + 0.35 * c, wellY, c, col);
+    if (set.showStats) this.#sideStats(s, left, nextX + 0.35 * c, wellY, c, col, set.moreStats);
     this.#boardNumbers(s.sim, boardX, wellY, c, frame);
     if (set.showKeys) this.#keys(s.sim, boardX, wellY + 21.75 * c, 10 * c, 1.2 * c, frame);
     return { boardX, boardTopY: wellY, boardH: 20 * c, railX, cell: c };
@@ -411,7 +416,7 @@ export class BoardRenderer {
       cy += 1.5 * c;
     }
     if (set.showStats) {
-      this.#rowStats(s, x, cy, w, c, col);
+      this.#rowStats(s, x, cy, w, c, col, set.moreStats);
       cy += 2.5 * c;
     }
     // Callouts sit under the board when the phone is tall enough; otherwise over the top rows.
@@ -812,7 +817,7 @@ export class BoardRenderer {
     ];
   }
 
-  #sideStats(s: PlayerCanvasSlot, rightX: number, vsX: number, wellY: number, c: number, col: string) {
+  #sideStats(s: PlayerCanvasSlot, rightX: number, vsX: number, wellY: number, c: number, col: string, more: boolean) {
     const rows = this.#statRows(s);
     rows.forEach((r, i) => {
       const y = wellY + (19.75 - (rows.length - 1 - i) * 2.33) * c;
@@ -823,19 +828,25 @@ export class BoardRenderer {
       const [b, d] = s.sim.getLiveStats().vs.toFixed(2).split(".");
       this.#text("VS SCORE", vsX, wellY + 16.95 * c, 0.68 * c, col, { weight: 0.04, spacing: 0.05 * c });
       this.#bigSmall(b, `.${d}`, vsX, wellY + 18.15 * c, c, col, "left");
+      if (more) {
+        const { app, dss } = derived(s.sim.getLiveStats());
+        this.#text(`APP ${app.toFixed(2)}`, vsX, wellY + 19 * c, 0.68 * c, col, { weight: 0.04, spacing: 0.03 * c });
+        this.#text(`DS/S ${dss.toFixed(2)}`, vsX, wellY + 19.8 * c, 0.68 * c, col, { weight: 0.04, spacing: 0.03 * c });
+      }
     }
   }
 
-  #rowStats(s: PlayerCanvasSlot, x: number, y: number, w: number, c: number, col: string) {
+  #rowStats(s: PlayerCanvasSlot, x: number, y: number, w: number, c: number, col: string, more: boolean) {
     const st = s.sim.getLiveStats();
     const cols = [
       { l: "PIECES", b: st.pps.toFixed(2), u: "/S" },
       { l: "ATTACK", b: st.apm.toFixed(0), u: "/M" },
-      { l: "VS SCORE", b: st.vs.toFixed(0), u: "" }
+      { l: more ? "VS" : "VS SCORE", b: st.vs.toFixed(0), u: "" },
+      ...(more ? [{ l: "APP", b: derived(st).app.toFixed(2), u: "" }] : [])
     ];
-    const k = Math.max(c, 14);
+    const k = more ? Math.max(c * 0.84, 11.5) : Math.max(c, 14);
     cols.forEach((q, i) => {
-      const cx = x + (w * (i + 0.5)) / 3;
+      const cx = x + (w * (i + 0.5)) / cols.length;
       this.#text(q.l, cx, y + 0.62 * k, 0.56 * k, col, { align: "center", weight: 0.03, spacing: 0.03 * k });
       const bw = this.#measure(q.b, 1.05 * k);
       const uw = q.u ? this.#measure(q.u, 0.62 * k) : 0;

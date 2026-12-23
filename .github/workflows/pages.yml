@@ -19,7 +19,7 @@ concurrency:
 jobs:
   deploy:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     environment:
       name: github-pages
       url: ${{ steps.deploy.outputs.page_url }}
@@ -49,6 +49,9 @@ jobs:
       # Falls back to the ranking snapshot in the repository when TETR.IO cannot be reached
       - name: Refresh ranking and recent matches
         run: npm run sync
+        env:
+          # A code push reuses the ranking on the site if it is recent; the scheduled runs always fetch
+          SYNC_MAX_AGE_H: ${{ github.event_name == 'push' && '6' || '0' }}
         continue-on-error: true
       - run: npm run typecheck
       - run: npm run build

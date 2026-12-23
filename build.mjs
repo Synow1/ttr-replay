@@ -88,6 +88,8 @@ if (b > 0) {
 }
 
 fs.mkdirSync(path.join(root, "dist"), { recursive: true });
+const ranking = path.join(root, "directory.json"); // lets the next deploy reuse a fresh ranking
+if (fs.existsSync(ranking)) fs.copyFileSync(ranking, path.join(root, "dist/directory.json"));
 const outPath = path.join(root, "dist/index.html");
 fs.writeFileSync(outPath, outHtml, "utf8");
 

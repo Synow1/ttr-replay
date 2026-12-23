@@ -11,13 +11,22 @@ export interface DirectoryPlayer {
   id: string;
   u: string;
   c: string;
-  s: number; // global standing (0 if unranked / Z)
+  s: number; // global standing (0 if none, e.g. hidden rank)
   r: string; // rank lowercase: x+, x, u, ss, ..., z
   tr: number;
   apm: number;
   pps: number;
   vs: number;
   av: number; // avatar_revision
+  gx?: number; // GXE
+  gl?: number; // Glicko
+  rd?: number; // its deviation
+  gp?: number; // games played
+  gw?: number; // games won
+  br?: string; // best rank
+  pr?: string; // the rank their TR would give (hidden rank only)
+  s1?: number; // placement in season 1
+  last?: string; // day of the latest league game
   tl: DirectoryTLMatch[];
   s40: Directory40L | null;
 }
@@ -66,12 +75,32 @@ const RANK_STYLES: Record<string, RankStyle> = {
   "c-": { label: "C-", fg: "#8963d6", bg: "rgba(108, 68, 184, 0.16)", border: "#603ca6" },
   "d+": { label: "D+", fg: "#bd8bb3", bg: "rgba(164, 110, 152, 0.16)", border: "#8f5f85" },
   d: { label: "D", fg: "#a87e9e", bg: "rgba(140, 98, 130, 0.16)", border: "#7a5371" },
-  z: { label: "Z", fg: "#a19bb0", bg: "rgba(161, 155, 176, 0.14)", border: "#524c63" }
+  z: { label: "?", fg: "#a19bb0", bg: "rgba(161, 155, 176, 0.14)", border: "#524c63" }
 };
 
 export function getRankStyle(rank: string): RankStyle {
   const key = (rank || "z").toLowerCase();
   return RANK_STYLES[key] || RANK_STYLES.z;
+}
+
+/** TETR.IO shows "?" and no standing while a rating is too uncertain, although the TR is still there. */
+export function isHidden(p: DirectoryPlayer): boolean {
+  return p.r === "z" && p.s === 0 && p.tr > 0;
+}
+
+/** Where a hidden player's TR would put them, or 0 if that is below the ranked players we know. */
+export function estimatedPlace(all: DirectoryPlayer[], p: DirectoryPlayer): number {
+  if (!isHidden(p)) return 0;
+  let last = 0;
+  let above = 0;
+  let low = Infinity;
+  for (const q of all) {
+    if (q.s <= 0 || q.s > 100) continue;
+    last = Math.max(last, q.s);
+    low = Math.min(low, q.tr);
+    if (q.tr > p.tr) above++;
+  }
+  return last && p.tr >= low ? above + 1 : 0;
 }
 
 export function getAvatarUrl(p: { id: string; av?: number }): string {

@@ -51,6 +51,7 @@ export interface ParsedRoundPlayer {
   endOptions: Record<string, any>;
   fullInitialG?: number;
   summary: PlayerRoundSummary;
+  stats: any; // the official client's own counters for this round, as stored in the file
 }
 
 export interface ParsedRound {
@@ -283,7 +284,8 @@ export function parseReplayJSON(raw: any): ParsedReplay {
               options: opts,
               endOptions: {},
               fullInitialG: fullEv?.data?.game?.g,
-              summary
+              summary,
+              stats
             }
           ]
         }
@@ -410,7 +412,8 @@ export function parseReplayJSON(raw: any): ParsedReplay {
         options: opts,
         endOptions: endOpts,
         fullInitialG: fullEv?.data?.game?.g,
-        summary
+        summary,
+        stats: rawP.replay?.results?.stats || stats
       });
     }
 

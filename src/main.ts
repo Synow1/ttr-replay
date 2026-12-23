@@ -1,11 +1,15 @@
 import { archivedReplayText, loadArchive, type ArchivedReplay } from "./archive";
+import { analyzeRound, derived, type Highlight } from "./analysis";
 import { ReplayAudio } from "./audio";
+import { ClipRecorder } from "./clip";
 import {
   countryToFlag,
+  estimatedPlace,
   fetchLiveLeaderboardViaProxy,
   fetchLiveUserViaProxy,
   getChProxyUrl,
   getRankStyle,
+  isHidden,
   loadDirectory,
   searchDirectory,
   setChProxyUrl,
@@ -33,6 +37,9 @@ import {
   type PlayerCanvasSlot,
   type RenderSettings
 } from "./renderer";
+import { boardFumen } from "./fumen";
+import { duelRows, MatchReport, namesRow, type DuelRow, type ReportTab } from "./report";
+import { canShare, saveFile } from "./savefile";
 import { importSkin, loadSavedSkin, type CustomSkin } from "./skin";
 import { loadBundledPack, loadSavedPack, readPackFiles, savePack } from "./soundpack";
 
@@ -40,7 +47,22 @@ import { loadBundledPack, loadSavedPack, readPackFiles, savePack } from "./sound
 
 type ViewMode = "2p" | "p1" | "p2";
 type LoadTab = "ranking" | "search" | "direct";
-type RankingFilter = "top50" | "kr" | "named";
+type RankingFilter = "top" | "kr" | "hidden" | "named";
+type SortKey = "tr" | "apm" | "pps" | "vs" | "app" | "dss" | "gxe" | "win" | "s40";
+
+const SORTS: Record<SortKey, { label: string; get: (p: DirectoryPlayer) => number; show: (v: number) => string; low?: boolean }> = {
+  tr: { label: "TR", get: (p) => p.tr, show: (v) => Math.round(v).toLocaleString() },
+  apm: { label: "APM", get: (p) => p.apm, show: (v) => v.toFixed(1) },
+  pps: { label: "PPS", get: (p) => p.pps, show: (v) => v.toFixed(2) },
+  vs: { label: "VS", get: (p) => p.vs, show: (v) => v.toFixed(1) },
+  app: { label: "APP", get: (p) => derived(p).app, show: (v) => v.toFixed(3) },
+  dss: { label: "DS/S", get: (p) => derived(p).dss, show: (v) => v.toFixed(3) },
+  gxe: { label: "GXE", get: (p) => p.gx || 0, show: (v) => `${v.toFixed(2)}%` },
+  win: { label: "승률", get: (p) => (p.gp ? ((p.gw || 0) / p.gp) * 100 : 0), show: (v) => `${v.toFixed(1)}%` },
+  s40: { label: "40L", get: (p) => p.s40?.[1] || 0, show: (v) => `${v.toFixed(2)}s`, low: true }
+};
+const CLIP_MAX = 60; // seconds
+const REEL_LEAD = 90; // frames shown before and after a moment
 
 const SPEEDS = [0.25, 0.5, 1, 2, 5, 10];
 const SOLO_NAMES: Record<string, string> = { "40l": "40 LINES", blitz: "BLITZ", zen: "ZEN", zenith: "QUICK PLAY", zenithex: "EXPERT QUICK PLAY" };
@@ -88,7 +110,8 @@ class ReplayViewerApp {
   // Directory browser state
   directory: DirectoryPayload | null = null;
   activeTab: LoadTab = "ranking";
-  rankingFilter: RankingFilter = "top50";
+  rankingFilter: RankingFilter = "top";
+  sortKey: SortKey = "tr";
   detailReturnTab: LoadTab = "ranking";
 
   // Player indices displayed in left/right slots (for >2p custom rooms)
@@ -106,6 +129,13 @@ class ReplayViewerApp {
 
   #danger = new WeakMap<object, { red: boolean; at: number }>();
   #hashId = "";
+  readonly #report = new MatchReport(document.getElementById("reportBody")!);
+  readonly #clip = new ClipRecorder();
+  #clipFile: File | null = null;
+  #clipToLoopEnd = false;
+  #loop: { a: number; b: number | null } | null = null;
+  #reel: { items: { round: number; f: number; to: number }[]; at: number } | null = null;
+  #marks: Highlight[] = [];
   #hudTimer = 0;
   #lastTapTime = 0;
   #lastTapZone: "left" | "center" | "right" | null = null;
@@ -429,6 +459,9 @@ class ReplayViewerApp {
 
   selectRound(index: number, autoPlay = true) {
     if (!this.replay) return;
+    this.#reel = null;
+    this.#loop = null;
+    this.#marks = [];
     const clamped = Math.max(0, Math.min(index, this.replay.rounds.length - 1));
     this.roundIdx = clamped;
     this.#endMs = 0;
@@ -463,6 +496,300 @@ class ReplayViewerApp {
     this.#syncHeader();
     this.#syncTransportUI();
     this.#renderFrame();
+    void this.#loadMarks();
+  }
+
+  // ===== BIG MOMENTS, LOOP, CLIPS =====
+
+  async #loadMarks() {
+    const { replay, roundIdx } = this;
+    this.#syncMarks();
+    if (!replay) return;
+    const a = await analyzeRound(replay, roundIdx).catch(() => null);
+    if (!a || this.replay !== replay || this.roundIdx !== roundIdx) return;
+    this.#marks = [...a.highlights].sort((x, y) => y.score - x.score).slice(0, 8).sort((x, y) => x.f - y.f);
+    this.#syncMarks();
+  }
+
+  #syncMarks() {
+    const max = Math.max(1, this.runner?.maxFrame ?? 1);
+    const at = (f: number) => `${((Math.min(f, max) / max) * 100).toFixed(2)}%`;
+    const span = this.#loop
+      ? `<i class="span" style="left:${at(this.#loop.a)};width:${(((Math.min(this.#loop.b ?? this.#loop.a, max) - this.#loop.a) / max) * 100).toFixed(2)}%"></i>`
+      : "";
+    const marks = this.settings.showMarkers
+      ? this.#marks.map((h) => `<i style="left:${at(h.f)};border-top-color:var(--p${this.slotIndices[1] === h.p && this.replay?.isMultiplayer ? 2 : 1})"></i>`).join("")
+      : "";
+    document.getElementById("markers")!.innerHTML = span + marks;
+    this.#syncChips();
+  }
+
+  /** Small buttons over the stage for whatever is running, so it can be ended there. */
+  #syncChips() {
+    const items: [string, string, string][] = [];
+    if (this.#clip.active) items.push(["clip", "rec", `${Math.floor(this.#clip.seconds)}초 · 녹화 끝내기`]);
+    if (this.#reel) items.push(["reel", "", `명장면 ${this.#reel.at + 1}/${this.#reel.items.length} ✕`]);
+    if (this.#loop) items.push(["loop", "", this.#loop.b == null ? "구간 끝 찍기" : "구간 반복 ✕"]);
+    const html = items.map(([k, cls, text]) => `<button data-chip="${k}" class="${cls}">${text}</button>`).join("");
+    const el = document.getElementById("chips")!;
+    if (el.dataset.html !== html) {
+      el.dataset.html = html;
+      el.innerHTML = html;
+    }
+  }
+
+  #jump(round: number, frame: number, play = true) {
+    if (round !== this.roundIdx) this.selectRound(round, false);
+    this.#seekTo(Math.max(0, frame));
+    this.setPlaying(play);
+    this.#renderFrame();
+  }
+
+  #gotoMoment(dir: 1 | -1) {
+    const now = this.runner?.frame ?? 0;
+    const starts = this.#marks.map((h) => ({ h, f: Math.max(0, h.f - REEL_LEAD) }));
+    const hit = dir > 0 ? starts.find((x) => x.f > now + 5) : starts.reverse().find((x) => x.f < now - 45);
+    if (!hit) return this.#flashHud(dir > 0 ? "이 라운드엔 더 없어요" : "앞에는 없어요");
+    this.#jump(this.roundIdx, hit.f, this.playing);
+    this.#flashHud(hit.h.label);
+  }
+
+  /** Plays the moments back to back in match order; ones that overlap become a single stretch. */
+  #playReel(list: Highlight[]) {
+    const items: { round: number; f: number; to: number }[] = [];
+    for (const h of [...list].sort((a, b) => a.round - b.round || a.f - b.f)) {
+      const f = Math.max(0, h.f - REEL_LEAD);
+      const to = h.to + REEL_LEAD;
+      const last = items[items.length - 1];
+      if (last && last.round === h.round && f <= last.to) last.to = Math.max(last.to, to);
+      else items.push({ round: h.round, f, to });
+    }
+    if (!items.length) return this.#flashHud("명장면이 없어요");
+    this.#closeAllModals();
+    this.#reelTo(items, 0);
+  }
+
+  #reelTo(items: { round: number; f: number; to: number }[], at: number) {
+    this.#jump(items[at].round, items[at].f);
+    this.#loop = null;
+    this.#reel = { items, at }; // after the jump, which clears it on a round change
+    this.#syncMarks();
+  }
+
+  async #startReel() {
+    if (this.#reel) {
+      this.#reel = null;
+      this.#syncChips();
+      return;
+    }
+    const replay = this.replay;
+    if (!replay) return;
+    this.#closeAllModals();
+    this.#flashHud("명장면 찾는 중…");
+    const all: Highlight[] = [];
+    for (let i = 0; i < replay.rounds.length; i++) all.push(...(await analyzeRound(replay, i).catch(() => ({ highlights: [] }))).highlights);
+    if (this.replay === replay) this.#playReel(all.sort((a, b) => b.score - a.score).slice(0, 10));
+  }
+
+  /** Runs after each played step: ends of a loop, of a moment, and of a clip. */
+  #afterStep() {
+    const r = this.runner!;
+    // The window lets playback that was moved past the loop carry on
+    if (this.#loop?.b != null && r.frame >= this.#loop.b && r.frame < this.#loop.b + 30) {
+      if (this.#clipToLoopEnd) this.#clip.stop();
+      this.#seekTo(this.#loop.a);
+    } else if (this.#reel && (r.frame >= this.#reel.items[this.#reel.at].to || r.isEnded)) {
+      const { items, at } = this.#reel;
+      if (at + 1 < items.length) this.#reelTo(items, at + 1);
+      else {
+        this.#reel = null;
+        this.setPlaying(false);
+        this.#clip.stop();
+        this.#syncChips();
+      }
+    }
+  }
+
+  #loopStart() {
+    if (!this.runner) return;
+    this.#reel = null;
+    this.#loop = { a: this.runner.frame, b: null };
+    this.#flashHud("구간 시작");
+    this.#syncMarks();
+  }
+
+  #loopEnd() {
+    if (!this.runner) return;
+    if (!this.#loop) return this.#flashHud("시작점부터 찍어 주세요");
+    if (this.runner.frame - this.#loop.a < 15) return this.#flashHud("구간이 너무 짧아요");
+    this.#loop.b = Math.min(this.runner.frame, this.runner.maxFrame);
+    this.#jump(this.roundIdx, this.#loop.a);
+    this.#flashHud("구간 반복");
+    this.#syncMarks();
+  }
+
+  #loopClear() {
+    this.#loop = null;
+    this.#syncMarks();
+  }
+
+  #loopNext() {
+    if (!this.#loop) this.#loopStart();
+    else if (this.#loop.b == null) this.#loopEnd();
+    else this.#loopClear();
+  }
+
+  async #toggleClip() {
+    if (this.#clip.active) return this.#clip.stop();
+    if (!this.runner || !this.replay) return;
+    if (!ClipRecorder.supported) return this.#flashHud("이 브라우저는 녹화가 안 돼요");
+    this.#closeAllModals();
+    const loop = this.#loop;
+    this.#clipToLoopEnd = loop?.b != null;
+    if (this.#clipToLoopEnd) this.#seekTo(loop!.a);
+    this.setPlaying(true);
+    this.#renderFrame();
+    const sound = this.audio.record();
+    let job;
+    try {
+      job = this.#clip.start(this.canvas, sound?.stream ?? null);
+    } catch {
+      sound?.done();
+      return this.#flashHud("녹화를 시작하지 못했어요");
+    }
+    this.#syncChips();
+    try {
+      const { blob, ext } = await job;
+      this.#clipFile = new File([blob], `${this.#fileBase()}.${ext}`, { type: blob.type });
+      const video = document.getElementById("clipVideo") as HTMLVideoElement;
+      if (video.src) URL.revokeObjectURL(video.src);
+      video.src = URL.createObjectURL(blob);
+      document.getElementById("clipTitle")!.textContent = `클립 · ${(blob.size / 1048576).toFixed(1)} MB`;
+      document.getElementById("btnClipShare")!.style.display = canShare(this.#clipFile) ? "" : "none";
+      this.setPlaying(false);
+      this.#openModal("modalClip");
+    } catch {
+      this.#flashHud("녹화하지 못했어요");
+    } finally {
+      sound?.done();
+      this.#syncChips();
+    }
+  }
+
+  #fileBase(): string {
+    const r = this.replay!;
+    const names = this.slotIndices.map((i) => r.players[i]?.username).filter((n, i, a) => n && a.indexOf(n) === i);
+    return `${names.join("-vs-")}-R${this.roundIdx + 1}-${this.#fmtTime(this.runner?.frame ?? 0).replace(":", "m")}s`;
+  }
+
+  async #save(name: string, data: Blob) {
+    const msg = await saveFile(name, data);
+    if (msg) this.#flashHud(msg);
+  }
+
+  #shot() {
+    if (!this.runner) return;
+    this.#renderFrame();
+    this.canvas.toBlob((b) => b && void this.#save(`${this.#fileBase()}.png`, b), "image/png");
+  }
+
+  #swapSides() {
+    if (!this.replay?.isMultiplayer) return;
+    this.slotIndices = [this.slotIndices[1], this.slotIndices[0]];
+    if (this.viewMode !== "2p") this.viewMode = this.viewMode === "p1" ? "p2" : "p1";
+    this.elSelectP1.value = String(this.slotIndices[0]);
+    this.elSelectP2.value = String(this.slotIndices[1]);
+    this.#syncViewModeBtn();
+    this.#buildRoundPills();
+    this.#syncHeader();
+    this.#syncMarks();
+    this.#renderFrame();
+  }
+
+  async #copyFumen(slot: number, count: number) {
+    if (!this.replay || !this.runner) return;
+    let code = "";
+    try {
+      code = boardFumen(this.replay, this.roundIdx, this.runner.frame, this.slotIndices[slot], count);
+    } catch {
+      // shown below
+    }
+    if (!code) return this.#flashHud("퓨멘으로 못 바꿨어요");
+    (document.getElementById("fumenText") as HTMLInputElement).value = code;
+    (document.getElementById("fumenLink") as HTMLAnchorElement).href = `https://fumen.zui.jp/?${code}`;
+    document.getElementById("fumenOut")!.classList.remove("hidden");
+    try {
+      await navigator.clipboard.writeText(code);
+      this.#flashHud("퓨멘 복사됨");
+    } catch {
+      this.#flashHud("아래 칸에서 복사해 주세요");
+    }
+  }
+
+  #openTools() {
+    const r = this.replay;
+    const multi = !!r?.isMultiplayer;
+    const names = (multi ? this.slotIndices : [0]).map((i) => r?.players[i]?.username ?? "?");
+    document.getElementById("fumenRow")!.innerHTML = names
+      .map((n, i) => `<button class="btn" data-fumen="${i}:0">${escHtml(n)} 지금</button><button class="btn" data-fumen="${i}:10">${escHtml(n)} 10수</button>`)
+      .join("");
+    document.getElementById("fumenOut")!.classList.add("hidden");
+    const [title, hint] = !this.#loop ? ["구간 반복 시작점", "지금 위치부터"] : this.#loop.b == null ? ["구간 반복 끝점", "지금 위치까지"] : ["구간 반복 해제", "반복 중"];
+    document.getElementById("loopTitle")!.textContent = title;
+    document.getElementById("loopHint")!.textContent = hint;
+    document.getElementById("clipHint")!.textContent = this.#loop?.b != null ? "반복 구간만 영상으로" : `소리까지 영상으로 (최대 ${CLIP_MAX}초)`;
+    const off = (tool: string, on: boolean) => ((document.querySelector(`[data-tool="${tool}"]`) as HTMLButtonElement).disabled = on);
+    off("swap", !multi);
+    off("official", !r || !/^[0-9a-f]{8,}$/i.test(r.id));
+    this.#openModal("modalTools");
+  }
+
+  #openReport(tab?: ReportTab) {
+    const r = this.replay;
+    if (!r) return;
+    if (tab) this.#report.tab = tab;
+    const slots = r.isMultiplayer ? this.slotIndices : [0];
+    const [a, b] = slots.map((i) => r.players[i]);
+    document.getElementById("summaryModalTitle")!.textContent = b ? `${a.username} ${a.wins} - ${b.wins} ${b.username}` : `${a.username} · ${SOLO_NAMES[r.gamemode.toLowerCase()] || r.gamemode}`;
+    this.#openModal("modalSummary"); // first, so the graphs can measure their width
+    this.#syncReportTabs();
+    this.#report.open({
+      replay: r,
+      slots,
+      round: this.roundIdx,
+      frame: this.runner?.frame ?? 0,
+      jump: (round, frame) => {
+        this.#closeAllModals();
+        this.#reel = null;
+        this.#jump(round, frame);
+        this.#syncChips();
+      },
+      playAll: (items) => this.#playReel(items),
+      save: (name, data) => void this.#save(name, data)
+    });
+  }
+
+  #syncReportTabs() {
+    document.querySelectorAll<HTMLButtonElement>("[data-report]").forEach((b) => b.classList.toggle("active", b.dataset.report === this.#report.tab));
+  }
+
+  #useTool(tool: string) {
+    const close = () => this.#closeAllModals();
+    if (tool === "prevMoment" || tool === "nextMoment") {
+      close();
+      this.#gotoMoment(tool === "nextMoment" ? 1 : -1);
+    } else if (tool === "reel") void this.#startReel();
+    else if (tool === "loop") {
+      close();
+      this.#loopNext();
+    } else if (tool === "clip") void this.#toggleClip();
+    else if (tool === "shot") {
+      close();
+      this.#shot();
+    } else if (tool === "swap") {
+      close();
+      this.#swapSides();
+    } else if (tool === "official") window.open(`https://tetr.io/#R:${encodeURIComponent(this.replay!.id)}`, "_blank", "noopener");
   }
 
   setPlaying(on: boolean) {
@@ -513,6 +840,7 @@ class ReplayViewerApp {
             for (let i = 0; i < steps && !r.isEnded; i++) r.step(true);
             this.#dangerAlarm();
             if (r.isEnded) this.audio.play(cue("finish"));
+            this.#afterStep();
             this.#syncTransportUI();
           }
         } else {
@@ -529,6 +857,11 @@ class ReplayViewerApp {
         this.#renderFrame();
       }
       this.#syncRoundScreen();
+      if (this.#clip.active) {
+        this.#clip.frame(this.canvas);
+        if (this.#clip.seconds >= CLIP_MAX) this.#clip.stop();
+        this.#syncChips();
+      }
 
       requestAnimationFrame(tick);
     };
@@ -683,6 +1016,7 @@ class ReplayViewerApp {
   }
 
   #closeAllModals() {
+    (document.getElementById("clipVideo") as HTMLVideoElement).pause();
     document.querySelectorAll(".modal-backdrop").forEach((m) => m.classList.add("hidden"));
   }
 
@@ -690,7 +1024,7 @@ class ReplayViewerApp {
 
   #setLoadTab(tab: LoadTab) {
     this.activeTab = tab;
-    document.querySelectorAll<HTMLButtonElement>(".tab-btn").forEach((b) => {
+    document.querySelectorAll<HTMLButtonElement>(".tab-btn[data-tab]").forEach((b) => {
       b.classList.toggle("active", b.dataset.tab === tab);
     });
     document.getElementById("tabRanking")!.classList.toggle("active", tab === "ranking");
@@ -730,16 +1064,20 @@ class ReplayViewerApp {
     return `<span class="rank-badge num" style="color:${st.fg};background:${st.bg};border-color:${st.border}">${st.label}</span>`;
   }
 
-  #renderPlayerRowHtml(p: DirectoryPlayer, indexOverride?: number): string {
-    const standing = indexOverride ?? (p.s > 0 ? p.s : 0);
-    const rankStr = standing > 0 ? `#${standing}` : "—";
-    const top3Cls = standing > 0 && standing <= 3 ? "top3" : "";
+  /** Official standing, "≈n" for a hidden rank placed by TR, or a dash. */
+  #placeOf(p: DirectoryPlayer): { text: string; est: boolean; top: boolean } {
+    if (p.s > 0) return { text: `#${p.s}`, est: false, top: p.s <= 3 };
+    const es = this.directory ? estimatedPlace(this.directory.players, p) : 0;
+    return es ? { text: `≈${es}`, est: true, top: false } : { text: "—", est: false, top: false };
+  }
+
+  #renderPlayerRowHtml(p: DirectoryPlayer, sort: SortKey = "tr", index = 0): string {
+    const place = sort === "tr" ? this.#placeOf(p) : { text: String(index + 1), est: false, top: index < 3 };
     const flag = countryToFlag(p.c);
     const countryTxt = flag ? `${flag} ` : p.c ? `${escHtml(p.c)} ` : "";
-    const trTxt = p.tr > 0 ? Math.round(p.tr).toLocaleString() : "—";
-
+    const v = SORTS[sort].get(p);
     return `<button class="player-row" data-uid="${escHtml(p.id)}">
-      <span class="player-rank-num num ${top3Cls}">${rankStr}</span>
+      <span class="player-rank-num num ${place.top ? "top3" : ""} ${place.est ? "est" : ""}">${place.text}</span>
       ${this.#renderAvatarHtml(p)}
       ${this.#renderRankBadgeHtml(p.r)}
       <div class="player-main">
@@ -747,33 +1085,41 @@ class ReplayViewerApp {
         <div class="player-sub num">${p.apm.toFixed(0)} APM · ${p.pps.toFixed(2)} PPS · ${p.vs.toFixed(0)} VS</div>
       </div>
       <div class="player-right">
-        <div class="player-tr num">${trTxt}</div>
-        <div class="player-tr-lbl num">TR</div>
+        <div class="player-tr num">${v > 0 ? SORTS[sort].show(v) : "—"}</div>
+        <div class="player-tr-lbl num">${SORTS[sort].label}</div>
       </div>
     </button>`;
   }
 
   #renderRankingList() {
     const container = document.getElementById("rankingList")!;
-    if (!this.directory || !this.directory.players.length) {
-      container.innerHTML = `<div style="color:var(--muted);font-size:12px;padding:12px">랭킹 데이터를 불러오는 중…</div>`;
+    const all = this.directory?.players;
+    if (!all?.length) {
+      container.innerHTML = `<div class="hint" style="padding:12px">랭킹 데이터를 불러오는 중…</div>`;
       return;
     }
+    const inTop = (p: DirectoryPlayer) => (p.s >= 1 && p.s <= 100) || estimatedPlace(all, p) > 0;
+    const pick: Record<RankingFilter, (p: DirectoryPlayer) => boolean> = {
+      top: inTop,
+      kr: (p) => p.c === "KR",
+      hidden: isHidden,
+      named: (p) => NAMED_SET.has(p.u.toLowerCase())
+    };
+    const sort = SORTS[this.sortKey];
+    const have = (key: SortKey) => all.some((p) => SORTS[key].get(p) > 0);
+    document.getElementById("sortRow")!.innerHTML = (Object.keys(SORTS) as SortKey[])
+      .filter(have)
+      .map((k) => `<button class="filter-pill ${k === this.sortKey ? "active" : ""}" data-sort="${k}">${SORTS[k].label}</button>`)
+      .join("");
+    const list = all
+      .filter(pick[this.rankingFilter])
+      .sort((a, b) => (sort.get(b) > 0 ? 1 : 0) - (sort.get(a) > 0 ? 1 : 0) || (sort.low ? sort.get(a) - sort.get(b) : sort.get(b) - sort.get(a)));
+    document.getElementById("rankingNote")!.textContent =
+      this.sortKey === "tr" && list.some(isHidden) ? "≈는 랭크가 ?라서 공식 순위가 없는 선수예요. TR로 잡은 예상 순위고, 공식 순위(#)는 그대로예요." : "";
 
-    let list: DirectoryPlayer[] = [];
-    if (this.rankingFilter === "top50") {
-      list = this.directory.players.filter((p) => p.s >= 1 && p.s <= 50).sort((a, b) => a.s - b.s);
-    } else if (this.rankingFilter === "kr") {
-      list = this.directory.players
-        .filter((p) => p.c === "KR")
-        .sort((a, b) => (a.s || 999999) - (b.s || 999999));
-    } else {
-      list = this.directory.players
-        .filter((p) => NAMED_SET.has(p.u.toLowerCase()) || p.s === 0 || p.s > 50)
-        .sort((a, b) => b.tr - a.tr);
-    }
-
-    container.innerHTML = list.map((p) => this.#renderPlayerRowHtml(p)).join("");
+    container.innerHTML = list.length
+      ? list.map((p, i) => this.#renderPlayerRowHtml(p, this.sortKey, i)).join("")
+      : `<div class="hint" style="padding:12px">해당하는 선수가 없어요.</div>`;
     const byId = new Map(list.map((p) => [p.id, p]));
     container.querySelectorAll<HTMLButtonElement>(".player-row").forEach((btn) => {
       btn.addEventListener("click", () => {
@@ -786,7 +1132,7 @@ class ReplayViewerApp {
   async #openPlayerDetail(player: DirectoryPlayer, returnTab: LoadTab) {
     this.detailReturnTab = returnTab;
     // Switch visibly to tabRanking panel so the unified detail view renders cleanly
-    document.querySelectorAll<HTMLButtonElement>(".tab-btn").forEach((b) => {
+    document.querySelectorAll<HTMLButtonElement>(".tab-btn[data-tab]").forEach((b) => {
       b.classList.toggle("active", b.dataset.tab === returnTab);
     });
     document.getElementById("tabRanking")!.classList.add("active");
@@ -809,7 +1155,27 @@ class ReplayViewerApp {
     }
 
     const flag = countryToFlag(target.c);
-    const standingTxt = target.s > 0 ? `#${target.s} Global` : "Unranked / Legend";
+    const place = this.#placeOf(target);
+    const standingTxt = place.est ? `예상 ${place.text}위 · 공식 순위 없음` : target.s > 0 ? `세계 ${place.text}` : isHidden(target) ? "공식 순위 없음" : "100위 밖";
+    const d = derived(target);
+    const pool = (this.directory?.players || []).filter((p) => p.tr > 0);
+    // Where each number stands among everyone in the list
+    const cell = (k: SortKey) => {
+      const v = SORTS[k].get(target);
+      if (!(v > 0)) return "";
+      const n = 1 + pool.filter((p) => SORTS[k].get(p) > 0 && (SORTS[k].low ? SORTS[k].get(p) < v : SORTS[k].get(p) > v)).length;
+      return `<span title="목록 ${pool.length}명 중 ${n}위"><strong>${SORTS[k].show(v)}</strong> ${SORTS[k].label} <small>${n}위</small></span>`;
+    };
+    const facts = [
+      target.gl ? `Glicko ${target.gl} ± ${target.rd}` : "",
+      target.gp ? `${target.gp.toLocaleString()}판 ${(target.gw || 0).toLocaleString()}승` : "",
+      target.br && target.br !== "z" ? `최고 랭크 ${target.br.toUpperCase()}` : "",
+      target.s1 ? `시즌 1 ${target.s1}위` : "",
+      target.last ? `마지막 리그 ${target.last}` : ""
+    ].filter(Boolean);
+    const why = isHidden(target)
+      ? `<div class="hint" style="margin-top:6px">랭크가 ?인 이유: 레이팅 오차가 커서 테트리오가 랭크를 숨겨 둔 상태${target.rd ? ` (±${target.rd})` : ""}.${target.pr && target.pr !== "z" ? ` TR로만 보면 ${escHtml(target.pr.toUpperCase())}급.` : ""}</div>`
+      : "";
     const extLink = document.getElementById("btnDetailProfileExt") as HTMLAnchorElement;
     extLink.href = `https://ch.tetr.io/u/${encodeURIComponent(target.u)}`;
 
@@ -822,13 +1188,16 @@ class ReplayViewerApp {
           <span class="num" style="font-size:11px;color:var(--muted)">${standingTxt}</span>
         </div>
         <div class="profile-stats-grid num">
-          <span><strong>${target.tr > 0 ? Math.round(target.tr).toLocaleString() : "—"}</strong> TR</span>
-          <span><strong>${target.apm.toFixed(1)}</strong> APM</span>
-          <span><strong>${target.pps.toFixed(2)}</strong> PPS</span>
-          <span><strong>${target.vs.toFixed(1)}</strong> VS</span>
+          ${(["tr", "apm", "pps", "vs", "app", "dss", "gxe", "win"] as SortKey[]).map(cell).join("")}
+          <span><strong>${d.vsapm.toFixed(2)}</strong> VS/APM</span>
+        </div>
+        ${facts.length ? `<div class="hint" style="margin-top:5px">${facts.map(escHtml).join(" · ")}</div>` : ""}
+        ${why}
         </div>
       </div>
     `;
+
+    this.#renderCompare(target);
 
     // 40L PB button
     const sprintSlot = document.getElementById("detailSprintSlot")!;
@@ -877,6 +1246,32 @@ class ReplayViewerApp {
 
     matchListEl.querySelectorAll<HTMLButtonElement>(".match-row").forEach((btn) => {
       btn.addEventListener("click", () => this.loadFromId(btn.dataset.replay!));
+    });
+  }
+
+  #renderCompare(me: DirectoryPlayer) {
+    const box = document.getElementById("detailCompare")!;
+    const others = (this.directory?.players || []).filter((p) => p.id !== me.id && p.tr > 0).sort((a, b) => b.tr - a.tr);
+    box.innerHTML = `<div class="compare-row"><select class="text-input" aria-label="비교할 선수"><option value="">다른 선수와 비교…</option>${others
+      .map((p) => `<option value="${escHtml(p.id)}">${escHtml(p.u)} (${this.#placeOf(p).text})</option>`)
+      .join("")}</select></div><div class="compare-out"></div>`;
+    const out = box.querySelector<HTMLElement>(".compare-out")!;
+    box.querySelector("select")!.addEventListener("change", (e) => {
+      const it = others.find((p) => p.id === (e.target as HTMLSelectElement).value);
+      if (!it) return void (out.innerHTML = "");
+      const two = [me, it];
+      const digits: Partial<Record<SortKey, number>> = { tr: 0, apm: 1, pps: 2, vs: 1, app: 3, dss: 3, gxe: 2, win: 1, s40: 2 };
+      const rows: DuelRow[] = (Object.keys(SORTS) as SortKey[])
+        .map((k) => ({ label: SORTS[k].label, v: two.map((p) => SORTS[k].get(p) || null), d: digits[k], low: SORTS[k].low, unit: k === "gxe" || k === "win" ? "%" : k === "s40" ? "s" : "" }))
+        .filter((r) => r.v.some((x) => x != null));
+      // Both lists may hold the same match, so count each one once
+      const met = new Map<string, [number, number]>();
+      for (const m of me.tl) if (m[2] === it.u) met.set(m[0], [m[3], m[4]]);
+      for (const m of it.tl) if (m[2] === me.u) met.set(m[0], [m[4], m[3]]);
+      const won = [...met.values()].filter(([a, b]) => a > b).length;
+      out.innerHTML = `${namesRow([me.u, it.u])}<section>${duelRows(rows)}</section>${
+        met.size ? `<div class="hint">최근 맞대결 ${met.size}번: ${escHtml(me.u)} ${won}승, ${escHtml(it.u)} ${met.size - won}승</div>` : ""
+      }`;
     });
   }
 
@@ -942,11 +1337,7 @@ class ReplayViewerApp {
   async #downloadArchived(id: string) {
     const text = await archivedReplayText(id);
     if (!text) return this.#flashHud("파일을 못 받았어요");
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(new Blob([text], { type: "application/octet-stream" }));
-    a.download = `${id}.ttr`;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+    await this.#save(`${id}.ttr`, new Blob([text], { type: "application/octet-stream" }));
   }
 
   #renderSearchResults(rawQuery: string) {
@@ -971,7 +1362,7 @@ class ReplayViewerApp {
           </div>
         </div>
         <div class="hint-card">
-          <div>• 닉네임 일부만 입력해도 <strong>Top 50 · 한국 Top 10 · 네임드</strong>와 이들과 대전한 상대방 경기까지 즉시 찾아 바로 재생합니다.</div>
+          <div>• 닉네임 일부만 입력해도 <strong>TOP 100 · 한국 상위권 · ? 랭크 고수</strong>와 이들과 대전한 상대방 경기까지 즉시 찾아 바로 재생합니다.</div>
           <div>• <span class="num">tetr.io/#R:...</span> 링크나 리플레이 ID를 검색창에 그대로 붙여넣고 엔터를 눌러도 바로 열립니다.</div>
         </div>
       `;
@@ -1053,7 +1444,7 @@ class ReplayViewerApp {
       </div>`);
     } else if (!exactFound) {
       parts.push(`<div class="hint-card">
-        <div><strong>${escHtml(q)}</strong> 계정은 기본 내장 63명(Top 50·KR·네임드) 목록에 없습니다. ${BUNDLED ? "프로필에서 경기를 골라 테트리오에서 보거나, 리플레이 파일을 받아 링크 · 파일 탭에서 열어 주세요." : `TETR.IO 공식 API(ch.tetr.io)가 브라우저 직접 요청을 차단해, 프로필에서 <span class="num">#R:...</span> 링크를 복사하거나 설정에서 무료 프록시를 연결하면 모든 유저를 실시간 검색할 수 있습니다.`}</div>
+        <div><strong>${escHtml(q)}</strong> 계정은 목록에 있는 ${this.directory.players.length}명 중에 없습니다. ${BUNDLED ? "프로필에서 경기를 골라 테트리오에서 보거나, 리플레이 파일을 받아 링크 · 파일 탭에서 열어 주세요." : `TETR.IO 공식 API(ch.tetr.io)가 브라우저 직접 요청을 차단해, 프로필에서 <span class="num">#R:...</span> 링크를 복사하거나 설정에서 무료 프록시를 연결하면 모든 유저를 실시간 검색할 수 있습니다.`}</div>
         <div class="hint-actions">
           <a class="btn primary" style="height:29px;text-decoration:none" href="https://ch.tetr.io/u/${encodeURIComponent(q.toLowerCase())}" target="_blank" rel="noopener noreferrer">ch.tetr.io/u/${escHtml(q)} 열기 ↗</a>
           ${BUNDLED ? "" : `<button id="btnOpenProxySettings" class="btn" style="height:29px">프록시 설정</button>`}
@@ -1142,67 +1533,6 @@ class ReplayViewerApp {
     });
   }
 
-  #renderSummaryModal() {
-    const r = this.replay;
-    if (!r) return;
-    const head = document.getElementById("summaryHead")!;
-    const body = document.getElementById("summaryBody")!;
-    const title = document.getElementById("summaryModalTitle")!;
-
-    if (!r.isMultiplayer) {
-      const s = r.rounds[0].players[0].summary;
-      title.textContent = `${s.username} · ${r.gamemode.toUpperCase()} 요약`;
-      head.innerHTML = `<tr><th>항목</th><th>기록</th></tr>`;
-      body.innerHTML = [
-        ["시간", `${(s.frames / 60).toFixed(2)}s`],
-        ["라인 / 피스", `${s.lines}L / ${s.pieces}P`],
-        ["PPS", s.pps.toFixed(2)],
-        ["Quads / T-Spins", `${s.quads} / ${s.tspins}`]
-      ]
-        .map(([k, v]) => `<tr><td>${k}</td><td class="num">${v}</td></tr>`)
-        .join("");
-      return;
-    }
-
-    const i1 = this.slotIndices[0];
-    const i2 = this.slotIndices[1];
-    const p1 = r.players[i1];
-    const p2 = r.players[i2];
-    title.textContent = `${p1.username} ${p1.wins} - ${p2.wins} ${p2.username} · 라운드별 스탯`;
-
-    head.innerHTML = `<tr>
-      <th>R</th>
-      <th>승자</th>
-      <th>시간</th>
-      <th style="color:var(--p1)">${escHtml(p1.username.slice(0, 9))}</th>
-      <th style="color:var(--p2)">${escHtml(p2.username.slice(0, 9))}</th>
-    </tr>`;
-
-    body.innerHTML = r.rounds
-      .map((rd, idx) => {
-        const s1 = rd.players[i1]?.summary;
-        const s2 = rd.players[i2]?.summary;
-        const p1Won = rd.winnerUserId === p1.id;
-        const winCol = p1Won ? "var(--p1)" : "var(--p2)";
-        const winnerName = p1Won ? p1.username : p2.username;
-        return `<tr class="${idx === this.roundIdx ? "active-row" : ""}" data-round="${idx}">
-          <td class="num">R${idx + 1}</td>
-          <td style="color:${winCol};font-weight:700">${escHtml(winnerName)}</td>
-          <td class="num">${this.#fmtTime(rd.maxFrame)}</td>
-          <td class="num">${s1 ? `${s1.apm.toFixed(0)} / ${s1.pps.toFixed(2)} / ${s1.vs.toFixed(0)}` : "-"}</td>
-          <td class="num">${s2 ? `${s2.apm.toFixed(0)} / ${s2.pps.toFixed(2)} / ${s2.vs.toFixed(0)}` : "-"}</td>
-        </tr>`;
-      })
-      .join("");
-
-    body.querySelectorAll<HTMLTableRowElement>("tr").forEach((tr) => {
-      tr.addEventListener("click", () => {
-        this.selectRound(Number(tr.dataset.round), true);
-        this.#closeAllModals();
-      });
-    });
-  }
-
   #useSkin(skin: CustomSkin) {
     this.renderer.customSkin = skin;
     document.getElementById("skinCustom")!.classList.remove("hidden");
@@ -1220,6 +1550,8 @@ class ReplayViewerApp {
     (document.getElementById("chkBounce") as HTMLInputElement).checked = this.settings.boardBounce;
     (document.getElementById("chkKeys") as HTMLInputElement).checked = this.settings.showKeys;
     (document.getElementById("chkStats") as HTMLInputElement).checked = this.settings.showStats;
+    (document.getElementById("chkMore") as HTMLInputElement).checked = this.settings.moreStats;
+    (document.getElementById("chkMarkers") as HTMLInputElement).checked = this.settings.showMarkers;
     (document.getElementById("proxyUrlInput") as HTMLInputElement).value = getChProxyUrl();
   }
 
@@ -1262,6 +1594,8 @@ class ReplayViewerApp {
     this.elScrubber.addEventListener("input", () => {
       if (!this.runner) return;
       this.#seekTo(Number(this.elScrubber.value));
+      this.#reel = null;
+      this.#syncChips();
       this.#syncTransportUI();
       this.#renderFrame();
     });
@@ -1285,6 +1619,7 @@ class ReplayViewerApp {
       this.slotIndices = [Number(this.elSelectP1.value), Number(this.elSelectP2.value)];
       this.#buildRoundPills();
       this.#syncHeader();
+      this.#syncMarks();
       this.#renderFrame();
     };
     this.elSelectP1.addEventListener("change", onMultiChange);
@@ -1338,8 +1673,37 @@ class ReplayViewerApp {
     });
     document.getElementById("btnErrorRetryDemo")!.addEventListener("click", () => this.loadFromId("__offline_demo__"));
     document.getElementById("btnSummary")!.addEventListener("click", () => {
-      this.#renderSummaryModal();
-      this.#openModal("modalSummary");
+      this.#openReport();
+    });
+    document.querySelectorAll<HTMLButtonElement>("[data-report]").forEach((b) =>
+      b.addEventListener("click", () => {
+        this.#report.show(b.dataset.report as ReportTab);
+        this.#syncReportTabs();
+      })
+    );
+    document.getElementById("btnTools")!.addEventListener("click", () => this.#openTools());
+    document.querySelectorAll<HTMLButtonElement>("[data-tool]").forEach((b) => b.addEventListener("click", () => this.#useTool(b.dataset.tool!)));
+    document.getElementById("fumenRow")!.addEventListener("click", (e) => {
+      const which = (e.target as HTMLElement).closest<HTMLElement>("[data-fumen]")?.dataset.fumen;
+      if (which) void this.#copyFumen(...(which.split(":").map(Number) as [number, number]));
+    });
+    document.getElementById("chips")!.addEventListener("click", (e) => {
+      const chip = (e.target as HTMLElement).closest<HTMLElement>("[data-chip]")?.dataset.chip;
+      if (chip === "clip") this.#clip.stop();
+      else if (chip === "reel") void this.#startReel();
+      else if (chip === "loop") this.#loopNext();
+    });
+    document.getElementById("btnClipSave")!.addEventListener("click", () => {
+      if (this.#clipFile) void this.#save(this.#clipFile.name, this.#clipFile);
+    });
+    document.getElementById("btnClipShare")!.addEventListener("click", () => {
+      if (this.#clipFile) navigator.share({ files: [this.#clipFile] }).catch(() => {});
+    });
+    document.getElementById("sortRow")!.addEventListener("click", (e) => {
+      const key = (e.target as HTMLElement).closest<HTMLElement>("[data-sort]")?.dataset.sort as SortKey | undefined;
+      if (!key) return;
+      this.sortKey = key;
+      this.#renderRankingList();
     });
     document.getElementById("btnSettings")!.addEventListener("click", () => {
       this.#syncSettingsUI();
@@ -1356,7 +1720,7 @@ class ReplayViewerApp {
     });
 
     // 3-Tab Browser bindings
-    document.querySelectorAll<HTMLButtonElement>(".tab-btn").forEach((btn) => {
+    document.querySelectorAll<HTMLButtonElement>(".tab-btn[data-tab]").forEach((btn) => {
       btn.addEventListener("click", () => this.#setLoadTab(btn.dataset.tab as LoadTab));
     });
 
@@ -1551,6 +1915,13 @@ class ReplayViewerApp {
     document.getElementById("chkStats")!.addEventListener("change", (e) => {
       updateSettings({ showStats: (e.target as HTMLInputElement).checked });
     });
+    document.getElementById("chkMore")!.addEventListener("change", (e) => {
+      updateSettings({ moreStats: (e.target as HTMLInputElement).checked });
+    });
+    document.getElementById("chkMarkers")!.addEventListener("change", (e) => {
+      updateSettings({ showMarkers: (e.target as HTMLInputElement).checked });
+      this.#syncMarks();
+    });
     document.getElementById("btnSaveProxy")!.addEventListener("click", () => {
       const inp = document.getElementById("proxyUrlInput") as HTMLInputElement;
       setChProxyUrl(inp.value);
@@ -1618,8 +1989,30 @@ class ReplayViewerApp {
         this.#flashHud(`${SPEEDS[this.speedIdx]}x`);
       } else if (e.key === "Escape") {
         this.#closeAllModals();
-      }
+      } else if (!e.ctrlKey && !e.metaKey && !e.altKey) this.#letterKey(e);
     });
+  }
+
+  /** Letters by position on the keyboard, so they also work with a Korean layout. */
+  #letterKey(e: KeyboardEvent) {
+    if (e.key === "?") return this.#openTools();
+    const act: Record<string, () => void> = {
+      Comma: () => this.#gotoMoment(-1),
+      Period: () => this.#gotoMoment(1),
+      KeyH: () => void this.#startReel(),
+      KeyA: () => this.#loopStart(),
+      KeyB: () => this.#loopEnd(),
+      Backslash: () => this.#loopClear(),
+      KeyG: () => this.#openReport(),
+      KeyR: () => void this.#toggleClip(),
+      KeyS: () => this.#shot(),
+      KeyF: () => void this.#copyFumen(0, 0),
+      KeyV: () => this.btnViewMode.click(),
+      KeyX: () => this.#swapSides(),
+      KeyM: () => this.btnAudio.click(),
+      KeyL: () => this.#openModal("modalLoad")
+    };
+    act[e.code]?.();
   }
 }
 

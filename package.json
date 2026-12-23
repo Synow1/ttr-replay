@@ -6,13 +6,14 @@
   "description": "Ultra-lightweight mobile-first TETR.IO replay viewer (portrait & landscape, zero-desync S2 engine)",
   "scripts": {
     "build": "node build.mjs",
-    "test": "node test/verify_engine.mjs",
+    "test": "node test/verify_engine.mjs && node test/verify_analysis.mjs",
     "typecheck": "tsc --noEmit",
     "sync": "node scripts/sync_directory.mjs"
   },
   "dependencies": {
     "@haelp/teto": "4.2.9",
-    "fflate": "^0.8.4"
+    "fflate": "^0.8.4",
+    "tetris-fumen": "^1.1.3"
   },
   "devDependencies": {
     "@fontsource/gidole": "^5.3.1",

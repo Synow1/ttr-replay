@@ -36,6 +36,7 @@ interface Noise {
 export class SoundBoard {
   readonly #ctx: BaseAudioContext;
   readonly #master: GainNode;
+  readonly #mix: GainNode;
   readonly #noiseBuf: AudioBuffer;
   readonly #pans = new Map<number, AudioNode>();
   readonly #files = new Map<string, AudioBuffer>();
@@ -54,10 +55,17 @@ export class SoundBoard {
     out.gain.value = 0.68; // headroom: 20 quads and 20 drops a second still stay under 1.0
     limit.connect(out);
     out.connect(ctx.destination);
+    this.#mix = out;
 
     this.#noiseBuf = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
     const d = this.#noiseBuf.getChannelData(0);
     for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  }
+
+  /** Also sends everything to another node (for recording). */
+  tap(node: AudioNode, on: boolean) {
+    if (on) this.#mix.connect(node);
+    else this.#mix.disconnect(node);
   }
 
   setVolume(v: number) {
@@ -299,6 +307,15 @@ export class ReplayAudio {
       if (this.#pack) void this.#board.setPack(this.#pack);
     }
     if (this.#ctx.state !== "running") this.#ctx.resume().catch(() => {});
+  }
+
+  /** The sound as a stream for a recording; call the returned function when done. */
+  record(): { stream: MediaStream; done: () => void } | null {
+    if (!this.enabled || !this.#board || !this.#ctx) return null;
+    const node = this.#ctx.createMediaStreamDestination();
+    const board = this.#board;
+    board.tap(node, true);
+    return { stream: node.stream, done: () => board.tap(node, false) };
   }
 
   play(ev: SimSoundEvent, pan = 0) {
