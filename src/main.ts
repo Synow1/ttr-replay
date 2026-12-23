@@ -33,7 +33,7 @@ import {
   type PlayerCanvasSlot,
   type RenderSettings
 } from "./renderer";
-import { loadSavedPack, readPackFiles, savePack } from "./soundpack";
+import { loadBundledPack, loadSavedPack, readPackFiles, savePack } from "./soundpack";
 
 
 
@@ -1481,17 +1481,18 @@ class ReplayViewerApp {
         await savePack(pack).catch(() => (packLabel.textContent = `내 소리 ${n}개 쓰는 중 (저장은 안 돼서 다시 열면 풀려요)`));
         this.audio.play(cue("harddrop"));
       } catch {
-        const old = await loadSavedPack().catch(() => null);
-        await this.audio.setPack(old || null);
+        const old = (await loadSavedPack().catch(() => null)) || (await loadBundledPack());
+        await this.audio.setPack(old);
         packLabel.textContent = "쓸 수 있는 소리가 없어요. harddrop, move, rotate, combo_1 같은 이름의 소리 파일이 필요해요.";
       }
     });
     document.getElementById("btnPackReset")!.addEventListener("click", () => {
       void savePack(null).catch(() => {});
-      void this.audio.setPack(null);
-      showPack(0);
+      void loadBundledPack().then((pack) => this.audio.setPack(pack)).then(showPack);
     });
     loadSavedPack()
+      .catch(() => null)
+      .then((pack) => pack || loadBundledPack())
       .then((pack) => {
         if (pack) void this.audio.setPack(pack).then(showPack);
       })

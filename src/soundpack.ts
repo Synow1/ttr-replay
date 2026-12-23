@@ -80,6 +80,18 @@ function store<T>(mode: IDBTransactionMode, run: (s: IDBObjectStore) => IDBReque
   });
 }
 
+/** Sounds shipped with a private bundled copy (build.mjs --bundle with a sounds folder); null on the public site. */
+export async function loadBundledPack(): Promise<SoundPack | null> {
+  if (!(window as any).__TTR_SOUNDS__) return null;
+  const r = await fetch("s.json").catch(() => null);
+  if (!r?.ok) return null;
+  const pack: SoundPack = {};
+  for (const [name, b64] of Object.entries((await r.json()) as Record<string, string>)) {
+    pack[name] = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)).buffer as ArrayBuffer;
+  }
+  return pack;
+}
+
 export const loadSavedPack = (): Promise<SoundPack | undefined> => store("readonly", (s) => s.get(KEY));
 export const savePack = (pack: SoundPack | null) =>
   store("readwrite", (s) => (pack ? s.put(pack, KEY) : s.delete(KEY)) as IDBRequest<unknown>);

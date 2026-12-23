@@ -70,11 +70,18 @@ if (b > 0) {
     fs.writeFileSync(path.join(site, "p", `${n}.json`), JSON.stringify(Object.fromEntries(g)));
     for (const [id] of g) packOf[id] = n;
   });
+  // Optional <dir>/sounds: default sound files for a private copy (never part of the public site)
+  const sounds = path.join(dir, "sounds");
+  const hasSounds = fs.existsSync(sounds);
+  if (hasSounds) {
+    const pack = fs.readdirSync(sounds).map((f) => [f.replace(/\.\w+$/, ""), fs.readFileSync(path.join(sounds, f)).toString("base64")]);
+    fs.writeFileSync(path.join(site, "s.json"), JSON.stringify(Object.fromEntries(pack)));
+  }
   const search =
     "테트리오(TETR.IO) 리플레이를 보는 비공식 뷰어. 랭킹에서 선수를 골라 테트라 리그 경기와 40라인 기록을 재생하고, 배속·프레임 이동·라운드 점수를 본다. 어두운 야경 배경에 주황색 REPLAY 바가 있는 테트리스 대전 화면. 리플레이 파일(.ttrm, .ttr)도 연다.";
   const page = outHtml
     .replace(/<title>.*?<\/title>/, () => `<title>테트리오 리플레이 뷰어</title>\n  <meta name="claude:search" content="${search}" />`)
-    .replace("<body>", () => `<body>\n<script>window.__TTR_BUNDLE__ = ${JSON.stringify(packOf)};</script>`);
+    .replace("<body>", () => `<body>\n<script>window.__TTR_BUNDLE__ = ${JSON.stringify(packOf)};${hasSounds ? "window.__TTR_SOUNDS__ = true;" : ""}</script>`);
   fs.writeFileSync(path.join(site, "index.html"), page);
   console.log(`Bundled ${all.length} replays in ${groups.length} files -> ${site}`);
   process.exit(0);
