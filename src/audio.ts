@@ -1,12 +1,14 @@
 import type { SimSoundEvent } from "./engine";
+import { fileNamesFor, type SoundPack } from "./soundpack";
 
-// Every sound is synthesized. The set of cues (moves, rotations, hold, drops, rising combo notes,
+// Every built-in sound is synthesized; files the person loads themselves (soundpack.ts) replace them cue by cue. The set of cues (moves, rotations, hold, drops, rising combo notes,
 // separate spin / quad / back-to-back / all clear cues, garbage thuds, danger alarm) follows the
 // official client, but no official audio is included.
 
 const COMBO_STEPS = [0, 2, 4, 5, 7, 9, 11, 12, 14, 16, 17, 19, 21, 23, 24, 26];
 const MIN_GAP_MS: Partial<Record<SimSoundEvent["type"], number>> = { move: 28, rotate: 28, harddrop: 45, lock: 45, hold: 45 };
 const MAKEUP = 2.8; // cues are mixed quiet; the limiter below catches pile-ups
+const FILE_GAIN = 0.7 / MAKEUP; // files are already mastered loud
 const PREF_KEY = "ttr_viewer_sound_v1";
 
 const semi = (base: number, n: number) => base * Math.pow(2, n / 12);
@@ -36,6 +38,7 @@ export class SoundBoard {
   readonly #master: GainNode;
   readonly #noiseBuf: AudioBuffer;
   readonly #pans = new Map<number, AudioNode>();
+  readonly #files = new Map<string, AudioBuffer>();
 
   constructor(ctx: BaseAudioContext, volume: number) {
     this.#ctx = ctx;
@@ -118,8 +121,42 @@ export class SoundBoard {
     this.#tone(t, { f: f * 3.01, at, dur: dur * 0.3, vol: vol * 0.16 }, out);
   }
 
+  /** Decodes the person's own files; returns how many could be read. */
+  async setPack(pack: SoundPack | null): Promise<number> {
+    const ready = new Map<string, AudioBuffer>();
+    await Promise.all(
+      Object.entries(pack || {}).map(async ([name, data]) => {
+        try {
+          ready.set(name, await this.#ctx.decodeAudioData(data.slice(0))); // decoding empties the buffer it gets
+        } catch {
+          // not a sound this browser can read: the built-in cue stays
+        }
+      })
+    );
+    this.#files.clear();
+    ready.forEach((v, k) => this.#files.set(k, v));
+    return ready.size;
+  }
+
+  #playFiles(ev: SimSoundEvent, t: number, out: AudioNode): boolean {
+    let played = false;
+    for (const names of fileNamesFor(ev)) {
+      const name = names.find((n) => this.#files.has(n));
+      if (!name) continue;
+      const src = this.#ctx.createBufferSource();
+      src.buffer = this.#files.get(name)!;
+      const g = this.#ctx.createGain();
+      g.gain.value = FILE_GAIN;
+      src.connect(g).connect(out);
+      src.start(t);
+      played = true;
+    }
+    return played;
+  }
+
   schedule(ev: SimSoundEvent, t: number, pan = 0) {
     const out = this.#out(pan);
+    if (this.#files.size && this.#playFiles(ev, t, out)) return;
     const T = (o: Tone) => this.#tone(t, o, out);
     const N = (o: Noise) => this.#noise(t, o, out);
     const B = (f: number, dur: number, vol: number, at = 0) => this.#bell(t, f, dur, vol, out, at);
@@ -211,6 +248,7 @@ export class ReplayAudio {
   #ctx: AudioContext | null = null;
   #board: SoundBoard | null = null;
   #last = new Map<string, number>();
+  #pack: SoundPack | null = null;
   enabled = true;
   volume = 0.6;
 
@@ -244,6 +282,12 @@ export class ReplayAudio {
     this.#save();
   }
 
+  /** Returns how many files the browser could read. */
+  async setPack(pack: SoundPack | null): Promise<number> {
+    this.#pack = pack;
+    return this.#board ? this.#board.setPack(pack) : Object.keys(pack || {}).length;
+  }
+
   /** Browsers only allow audio to start inside a tap or key press. */
   unlock() {
     if (!this.enabled) return;
@@ -252,6 +296,7 @@ export class ReplayAudio {
       if (!AC) return;
       this.#ctx = new AC();
       this.#board = new SoundBoard(this.#ctx, this.volume);
+      if (this.#pack) void this.#board.setPack(this.#pack);
     }
     if (this.#ctx.state !== "running") this.#ctx.resume().catch(() => {});
   }

@@ -8,13 +8,13 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write # the archive step commits new replays
   pages: write
   id-token: write
 
 concurrency:
   group: pages
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   deploy:
@@ -30,6 +30,22 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      # TETR.IO deletes replays after a few weeks, so keep the chosen players' new ones here
+      - name: Archive replays
+        id: archive
+        run: node scripts/archive.mjs
+        continue-on-error: true
+      - name: Commit archive
+        id: commit
+        continue-on-error: true
+        run: |
+          git add archive
+          git diff --cached --quiet && exit 0
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -qm "Archive new replays"
+          git pull -q --rebase origin main
+          git push -q origin HEAD:main
       # Falls back to the ranking snapshot in the repository when TETR.IO cannot be reached
       - name: Refresh ranking and recent matches
         run: npm run sync
@@ -42,3 +58,7 @@ jobs:
           path: dist
       - id: deploy
         uses: actions/deploy-pages@v5
+      # GitHub emails the owner when a scheduled run fails, so a broken archive does not go unnoticed
+      - name: Report archive problems
+        if: steps.archive.outcome == 'failure' || steps.commit.outcome == 'failure'
+        run: exit 1

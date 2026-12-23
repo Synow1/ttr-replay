@@ -1,3 +1,4 @@
+import { archivedReplayText, loadArchive, type ArchivedReplay } from "./archive";
 import { ReplayAudio } from "./audio";
 import {
   countryToFlag,
@@ -32,6 +33,9 @@ import {
   type PlayerCanvasSlot,
   type RenderSettings
 } from "./renderer";
+import { loadSavedPack, readPackFiles, savePack } from "./soundpack";
+
+
 
 type ViewMode = "2p" | "p1" | "p2";
 type LoadTab = "ranking" | "search" | "direct";
@@ -39,6 +43,9 @@ type RankingFilter = "top50" | "kr" | "named";
 
 const SPEEDS = [0.25, 0.5, 1, 2, 5, 10];
 const SOLO_NAMES: Record<string, string> = { "40l": "40 LINES", blitz: "BLITZ", zen: "ZEN", zenith: "QUICK PLAY", zenithex: "EXPERT QUICK PLAY" };
+const ARCHIVE_TABS: [string, string][] = [["league", "테트라 리그"], ["40l", "40라인"], ["blitz", "블리츠"], ["zenith", "퀵플레이"], ["zenithex", "엑스퍼트"]];
+// The engine follows these exactly; the rest are offered as files for the official client
+const ARCHIVE_PLAYABLE = new Set(["league", "40l"]);
 const MULTI_NAMES: Record<string, string> = { league: "TETRA LEAGUE" };
 // After a round: FINISH!, then the score screen, then the next round
 const SCORE_SCREEN_AT = 1300;
@@ -841,6 +848,8 @@ class ReplayViewerApp {
       sprintSlot.innerHTML = "";
     }
 
+    void this.#renderArchive(target.id);
+
     // Recent TL Matches
     const matchListEl = document.getElementById("detailMatchList")!;
     if (!target.tl.length) {
@@ -868,6 +877,75 @@ class ReplayViewerApp {
     matchListEl.querySelectorAll<HTMLButtonElement>(".match-row").forEach((btn) => {
       btn.addEventListener("click", () => this.loadFromId(btn.dataset.replay!));
     });
+  }
+
+  async #renderArchive(playerId: string) {
+    const box = document.getElementById("detailArchive")!;
+    const modesEl = document.getElementById("archiveModes")!;
+    const listEl = document.getElementById("archiveList")!;
+    box.dataset.player = playerId;
+    box.classList.add("hidden");
+    const all = (await loadArchive())?.replays.filter((r) => r.p === playerId) || [];
+    if (!all.length || box.dataset.player !== playerId) return;
+    box.classList.remove("hidden");
+    const tabs = ARCHIVE_TABS.map(([m, label]) => ({ m, label, rows: all.filter((r) => r.m === m) })).filter((t) => t.rows.length);
+
+    const show = (mode: string, limit: number) => {
+      const rows = tabs.find((t) => t.m === mode)!.rows;
+      modesEl.innerHTML = tabs
+        .map((t) => `<button class="filter-pill ${t.m === mode ? "active" : ""}" data-m="${t.m}">${t.label} ${t.rows.length}</button>`)
+        .join("");
+      modesEl.querySelectorAll<HTMLButtonElement>("button").forEach((b) => b.addEventListener("click", () => show(b.dataset.m!, 30)));
+      const playable = ARCHIVE_PLAYABLE.has(mode);
+      listEl.innerHTML =
+        (playable ? "" : `<div class="hint-card">이 모드는 뷰어에서 재생이 안 돼요. 누르면 파일로 받아져요.</div>`) +
+        rows.slice(0, limit).map((r) => this.#archiveRowHtml(r, playable)).join("") +
+        (rows.length > limit ? `<button class="btn more" style="height:36px">더 보기 (${rows.length - limit})</button>` : "");
+      listEl.querySelectorAll<HTMLButtonElement>(".match-row").forEach((b) =>
+        b.addEventListener("click", () => (playable ? this.loadFromId(b.dataset.replay!) : void this.#downloadArchived(b.dataset.replay!)))
+      );
+      listEl.querySelector(".more")?.addEventListener("click", () => show(mode, limit + 100));
+    };
+    show(tabs[0].m, 30);
+  }
+
+  #archiveRowHtml(r: ArchivedReplay, playable: boolean): string {
+    const n = (v: number | undefined, d = 0) => (v ?? 0).toFixed(d);
+    const time = (s = 0) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+    let pill = `<span class="wl-pill sprint">${r.m === "40l" ? "40L" : r.m === "blitz" ? "BLZ" : "QP"}</span>`;
+    let title = "";
+    let meta = `${n(r.pps, 2)} PPS`;
+    let score = "";
+    if (r.m === "league") {
+      const win = r.w! > r.l!;
+      pill = `<span class="wl-pill ${win ? "win" : "loss"}">${win ? "WIN" : "LOSS"}</span>`;
+      title = `vs ${escHtml(r.opp || "?")}`;
+      meta = `${n(r.apm)} APM · ${n(r.pps, 2)} · ${r.vs} VS`;
+      score = `${r.w} - ${r.l}`;
+    } else if (r.m === "40l") title = `${n(r.sec, 3)}s`;
+    else if (r.m === "blitz") title = `${(r.score ?? 0).toLocaleString()}점`;
+    else {
+      title = `${n(r.alt, 1)}m`;
+      score = time(r.sec);
+    }
+    return `<button class="match-row" data-replay="${escHtml(r.id)}">
+      ${pill}
+      <div class="match-info">
+        <div class="match-opp">${title}</div>
+        <div class="match-meta num">${escHtml(r.ts.slice(0, 10))} · ${meta}</div>
+      </div>
+      <div class="match-score num">${score} <span class="play-chevron">${playable ? "▶" : "↓"}</span></div>
+    </button>`;
+  }
+
+  async #downloadArchived(id: string) {
+    const text = await archivedReplayText(id);
+    if (!text) return this.#flashHud("파일을 못 받았어요");
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([text], { type: "application/octet-stream" }));
+    a.download = `${id}.ttr`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 10000);
   }
 
   #renderSearchResults(rawQuery: string) {
@@ -1382,6 +1460,43 @@ class ReplayViewerApp {
     document.getElementById("ghostSlider")!.addEventListener("input", (e) => {
       updateSettings({ ghostOpacity: Number((e.target as HTMLInputElement).value) / 100 });
     });
+    const packInput = document.getElementById("packInput") as HTMLInputElement;
+    const packLabel = document.getElementById("packLabel")!;
+    const packHint = packLabel.textContent!;
+    const showPack = (n: number) => (packLabel.textContent = n ? `내 소리 ${n}개 쓰는 중 (이 기기에만 저장)` : packHint);
+    packInput.addEventListener("change", async () => {
+      const files = [...(packInput.files || [])];
+      packInput.value = "";
+      if (!files.length) return;
+      this.audio.setEnabled(true);
+      syncAudio();
+      packLabel.textContent = "불러오는 중…";
+      try {
+        // Loose files add to what is already loaded; a zip starts over
+        const zip = files.some((f) => /\.zip$/i.test(f.name));
+        const pack = { ...(zip ? {} : await loadSavedPack().catch(() => null)), ...(await readPackFiles(files)) };
+        const n = await this.audio.setPack(pack);
+        if (!n) throw new Error();
+        showPack(n);
+        await savePack(pack).catch(() => (packLabel.textContent = `내 소리 ${n}개 쓰는 중 (저장은 안 돼서 다시 열면 풀려요)`));
+        this.audio.play(cue("harddrop"));
+      } catch {
+        const old = await loadSavedPack().catch(() => null);
+        await this.audio.setPack(old || null);
+        packLabel.textContent = "쓸 수 있는 소리가 없어요. harddrop, move, rotate, combo_1 같은 이름의 소리 파일이 필요해요.";
+      }
+    });
+    document.getElementById("btnPackReset")!.addEventListener("click", () => {
+      void savePack(null).catch(() => {});
+      void this.audio.setPack(null);
+      showPack(0);
+    });
+    loadSavedPack()
+      .then((pack) => {
+        if (pack) void this.audio.setPack(pack).then(showPack);
+      })
+      .catch(() => {});
+
     const bgInput = document.getElementById("bgInput") as HTMLInputElement;
     bgInput.addEventListener("change", () => {
       if (bgInput.files?.[0]) this.#pickBackground(bgInput.files[0]);

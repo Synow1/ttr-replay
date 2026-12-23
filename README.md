@@ -24,6 +24,12 @@
 ## 배포
 `main`에 푸시하거나 6시간마다 `.github/workflows/pages.yml`이 랭킹·최근 경기를 새로 받아 빌드하고 GitHub Pages에 올린다. 랭킹을 못 받으면 레포에 들어 있는 `src/directory_data.ts`로 빌드한다.
 
+## 경기 보관
+TETR.IO는 리플레이를 몇 주 뒤에 지운다. `scripts/archive.mjs`가 배포 때마다(6시간마다) `PLAYERS`에 적은 선수의 새 리플레이를 `archive/`에 저장하고 커밋한다. 선수를 추가하려면 그 목록에 id를 넣는다. 저장이 계속 실패하면 배포 작업이 실패로 표시된다.
+
+## 내 효과음
+설정에서 zip이나 소리 파일(`harddrop.ogg`, `combo_1.ogg` 등 TETR.IO PLUS 팩과 같은 이름)을 고르면 그 소리로 바뀐다. 파일은 브라우저에만 저장된다. 레포에는 허락받지 않은 소리를 넣지 않는다.
+
 ## 개발 & 빌드
 ```bash
 npm install

@@ -1,4 +1,5 @@
 import { gunzipSync, strFromU8 } from "fflate";
+import { archivedReplayText } from "./archive";
 import { DEMO_REPLAY_GZ_B64 } from "./demo_replay";
 import { DEFAULT_RENDER_SETTINGS, type RenderSettings } from "./renderer";
 
@@ -92,6 +93,8 @@ export async function fetchReplayById(replayId: string): Promise<any> {
     if (!r?.ok) throw new Error("경기 파일을 불러오지 못했어요. 잠시 후 다시 시도해 주세요.");
     return gunzipJson((await r.json())[replayId]);
   }
+  const kept = await archivedReplayText(replayId);
+  if (kept) return JSON.parse(kept);
   const url = `https://inoue.szy.lol/api/replay/${encodeURIComponent(replayId)}`;
   let resp: Response;
   try {

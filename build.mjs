@@ -46,6 +46,10 @@ const outHtml = template
   .replace("<!--__INLINE_CSS__-->", `<style>${cssCode}</style>`)
   .replace("<!--__INLINE_JS__-->", `<script>${jsCode}</script>`);
 
+const archive = path.join(root, "archive");
+fs.rmSync(path.join(root, "dist/archive"), { recursive: true, force: true });
+if (fs.existsSync(archive)) fs.cpSync(archive, path.join(root, "dist/archive"), { recursive: true });
+
 // --bundle <dir>: writes <dir>/site, a copy that plays the replays in <dir>/r (scripts/fetch_bundle.mjs)
 // from files beside the page. Matches go two to a file and the tiny 40L runs all into one.
 const b = process.argv.indexOf("--bundle");
