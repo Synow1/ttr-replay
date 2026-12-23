@@ -33,6 +33,7 @@ import {
   type PlayerCanvasSlot,
   type RenderSettings
 } from "./renderer";
+import { importSkin, loadSavedSkin, type CustomSkin } from "./skin";
 import { loadBundledPack, loadSavedPack, readPackFiles, savePack } from "./soundpack";
 
 
@@ -1202,9 +1203,16 @@ class ReplayViewerApp {
     });
   }
 
+  #useSkin(skin: CustomSkin) {
+    this.renderer.customSkin = skin;
+    document.getElementById("skinCustom")!.classList.remove("hidden");
+    this.#renderFrame();
+  }
+
   #syncSettingsUI() {
     document.getElementById("skinConnected")!.classList.toggle("active", this.settings.skin === "connected");
     document.getElementById("skinFlat")!.classList.toggle("active", this.settings.skin === "flat");
+    document.getElementById("skinCustom")!.classList.toggle("active", this.settings.skin === "custom");
     (document.getElementById("ghostSlider") as HTMLInputElement).value = String(Math.round(this.settings.ghostOpacity * 100));
     document.getElementById("ghostValLabel")!.textContent = `${Math.round(this.settings.ghostOpacity * 100)}%`;
     (document.getElementById("chkGrid") as HTMLInputElement).checked = this.settings.showGrid;
@@ -1457,6 +1465,27 @@ class ReplayViewerApp {
     };
     document.getElementById("skinConnected")!.addEventListener("click", () => updateSettings({ skin: "connected" }));
     document.getElementById("skinFlat")!.addEventListener("click", () => updateSettings({ skin: "flat" }));
+    document.getElementById("skinCustom")!.addEventListener("click", () => updateSettings({ skin: "custom" }));
+    const skinInput = document.getElementById("skinInput") as HTMLInputElement;
+    const skinLabel = document.getElementById("skinLabel")!;
+    skinInput.addEventListener("change", async () => {
+      const files = [...(skinInput.files || [])];
+      skinInput.value = "";
+      if (!files.length) return;
+      skinLabel.textContent = "불러오는 중…";
+      const res = await importSkin(files);
+      if (!res) {
+        skinLabel.textContent = "쓸 수 있는 스킨 그림이 없어요. 테트리오나 Jstris용 스킨 파일인지 확인해 주세요.";
+        return;
+      }
+      this.#useSkin(res.skin);
+      skinLabel.textContent = res.saved ? "내 스킨을 불러왔어요 (이 기기에만 저장)" : "불러왔는데 저장은 안 돼서 다시 열면 풀려요";
+      updateSettings({ skin: "custom" });
+    });
+    void loadSavedSkin().then((skin) => {
+      if (skin) this.#useSkin(skin);
+      else if (this.settings.skin === "custom") updateSettings({ skin: "connected" });
+    });
     document.getElementById("ghostSlider")!.addEventListener("input", (e) => {
       updateSettings({ ghostOpacity: Number((e.target as HTMLInputElement).value) / 100 });
     });

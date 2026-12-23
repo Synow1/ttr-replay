@@ -1,5 +1,6 @@
 import { unzipSync } from "fflate";
 import type { SimSoundEvent } from "./engine";
+import { loadLocal, saveLocal } from "./localstore";
 
 // Sound files the person picks on their own device (a TETR.IO PLUS style .zip, or loose files with the
 // same names). They stay in this browser's IndexedDB and are never uploaded.
@@ -65,21 +66,6 @@ export async function readPackFiles(files: File[]): Promise<SoundPack> {
 
 const KEY = "pack";
 
-function store<T>(mode: IDBTransactionMode, run: (s: IDBObjectStore) => IDBRequest<T>): Promise<T> {
-  return new Promise((resolve, reject) => {
-    const open = indexedDB.open("ttr_viewer_sounds", 1);
-    open.onupgradeneeded = () => open.result.createObjectStore("s");
-    open.onerror = () => reject(open.error);
-    open.onsuccess = () => {
-      const db = open.result;
-      const tx = db.transaction("s", mode);
-      const req = run(tx.objectStore("s"));
-      tx.oncomplete = () => (db.close(), resolve(req.result));
-      tx.onerror = tx.onabort = () => (db.close(), reject(tx.error));
-    };
-  });
-}
-
 /** Sounds shipped with a private bundled copy (build.mjs --bundle with a sounds folder); null on the public site. */
 export async function loadBundledPack(): Promise<SoundPack | null> {
   if (!(window as any).__TTR_SOUNDS__) return null;
@@ -92,6 +78,5 @@ export async function loadBundledPack(): Promise<SoundPack | null> {
   return pack;
 }
 
-export const loadSavedPack = (): Promise<SoundPack | undefined> => store("readonly", (s) => s.get(KEY));
-export const savePack = (pack: SoundPack | null) =>
-  store("readwrite", (s) => (pack ? s.put(pack, KEY) : s.delete(KEY)) as IDBRequest<unknown>);
+export const loadSavedPack = () => loadLocal<SoundPack>(KEY);
+export const savePack = (pack: SoundPack | null) => saveLocal(KEY, pack);

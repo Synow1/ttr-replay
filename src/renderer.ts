@@ -1,10 +1,11 @@
 import type { Mino } from "@haelp/teto/engine";
 import type { PlayerSimulator, ReplayKey } from "./engine";
+import { EDGE, type CustomSkin } from "./skin";
 
 // full   = official replay layout: HOLD left, NEXT right, stats beside the well, name plate below
 // compact = narrow portrait 2P: HOLD/NEXT folded into a strip above the well, stats below
 export type BoardLayoutMode = "full" | "compact";
-export type SkinStyle = "connected" | "flat"; // "connected" = default beveled cells
+export type SkinStyle = "connected" | "flat" | "custom"; // "connected" = default beveled cells, "custom" = the loaded files
 
 export interface RenderSettings {
   skin: SkinStyle;
@@ -91,7 +92,20 @@ const SHAPES: Record<string, { w: number; h: number; cells: [number, number][] }
   l: { w: 3, h: 2, cells: [[2, 0], [0, 1], [1, 1], [2, 1]] }
 };
 
-const CONN_TOP = 8;
+
+/** Edge bits (see skin.ts) of each cell of one piece; y grows upwards. */
+function edgesOf(cells: readonly (readonly [number, number])[]): number[] {
+  const has = new Set(cells.map(([x, y]) => `${x},${y}`));
+  const at = (x: number, y: number) => has.has(`${x},${y}`);
+  return cells.map(([x, y]) => {
+    const t = at(x, y + 1), r = at(x + 1, y), b = at(x, y - 1), l = at(x - 1, y);
+    let e = (t ? 0 : EDGE.TOP) | (r ? 0 : EDGE.RIGHT) | (b ? 0 : EDGE.BOTTOM) | (l ? 0 : EDGE.LEFT);
+    // Set when every inside corner between two joined sides is empty (not for straight runs or the O piece)
+    const corners = [t && r && at(x + 1, y + 1), r && b && at(x + 1, y - 1), b && l && at(x - 1, y - 1), l && t && at(x - 1, y + 1)];
+    if (((t && r) || (r && b) || (b && l) || (l && t)) && !corners.some(Boolean)) e |= EDGE.CORNER;
+    return e;
+  });
+}
 
 const FONT = '"Gidole", "DIN Alternate", "Bahnschrift", "Pretendard", "Apple SD Gothic Neo", sans-serif';
 
@@ -115,6 +129,9 @@ interface TextOpts {
 export class BoardRenderer {
   readonly canvas: HTMLCanvasElement;
   readonly ctx: CanvasRenderingContext2D;
+  /** Pictures for the "custom" skin; the default blocks are drawn until this is set. */
+  customSkin: CustomSkin | null = null;
+  #skin: SkinStyle = "connected";
   #w = 0;
   #h = 0;
   #dpr = 1;
@@ -152,6 +169,7 @@ export class BoardRenderer {
   }
 
   render(slots: PlayerCanvasSlot[], layout: BoardLayoutMode, settings: RenderSettings, frame: number) {
+    this.#skin = settings.skin;
     const ctx = this.ctx;
     const W = this.#w;
     const H = this.#h;
@@ -519,10 +537,18 @@ export class BoardRenderer {
       if (set.ghostOpacity > 0.01) {
         ctx.lineWidth = Math.max(1, c * 0.07);
         const color = mix(MINO[sym] || MINO.gb, "#ffffff", 0.12);
-        for (const [gx, gy] of sim.getGhostBlocks()) {
+        const ghost = sim.getGhostBlocks();
+        const edges = edgesOf(ghost);
+        for (const [i, [gx, gy]] of ghost.entries()) {
           if (gy >= VISIBLE + 3) continue;
           const px = bx + gx * c;
           const py = by + (VISIBLE - 1 - gy) * c;
+          const pic = set.skin === "custom" ? this.customSkin?.ghost(edges[i], this.#devicePx(c), color) : null;
+          if (pic) {
+            ctx.globalAlpha = baseAlpha * Math.min(1, set.ghostOpacity * 2.2);
+            ctx.drawImage(pic, px, py, c, c);
+            continue;
+          }
           ctx.globalAlpha = baseAlpha * set.ghostOpacity * 0.55;
           ctx.fillStyle = color;
           ctx.fillRect(px, py, c, c);
@@ -534,10 +560,10 @@ export class BoardRenderer {
         ctx.globalAlpha = baseAlpha;
       }
       const act = sim.engine.falling.absoluteBlocks || [];
-      const own = new Set(act.map(([ax, ay]: [number, number]) => `${ax},${ay}`));
-      for (const [ax, ay] of act) {
+      const edges = edgesOf(act);
+      for (const [i, [ax, ay]] of act.entries()) {
         if (ay >= VISIBLE + 4) continue;
-        this.#cell(bx + ax * c, by + (VISIBLE - 1 - ay) * c, c, sym, own.has(`${ax},${ay + 1}`) ? CONN_TOP : 0, set.skin, "bright");
+        this.#cell(bx + ax * c, by + (VISIBLE - 1 - ay) * c, c, sym, edges[i], set.skin, "bright");
       }
 
       // Red crosses where the next piece will spawn once the stack is dangerous
@@ -636,12 +662,23 @@ export class BoardRenderer {
 
   // ---------------------------------------------------------------- minos
 
-  #cell(x: number, y: number, s: number, mino: string, conn: number, skin: SkinStyle, kind: SpriteKind) {
+  #devicePx(size: number) {
+    return Math.max(4, Math.round(size * this.#dpr));
+  }
+
+  #cell(x: number, y: number, s: number, mino: string, edges: number, skin: SkinStyle, kind: SpriteKind) {
+    if (skin === "custom") {
+      const pic = this.customSkin?.mino(kind === "dim" ? "hold" : mino, edges, this.#devicePx(s));
+      if (pic) {
+        this.ctx.drawImage(pic, x, y, s, s);
+        return;
+      }
+    }
     if (skin === "flat") {
       const base = kind === "dim" ? "#d9dbd8" : MINO_FLAT[mino] || MINO_FLAT.gb;
       this.ctx.fillStyle = base;
       this.ctx.fillRect(x, y, s, s);
-      if (!(conn & CONN_TOP)) {
+      if (edges & EDGE.TOP) {
         this.ctx.fillStyle = mix(base.length === 7 ? base : "#888888", "#ffffff", 0.45);
         this.ctx.fillRect(x, y, s, Math.max(1, s * 0.09));
       }
@@ -652,7 +689,7 @@ export class BoardRenderer {
 
   /** One pre-rendered cell per color/size: raised rim with a small recessed square in the middle. */
   #sprite(mino: string, size: number, kind: SpriteKind): HTMLCanvasElement {
-    const px = Math.max(4, Math.round(size * this.#dpr));
+    const px = this.#devicePx(size);
     const key = `${mino}|${px}|${kind}`;
     const hit = this.#sprites.get(key);
     if (hit) return hit;
@@ -693,9 +730,12 @@ export class BoardRenderer {
     if (!sh) return;
     const x = cx - (sh.w * c) / 2;
     const y = cy - (sh.h * c) / 2;
-    for (const [q, r] of sh.cells) {
-      this.ctx.drawImage(this.#sprite(piece as string, c, dim ? "dim" : "normal"), x + q * c, y + r * c, c, c);
-    }
+    const edges = edgesOf(sh.cells.map(([q, r]) => [q, -r] as const));
+    const kind = dim ? "dim" : "normal";
+    sh.cells.forEach(([q, r], i) => {
+      if (this.#skin === "custom") this.#cell(x + q * c, y + r * c, c, piece as string, edges[i], "custom", kind);
+      else this.ctx.drawImage(this.#sprite(piece as string, c, kind), x + q * c, y + r * c, c, c);
+    });
   }
 
   // ---------------------------------------------------------------- text
