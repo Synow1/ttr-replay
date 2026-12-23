@@ -1,0 +1,22 @@
+{
+  "name": "tetrio-mobile-replay",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Ultra-lightweight mobile-first TETR.IO replay viewer (portrait & landscape, zero-desync S2 engine)",
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node test/verify_engine.mjs",
+    "typecheck": "tsc --noEmit",
+    "sync": "node scripts/sync_directory.mjs"
+  },
+  "dependencies": {
+    "@haelp/teto": "4.2.9",
+    "fflate": "^0.8.4"
+  },
+  "devDependencies": {
+    "@fontsource/gidole": "^5.3.1",
+    "esbuild": "^0.25.0",
+    "typescript": "^5.7.0"
+  }
+}

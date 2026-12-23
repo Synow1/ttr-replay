@@ -1,0 +1,326 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#000000" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>TTR Replay — 비공식 TETR.IO 리플레이 뷰어</title>
+  <meta name="app-version" content="2.1" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%230b0912'/%3E%3Cpath d='M12 7h8v8h8v8H4v-8h8z' fill='%23a844b3'/%3E%3C/svg%3E" />
+  <script>
+    window.addEventListener("error", function(ev) {
+      var box = document.getElementById("errorText");
+      var ov = document.getElementById("errorOverlay");
+      if (box && ov) {
+        box.textContent = "뷰어 실행 오류: " + (ev.message || "알 수 없는 오류");
+        ov.classList.remove("hidden");
+      }
+    });
+  </script>
+  <!-- Embedded font: Gidole, SIL Open Font License 1.1 (npm: @fontsource/gidole) -->
+  <!--__INLINE_CSS__-->
+</head>
+<body>
+  <div class="app">
+    <!-- Header: REPLAY tag, what is being watched, way out to the browser -->
+    <header id="topbar" class="topbar">
+      <span class="replay-tag"><i>REPLAY</i></span>
+      <div id="matchTitle" class="match-title">리플레이 로딩 중…</div>
+      <div id="scorePill" class="score-pill" hidden>
+        <div id="pillMode" class="pill-mode"></div>
+        <div class="pill-row"><span id="pillName1"></span><b id="pillScore1" class="blue"></b><b id="pillScore2" class="red"></b><span id="pillName2"></span></div>
+      </div>
+      <button id="btnLoad" class="exit-btn" title="랭킹 · 닉네임 검색 · 리플레이 불러오기">목록</button>
+    </header>
+
+    <!-- >2 Player Selector (hidden for standard 1v1 / solo) -->
+    <div id="multiPicker" class="multi-picker">
+      <span>왼쪽:</span>
+      <select id="selectP1"></select>
+      <span>오른쪽:</span>
+      <select id="selectP2"></select>
+    </div>
+
+    <!-- Main 2D Canvas Stage -->
+    <main id="stage" class="stage">
+      <canvas id="stageCanvas"></canvas>
+      <div id="roundScreen" class="round-screen" aria-hidden="true">
+        <div class="rs-half rs-blue"><b id="rsScore1"></b><span id="rsName1"></span></div>
+        <div class="rs-half rs-red"><b id="rsScore2"></b><span id="rsName2"></span></div>
+      </div>
+      <div id="stageHud" class="stage-hud num"></div>
+      <div id="loadingOverlay" class="stage-overlay hidden">
+        <div class="spinner"></div>
+        <div id="loadingText" style="font-size:12px;color:var(--muted)">리플레이 불러오는 중…</div>
+      </div>
+      <div id="errorOverlay" class="stage-overlay hidden">
+        <div id="errorText" class="error-box"></div>
+        <div id="missingActions" class="missing-actions hidden">
+          <a class="btn primary get" target="_blank" rel="noopener noreferrer">1. 파일 받기</a>
+          <button id="btnMissingFile" class="btn primary">2. 받은 파일 열기</button>
+          <a class="btn official" target="_blank" rel="noopener noreferrer">테트리오에서 보기</a>
+        </div>
+        <div style="display:flex;gap:8px;margin-top:4px">
+          <button id="btnErrorRetryDemo" class="btn primary">내장 샘플 열기</button>
+          <button id="btnErrorOpenLoad" class="btn">랭킹 · 검색 열기</button>
+        </div>
+      </div>
+    </main>
+
+    <!-- Transport -->
+    <footer id="dock" class="dock">
+      <div class="dock-info">
+        <div id="roundStrip" class="round-strip"></div>
+        <span id="timeReadout" class="time-readout"></span>
+        <button id="btnAutoNext" class="text-btn" title="라운드가 끝나면 다음 라운드로 넘어가기">자동 다음 <b id="autoNextState">켬</b></button>
+      </div>
+      <input id="scrubber" class="scrubber" type="range" min="0" max="100" value="0" step="1" aria-label="재생 위치" />
+      <div class="dock-controls">
+        <div class="tools">
+          <button id="btnViewMode" class="icon-btn txt" title="보기 전환: 둘 다 / 왼쪽 / 오른쪽">1·2</button>
+          <button id="btnSummary" class="icon-btn" title="라운드 요약 표"><svg viewBox="0 0 24 24"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg></button>
+          <button id="btnAudio" class="icon-btn" title="효과음 켜기/끄기"><svg id="iconMuted" viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>
+          <svg id="iconUnmuted" viewBox="0 0 24 24" style="display:none"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg></button>
+          <button id="btnFullscreen" class="icon-btn" title="전체화면 / 가로모드"><svg viewBox="0 0 24 24"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg></button>
+          <button id="btnSettings" class="icon-btn" title="설정"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button>
+        </div>
+        <div class="transport">
+          <button id="btnPrevRound" title="이전 라운드"><svg viewBox="0 0 24 24"><path d="M12 5v14L2 12zM22 5v14L12 12z"/></svg></button>
+          <button id="btnBack3" title="3초 뒤로"><svg viewBox="0 0 24 24"><path d="M18 5v14L6 12z"/></svg></button>
+          <button id="btnStepBack" class="line" title="1프레임 뒤로"><svg viewBox="0 0 24 24"><path d="M16 6l-8 6 8 6"/></svg></button>
+          <button id="btnPlay" class="play" title="재생 / 일시정지 (Space)">
+            <svg viewBox="0 0 24 24" id="icoPause"><path d="M5 3h5v18H5zM14 3h5v18h-5z"/></svg>
+            <svg viewBox="0 0 24 24" id="icoPlay"><path d="M6 3v18l15-9z"/></svg>
+          </button>
+          <button id="btnStepFwd" class="line" title="1프레임 앞으로"><svg viewBox="0 0 24 24"><path d="M8 6l8 6-8 6"/></svg></button>
+          <button id="btnFwd3" title="3초 앞으로"><svg viewBox="0 0 24 24"><path d="M6 5v14l12-7z"/></svg></button>
+          <button id="btnNextRound" title="다음 라운드"><svg viewBox="0 0 24 24"><path d="M2 5v14l10-7zM12 5v14l10-7z"/></svg></button>
+        </div>
+        <div id="speedList" class="speed-list"></div>
+      </div>
+    </footer>
+  </div>
+
+  <!-- MODAL: TETRA LEAGUE RANKING / SEARCH / LOAD -->
+  <div id="modalLoad" class="modal-backdrop hidden">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <span>TETRA LEAGUE · 리플레이 탐색</span>
+        <button class="btn icon-only modal-close" data-close="modalLoad">✕</button>
+      </div>
+      <div class="tab-bar">
+        <button class="tab-btn active" data-tab="ranking">랭킹</button>
+        <button class="tab-btn" data-tab="search">닉네임 검색</button>
+        <button class="tab-btn" data-tab="direct">링크 · 파일</button>
+      </div>
+      <div class="modal-body" id="loadModalBody">
+        <!-- TAB 1: RANKING (with inline player detail view) -->
+        <div id="tabRanking" class="tab-panel active">
+          <div id="rankingListView" style="display:flex;flex-direction:column;gap:10px">
+            <div class="filter-row">
+              <div class="filter-pills">
+                <button class="filter-pill active" data-filter="top50">TOP 50</button>
+                <button class="filter-pill" data-filter="kr">한국 KR</button>
+                <button class="filter-pill" data-filter="named">네임드</button>
+              </div>
+              <div class="sync-meta">
+                <span id="dirSyncLabel" class="num"></span>
+                <button id="btnLiveRefreshLb" class="btn" style="height:24px;padding:0 7px;font-size:10.5px;display:none">실시간 갱신</button>
+              </div>
+            </div>
+            <div id="rankingList" class="player-list"></div>
+          </div>
+
+          <div id="playerDetailView" style="display:none;flex-direction:column;gap:10px">
+            <div class="detail-header-bar">
+              <button id="btnDetailBack" class="btn" style="height:28px">← 목록으로</button>
+              <a id="btnDetailProfileExt" class="btn" style="height:28px;text-decoration:none" target="_blank" rel="noopener noreferrer">ch.tetr.io ↗</a>
+            </div>
+            <div id="detailProfileCard" class="profile-card"></div>
+            <div id="detailSprintSlot"></div>
+            <div>
+              <div class="section-label">최근 TETRA LEAGUE 경기 (탭해서 바로 재생)</div>
+              <div id="detailMatchList" class="player-list"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- TAB 2: SEARCH -->
+        <div id="tabSearch" class="tab-panel">
+          <form id="searchUserForm" class="input-row">
+            <input id="searchUserInput" class="text-input" type="text" placeholder="닉네임 검색 (예: turtle, 5han, icly, kazu, vincehd…)" autocomplete="off" spellcheck="false" />
+            <button id="btnLiveSearchSubmit" type="submit" class="btn primary" style="height:36px;padding:0 12px">검색</button>
+          </form>
+          <div id="searchStatus" style="font-size:11.5px;color:var(--muted)"></div>
+          <div id="searchResults" style="display:flex;flex-direction:column;gap:12px"></div>
+        </div>
+
+        <!-- TAB 3: DIRECT LINK / FILE / RECENT -->
+        <div id="tabDirect" class="tab-panel">
+          <div>
+            <div class="section-label">TETR.IO 링크 또는 리플레이 ID</div>
+            <form id="loadIdForm" class="input-row">
+              <input id="replayIdInput" class="text-input num" type="text" placeholder="tetr.io/#R:27fe56e1a65f 또는 ID 붙여넣기" autocomplete="off" spellcheck="false" />
+              <button type="submit" class="btn primary" style="height:36px;padding:0 14px">열기</button>
+            </form>
+          </div>
+
+          <div>
+            <div class="section-label">로컬 파일 (.ttrm / .ttr)</div>
+            <label id="fileDropzone" class="dropzone" for="fileInput">
+              <strong>파일 선택</strong> 또는 여기로 드래그 (.ttrm / .ttr)
+              <input id="fileInput" type="file" style="display:none" />
+            </label>
+          </div>
+
+          <div>
+            <div class="section-label">빠른 샘플</div>
+            <div id="featuredList" class="preset-list"></div>
+          </div>
+
+          <div id="recentSection" style="display:none">
+            <div class="section-label">최근 본 리플레이</div>
+            <div id="recentList" class="preset-list"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: ROUND SUMMARY -->
+  <div id="modalSummary" class="modal-backdrop hidden">
+    <div class="modal-sheet auto-height">
+      <div class="modal-header">
+        <span id="summaryModalTitle">라운드 요약</span>
+        <button class="btn icon-only modal-close" data-close="modalSummary">✕</button>
+      </div>
+      <div class="modal-body" style="padding:8px 12px 14px">
+        <div style="overflow-x:auto">
+          <table class="summary-table">
+            <thead id="summaryHead"></thead>
+            <tbody id="summaryBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: SETTINGS -->
+  <div id="modalSettings" class="modal-backdrop hidden">
+    <div class="modal-sheet auto-height">
+      <div class="modal-header">
+        <span>뷰어 설정</span>
+        <button class="btn icon-only modal-close" data-close="modalSettings">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="setting-row">
+          <div>
+            <div class="setting-title">블록 스킨</div>
+            <div class="setting-desc">연결형(TETR.IO 기본) 또는 플랫</div>
+          </div>
+          <div class="seg-group">
+            <button id="skinConnected" class="seg-btn">연결형</button>
+            <button id="skinFlat" class="seg-btn">플랫</button>
+          </div>
+        </div>
+
+        <div class="setting-row">
+          <div>
+            <div class="setting-title">효과음 크기</div>
+            <div class="setting-desc">켜고 끄기는 아래쪽 스피커 버튼</div>
+          </div>
+          <input id="volumeSlider" type="range" min="0" max="100" aria-label="효과음 크기" style="width:120px" />
+        </div>
+
+        <div class="setting-row">
+          <div>
+            <div class="setting-title">배경 이미지</div>
+            <div class="setting-desc">내 사진으로 교체 (이 기기에만 저장)</div>
+          </div>
+          <div class="seg-group">
+            <label class="seg-btn">선택<input id="bgInput" type="file" accept="image/*" hidden /></label>
+            <button id="btnBgReset" class="seg-btn">기본</button>
+          </div>
+        </div>
+
+        <div class="setting-row">
+          <div>
+            <div class="setting-title">고스트 투명도</div>
+            <div class="setting-desc" id="ghostValLabel">30%</div>
+          </div>
+          <input id="ghostSlider" type="range" min="0" max="60" value="30" style="width:120px" />
+        </div>
+
+        <div class="setting-row">
+          <div>
+            <div class="setting-title">보드 격자선</div>
+            <div class="setting-desc">10×20 배경 가이드라인 표시</div>
+          </div>
+          <input id="chkGrid" class="switch" type="checkbox" />
+        </div>
+
+        <div class="setting-row">
+          <div>
+            <div class="setting-title">공격 빔 이펙트</div>
+            <div class="setting-desc">2P 대전 시 공격 파티클 궤적 표시</div>
+          </div>
+          <input id="chkBeams" class="switch" type="checkbox" />
+        </div>
+
+        <div class="setting-row">
+          <div>
+            <div class="setting-title">보드 바운스</div>
+            <div class="setting-desc">하드드랍 및 가비지 피격 시 보드 반동</div>
+          </div>
+          <input id="chkBounce" class="switch" type="checkbox" />
+        </div>
+
+        <div class="setting-row">
+          <div>
+            <div class="setting-title">실시간 키 입력 표시</div>
+            <div class="setting-desc">보드 하단에 좌/우/회전/드랍/홀드 입력 표시</div>
+          </div>
+          <input id="chkKeys" class="switch" type="checkbox" />
+        </div>
+
+        <div class="setting-row">
+          <div>
+            <div class="setting-title">실시간 스탯 (APM / PPS / VS)</div>
+            <div class="setting-desc">플레이 중 실시간 수치 표시</div>
+          </div>
+          <input id="chkStats" class="switch" type="checkbox" />
+        </div>
+
+        <div id="proxyRow" class="setting-row col-layout">
+          <div>
+            <div class="setting-title">실시간 닉네임 검색 프록시 (선택)</div>
+            <div class="setting-desc">기본 내장 63명(Top 50+KR+네임드, 693경기) 외 모든 계정을 실시간 조회하려면 무료 Cloudflare Worker(<span class="num">worker/ch-proxy.js</span>) URL을 입력하세요.</div>
+          </div>
+          <div class="input-row">
+            <input id="proxyUrlInput" class="text-input num" type="url" placeholder="https://ttr-ch-proxy.<you>.workers.dev" autocomplete="off" spellcheck="false" />
+            <button id="btnSaveProxy" class="btn primary" style="height:36px;padding:0 12px">저장</button>
+          </div>
+        </div>
+
+        <div class="setting-row">
+          <div>
+            <div class="setting-title">리플레이 공유 링크</div>
+            <div class="setting-desc">현재 리플레이의 직접 링크 복사</div>
+          </div>
+          <button id="btnCopyLink" class="btn">링크 복사</button>
+        </div>
+
+        <div style="font-size:11px;color:var(--muted);line-height:1.5;padding-top:2px">
+          단축키(PC): <span class="num">Space</span> 재생/정지 · <span class="num">←/→</span> ±3초(정지 시 ±1프레임) · <span class="num">[/]</span> 라운드 · <span class="num">1~6</span> 배속<br />
+          비공식 팬 제작 뷰어. TETR.IO와 관련 없음.<br />
+          모바일 제스처: 중앙 탭 = 재생/정지 · 좌/우 더블탭 = ±3초 이동
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!--__INLINE_JS__-->
+</body>
+</html>
