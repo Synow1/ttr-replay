@@ -415,7 +415,7 @@ export class BoardRenderer {
       cy += 2.5 * c;
     }
     // Callouts sit under the board when the phone is tall enough; otherwise over the top rows.
-    if (slackY > 4.6 * c) this.#callout(s.sim, x + w / 2, cy + 0.9 * c, c * 0.92, frame, "center");
+    if (slackY > 7 * c) this.#callout(s.sim, x + w / 2, cy + 2.1 * c, c * 0.92, frame, "center");
     else this.#callout(s.sim, boardX + 5 * c, wellY + 4.4 * c, c * 0.92, frame, "center", true);
     this.#boardNumbers(s.sim, boardX, wellY, c, frame);
     return { boardX, boardTopY: wellY, boardH: 20 * c, railX: x, cell: c };
