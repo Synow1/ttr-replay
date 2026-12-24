@@ -51,8 +51,8 @@ jobs:
       - name: Refresh ranking and recent matches
         run: npm run sync
         env:
-          # A code push reuses the ranking on the site if it is recent; the scheduled runs always fetch
-          SYNC_MAX_AGE_H: ${{ github.event_name == 'push' && '6' || '0' }}
+          # A code push or a run by hand reuses the ranking on the site if it is recent; the scheduled runs always fetch
+          SYNC_MAX_AGE_H: ${{ github.event_name != 'schedule' && '6' || '0' }}
         continue-on-error: true
       # The channel pages' data is kept between runs; each part is fetched again only when it is due
       - uses: actions/cache/restore@v6
@@ -66,7 +66,7 @@ jobs:
         run: node scripts/sync_channel.mjs
         env:
           # A code push should be quick: a few profiles, unless nothing was kept from earlier runs
-          PROFILE_BUDGET: ${{ github.event_name == 'push' && steps.kept.outputs.cache-matched-key != '' && '60' || '1100' }}
+          PROFILE_BUDGET: ${{ github.event_name != 'schedule' && steps.kept.outputs.cache-matched-key != '' && '60' || '1100' }}
         continue-on-error: true
       - uses: actions/cache/save@v6
         with:

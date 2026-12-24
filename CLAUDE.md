@@ -17,7 +17,7 @@ TETR.IO 순위·프로필(첫 화면)과 리플레이 뷰어. https://synow1.git
 
 ## 배포
 1. `git pull --rebase origin main` 하고 `main`에 푸시. GitHub Actions `Deploy site`가 올린다(보통 10분 안쪽, 데이터를 새로 받을 때는 더).
-   - 마지막 `deploy-pages`에서만 실패하면 그 실행을 재실행하지 말고(묶음이 2개가 돼 또 실패한다) `gh api -X POST repos/Synow1/ttr-replay/actions/workflows/pages.yml/dispatches -f ref=main`으로 새로 돌린다(데이터를 다 새로 받아 15분쯤). 올릴 커밋이 더 있으면 그걸 푸시하는 쪽이 빠르다.
+   - 마지막 `deploy-pages`에서만 실패하면 그 실행을 재실행하지 말고(묶음이 2개가 돼 또 실패한다) `gh api -X POST repos/Synow1/ttr-replay/actions/workflows/pages.yml/dispatches -f ref=main`으로 새로 돌린다.
 2. 백그라운드로 `scripts/wait_deploy.sh && node test/ui.cjs https://synow1.github.io/ttr-replay/`
 3. 실제 사이트 테스트가 통과한 뒤에 끝났다고 말한다.
 
