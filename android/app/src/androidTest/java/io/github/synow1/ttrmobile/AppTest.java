@@ -238,6 +238,7 @@ public class AppTest {
         in.runOnMainSync(app::back);
         SystemClock.sleep(500);
         in.runOnMainSync(() -> tapText(app.play, "손가락에 맞추기"));
+        in.runOnMainSync(() -> assertTrue(tapSelf(app.play, "하나씩 하기")));
         SystemClock.sleep(500);
         // in the order asked: Z X C A, space, ← ↓ →; ↑ is left out
         String[] ids = {"ccw", "cw2", "hold", "flip", "hard", "left", "soft", "right"};
@@ -291,6 +292,89 @@ public class AppTest {
         assertTrue(app.playing());
         assertEquals(at[0][0], app.pad.button("ccw").x, .01);
         assertTrue(app.pad.button("right").on);
+    }
+
+    /** Puts the fingers down one after another and leaves them there. */
+    private float[] lay(float[][] at) {
+        float w = app.pad.getWidth(), h = app.pad.getHeight();
+        float[] all = new float[at.length * 2];
+        for (int i = 0; i < at.length; i++) {
+            all[i * 2] = at[i][0] * w;
+            all[i * 2 + 1] = at[i][1] * h;
+            touch(i == 0 ? MotionEvent.ACTION_DOWN : MotionEvent.ACTION_POINTER_DOWN | i << MotionEvent.ACTION_POINTER_INDEX_SHIFT, java.util.Arrays.copyOf(all, i * 2 + 2));
+        }
+        return all;
+    }
+
+    private void lift(float[] all) {
+        for (int i = all.length / 2 - 1; i >= 0; i--)
+            touch(i == 0 ? MotionEvent.ACTION_UP : MotionEvent.ACTION_POINTER_UP | i << MotionEvent.ACTION_POINTER_INDEX_SHIFT, java.util.Arrays.copyOf(all, i * 2 + 2));
+    }
+
+    /** Both hands laid down at once, in any order: every finger finds its own key under it. */
+    @Test
+    public void hands() throws Exception {
+        openPlay(false);
+        float w = app.pad.getWidth(), h = app.pad.getHeight(), dp = app.getResources().getDisplayMetrics().density;
+        String[] ids = {"soft", "hold", "flip", "right", "hard", "ccw", "left", "cw2"};
+        float[][] eight = {{.82f, .45f}, {.31f, .5f}, {.05f, .8f}, {.92f, .55f}, {.36f, .87f}, {.13f, .5f}, {.72f, .55f}, {.22f, .42f}};
+        // seven: no little finger; then eight with the thumb under the hand, left of the first finger
+        float[][] seven = {{.82f, .45f}, {.31f, .5f}, {.92f, .55f}, {.36f, .87f}, {.13f, .5f}, {.72f, .55f}, {.22f, .42f}};
+        String[] ids7 = {"soft", "hold", "right", "hard", "ccw", "left", "cw2"};
+        float[][] under = eight.clone();
+        under[4] = new float[]{.27f, .88f};
+        for (int round = 0; round < 3; round++) {
+            float[][] at = round == 0 ? eight : round == 1 ? seven : under;
+            String[] id = round == 1 ? ids7 : ids;
+            in.runOnMainSync(app::back);
+            SystemClock.sleep(300);
+            in.runOnMainSync(() -> tapText(app.play, "손가락에 맞추기"));
+            SystemClock.sleep(300);
+            float[] down = lay(at);
+            if (round == 0) shot("hands_down");
+            else SystemClock.sleep(900);
+            lift(down);
+            shot("hands_" + round);
+            assertEquals("laying the hands down presses nothing", "", log());
+            for (int i = 0; i < id.length; i++) {
+                PadView.Button b = app.pad.button(id[i]);
+                assertTrue(b.id, b.on);
+                assertTrue(b.id + " is not under its finger", Math.abs(b.x - at[i][0]) * w / dp <= b.half() && Math.abs(b.y - at[i][1]) * h / dp <= b.size / 2);
+            }
+            assertTrue(app.pad.button("flip").on);
+            assertFalse(app.pad.button("cw").on);
+        }
+        // Too few fingers change nothing yet
+        in.runOnMainSync(app::back);
+        in.runOnMainSync(() -> tapText(app.play, "손가락에 맞추기"));
+        SystemClock.sleep(300);
+        float[] few = lay(new float[][]{{.1f, .5f}, {.2f, .5f}, {.8f, .5f}});
+        SystemClock.sleep(900);
+        lift(few);
+        in.runOnMainSync(app::back);
+        PadView.Button z = app.pad.button("ccw");
+        assertEquals(.13f, z.x, .02);
+        // Playing a little beside a key draws it over, so far and no further, and what is kept does not change
+        String kept = app.prefs.getString("keys_wide", "");
+        float home = z.homeY * h;
+        for (int i = 0; i < 25; i++) {
+            float y = Math.min(z.y * h + (z.size / 2 + 5) * dp, h - 2);
+            touch(MotionEvent.ACTION_DOWN, z.x * w, y);
+            touch(MotionEvent.ACTION_UP, z.x * w, y);
+            assertEquals("+KeyZ -KeyZ", log());
+            if (i == 0) assertTrue(z.y * h > home + 4 * dp);
+        }
+        assertTrue(z.y * h > home + 15 * dp);
+        assertTrue(z.y * h <= home + 37 * dp);
+        in.runOnMainSync(app.pad::save);
+        assertEquals(kept, app.prefs.getString("keys_wide", ""));
+        in.runOnMainSync(app.pad::goHome);
+        assertEquals(home, z.y * h, 1);
+        // Turned off, it stays
+        app.pad.follow = false;
+        touch(MotionEvent.ACTION_DOWN, z.x * w, z.y * h + z.size / 2 * dp);
+        touch(MotionEvent.ACTION_UP, z.x * w, z.y * h + z.size / 2 * dp);
+        assertEquals(home, z.y * h, 1);
     }
 
     private boolean tapSelf(android.view.View v, String text) {

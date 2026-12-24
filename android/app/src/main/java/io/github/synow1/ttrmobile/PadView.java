@@ -32,6 +32,9 @@ final class PadView extends View {
 
         /** While fitting: a finger showed where its button goes. */
         void fitted();
+
+        /** While both hands are being placed: how many fingers are down, or -1 once the buttons lie under them. */
+        void hands(int fingers);
     }
 
     static final class Button {
@@ -39,6 +42,7 @@ final class PadView extends View {
         final String name;
         Keys key;
         float x, y; // middle, as a share of the screen
+        float homeX, homeY; // where the player put it; x and y stray from there after the fingers
         float size; // dp
         float ratio = 1; // width to height
         boolean on;
@@ -47,10 +51,14 @@ final class PadView extends View {
             this.id = id;
             this.name = name;
             this.key = key;
-            this.x = (float) x;
-            this.y = (float) y;
+            place((float) x, (float) y);
             this.size = (float) size;
             this.on = on;
+        }
+
+        void place(float x, float y) {
+            this.x = homeX = x;
+            this.y = homeY = y;
         }
 
         Button ratio(float r) {
@@ -157,6 +165,10 @@ final class PadView extends View {
     boolean keyboard; // laid out like one, not for two thumbs
     float opacity;
     boolean haptics;
+    boolean follow; // buttons move after the fingers while playing
+    private final SparseArray<float[]> hands = new SparseArray<>(); // finger to place, while placing both hands
+    private boolean placing;
+    private final Runnable settle = this::settled;
 
     PadView(Context c, SharedPreferences prefs, Listener listener) {
         super(c);
@@ -165,6 +177,7 @@ final class PadView extends View {
         keyboard = prefs.getBoolean("keyboard", true);
         opacity = prefs.getFloat("opacity", .55f);
         haptics = prefs.getBoolean("haptics", true);
+        follow = prefs.getBoolean("follow", true);
         paint.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         paint.setTextAlign(Paint.Align.CENTER);
         paint.setStrokeCap(Paint.Cap.ROUND);
@@ -203,8 +216,7 @@ final class PadView extends View {
                 for (Button b : buttons)
                     if (b.id.equals(o.getString("id"))) {
                         b.key = Keys.valueOf(o.getString("key"));
-                        b.x = (float) o.getDouble("x");
-                        b.y = (float) o.getDouble("y");
+                        b.place((float) o.getDouble("x"), (float) o.getDouble("y"));
                         b.size = (float) o.getDouble("size");
                         b.on = o.getBoolean("on");
                     }
@@ -219,11 +231,11 @@ final class PadView extends View {
         JSONArray a = new JSONArray();
         try {
             for (Button b : buttons)
-                a.put(new JSONObject().put("id", b.id).put("key", b.key.name()).put("x", b.x).put("y", b.y).put("size", b.size).put("on", b.on));
+                a.put(new JSONObject().put("id", b.id).put("key", b.key.name()).put("x", b.homeX).put("y", b.homeY).put("size", b.size).put("on", b.on));
         } catch (JSONException e) {
             return;
         }
-        prefs.edit().putString(slot(), a.toString()).putFloat("opacity", opacity).putBoolean("haptics", haptics).apply();
+        prefs.edit().putString(slot(), a.toString()).putFloat("opacity", opacity).putBoolean("haptics", haptics).putBoolean("follow", follow).apply();
         invalidate();
     }
 
@@ -239,6 +251,7 @@ final class PadView extends View {
 
     void setEditing(boolean on) {
         releaseAll();
+        goHome();
         editing = on;
         pick(null);
     }
@@ -262,6 +275,102 @@ final class PadView extends View {
         invalidate();
     }
 
+    void goHome() {
+        for (Button b : buttons) b.place(b.homeX, b.homeY);
+        invalidate();
+    }
+
+    /** All fingers at once: they are told apart by where they lie. */
+    void placeHands() {
+        startFit();
+        fitting = null;
+        hands.clear();
+        placing = true;
+    }
+
+    private static final int LEAST = 7, MOST = 9;
+
+    private void placeHands(MotionEvent e) {
+        int action = e.getActionMasked();
+        int gone = action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_POINTER_UP ? e.getActionIndex() : -1;
+        boolean moved = action != MotionEvent.ACTION_MOVE;
+        if (moved) hands.clear();
+        for (int i = 0; i < e.getPointerCount(); i++) {
+            if (i == gone || action == MotionEvent.ACTION_CANCEL) continue;
+            float[] was = hands.get(e.getPointerId(i));
+            if (was != null && Math.hypot(was[0] - e.getX(i), was[1] - e.getY(i)) < 8 * dp) continue;
+            hands.put(e.getPointerId(i), new float[]{e.getX(i), e.getY(i)});
+            moved = true;
+        }
+        if (!moved) return;
+        removeCallbacks(settle);
+        if (hands.size() >= LEAST && hands.size() <= MOST) postDelayed(settle, 600); // once they lie still
+        listener.hands(hands.size());
+        invalidate();
+    }
+
+    private void settled() {
+        if (!placing) return;
+        List<float[]> f = new ArrayList<>();
+        for (int i = 0; i < hands.size(); i++) f.add(hands.valueAt(i));
+        f.sort((a, b) -> Float.compare(a[0], b[0]));
+        int n = f.size();
+        put("left", f.get(n - 3));
+        put("soft", f.get(n - 2));
+        put("right", f.get(n - 1));
+        List<float[]> l = new ArrayList<>(f.subList(0, n - 3));
+        // Thumbs lie lowest, on the inner side of the hand; the little finger can be as low, on the outer side
+        float[] thumb = null;
+        for (int t = n == MOST ? 2 : 1; t > 0; t--) {
+            int at = l.size() - 1;
+            for (int i = l.size() - 2; i >= Math.max(0, l.size() - 1 - t); i--) if (l.get(i)[1] > l.get(at)[1]) at = i;
+            float[] p = l.remove(at);
+            thumb = thumb == null ? p : new float[]{(thumb[0] + p[0]) / 2, (thumb[1] + p[1]) / 2};
+        }
+        put("hard", thumb);
+        int k = l.size();
+        put("hold", l.get(k - 1));
+        put("cw2", l.get(k - 2));
+        put("ccw", l.get(k - 3));
+        float[] z = l.get(k - 3);
+        put("flip", k > 3 ? l.get(0) : new float[]{z[0], z[1] - 80 * dp}); // no finger of its own: above Z
+        placing = false;
+        hands.clear();
+        endFit(true);
+        performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+        listener.hands(-1);
+    }
+
+    private void put(String id, float[] at) {
+        Button b = button(id);
+        b.place(at[0] / getWidth(), at[1] / getHeight());
+        b.on = true;
+    }
+
+    /** Hands stray on glass: a pressed button goes part of the way to the finger, but never far from its place. */
+    private void follow(Button b, float x, float y) {
+        if (!follow || ends(b)) return;
+        float w = getWidth(), h = getHeight(), flat = (b.half() - b.size / 2) * dp;
+        float dx = x - b.x * w, dy = y - b.y * h;
+        dx = dx > 0 ? Math.max(0, dx - flat) : Math.min(0, dx + flat); // along a long key any spot is as good
+        float nx = b.x * w + dx * .25f - b.homeX * w, ny = b.y * h + dy * .25f - b.homeY * h;
+        float far = (float) Math.hypot(nx, ny), most = 36 * dp;
+        if (far > most) {
+            nx *= most / far;
+            ny *= most / far;
+        }
+        nx = clamp(b.homeX * w + nx, b.half() * dp, w - b.half() * dp) / w;
+        ny = clamp(b.homeY * h + ny, b.size / 2 * dp, h - b.size / 2 * dp) / h;
+        for (Button o : buttons)
+            if (o != b && o.on && over(b, nx, ny, o) && !over(b, b.x, b.y, o)) return;
+        b.x = nx;
+        b.y = ny;
+    }
+
+    private boolean over(Button a, float x, float y, Button b) {
+        return Math.abs(x - b.x) * getWidth() < (a.half() + b.half()) * dp && Math.abs(y - b.y) * getHeight() < (a.size + b.size) / 2 * dp;
+    }
+
     /** Starts with an empty screen; nothing is kept until fitted(true). */
     void startFit() {
         releaseAll();
@@ -271,6 +380,9 @@ final class PadView extends View {
 
     void endFit(boolean keep) {
         fitting = null;
+        placing = false;
+        hands.clear();
+        removeCallbacks(settle);
         if (keep) {
             size();
             save();
@@ -301,6 +413,7 @@ final class PadView extends View {
                     again = true;
                 }
         }
+        for (Button b : buttons) b.place(b.x, b.y);
     }
 
     // ------------------------------------------------------------ touch
@@ -327,6 +440,10 @@ final class PadView extends View {
     @Override
     public boolean onTouchEvent(MotionEvent e) {
         int action = e.getActionMasked();
+        if (placing) {
+            placeHands(e);
+            return true;
+        }
         if (fitting != null) {
             if (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_POINTER_DOWN) {
                 int i = e.getActionIndex();
@@ -343,6 +460,7 @@ final class PadView extends View {
             int i = e.getActionIndex();
             Button b = at(e.getX(i), e.getY(i), 7);
             if (b == null) return action != MotionEvent.ACTION_DOWN; // a first touch beside the buttons is for the game
+            follow(b, e.getX(i), e.getY(i));
             hold(e.getPointerId(i), b);
         } else if (action == MotionEvent.ACTION_MOVE) {
             for (int i = 0; i < e.getPointerCount(); i++) {
@@ -408,6 +526,7 @@ final class PadView extends View {
                     float r = picked.size * dp / 2, w = Math.min(picked.half() * dp, getWidth() / 2f);
                     picked.x = clamp(x + grabX, w, getWidth() - w) / getWidth();
                     picked.y = clamp(y + grabY, r, getHeight() - r) / getHeight();
+                    picked.place(picked.x, picked.y);
                     invalidate();
                 }
                 break;
@@ -424,7 +543,12 @@ final class PadView extends View {
 
     @Override
     protected void onDraw(Canvas c) {
-        if (editing || fitting != null) c.drawColor(0x99060504);
+        if (editing || placing || fitting != null) c.drawColor(0x99060504);
+        for (int i = 0; i < hands.size(); i++) {
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(0xAAF57206);
+            c.drawCircle(hands.valueAt(i)[0], hands.valueAt(i)[1], 30 * dp, paint);
+        }
         for (Button b : buttons) {
             if (!b.on && !editing) continue;
             boolean down = held.indexOfValue(b) >= 0;

@@ -112,6 +112,12 @@ final class GameMenu {
             app.applyWindow();
             redo();
         }));
+        list.addView(row("버튼이 손가락 따라가기", app.pad.follow ? "켜짐" : "꺼짐", v -> {
+            app.pad.follow = !app.pad.follow;
+            app.pad.goHome();
+            app.pad.save();
+            redo();
+        }));
         list.addView(row("진동", app.pad.haptics ? "켜짐" : "꺼짐", v -> {
             app.pad.haptics = !app.pad.haptics;
             app.pad.save();
@@ -137,7 +143,7 @@ final class GameMenu {
 
     /** Closes whatever is open; false if nothing was. */
     boolean close() {
-        if (step >= 0) {
+        if (step >= 0 || hands) {
             endFit(false);
             return true;
         }
@@ -167,6 +173,7 @@ final class GameMenu {
     private static final String[][] FINGERS = {{"ccw", "왼손 약지"}, {"cw2", "왼손 중지"}, {"hold", "왼손 검지"}, {"flip", "왼손 새끼"},
         {"hard", "엄지"}, {"left", "오른손 검지"}, {"soft", "오른손 중지"}, {"right", "오른손 약지"}, {"cw", "남는 손가락"}};
     private int step = -1;
+    private boolean hands; // both hands at once, before or instead of the steps
 
     private void fit() {
         if (!app.pad.keyboard) app.pad.setKeyboard(true);
@@ -179,9 +186,38 @@ final class GameMenu {
         FrameLayout.LayoutParams p = new FrameLayout.LayoutParams(px(300), -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
         p.topMargin = px(8);
         over.addView(bar, p);
-        app.pad.startFit();
-        step = 0;
-        ask();
+        hands = true;
+        app.pad.placeHands();
+        hands(0);
+    }
+
+    void hands(int fingers) {
+        if (!hands) return;
+        if (fingers < 0) {
+            hands = false;
+            shut();
+            return;
+        }
+        // The buttons of the bar stay the same ones while fingers come and go
+        if (bar.getChildCount() == 0) {
+            for (int size : new int[]{16, 13}) {
+                TextView t = text("", size, size == 16 ? ACCENT : MUTED);
+                t.setGravity(Gravity.CENTER);
+                t.setPadding(0, px(3), 0, px(3));
+                bar.addView(t);
+            }
+            bar.addView(actions(
+                chip("하나씩 하기", v -> {
+                    hands = false;
+                    app.pad.endFit(false);
+                    app.pad.startFit();
+                    step = 0;
+                    ask();
+                }),
+                chip("취소", v -> endFit(false))));
+        }
+        ((TextView) bar.getChildAt(0)).setText(fingers == 0 ? "양손을 치는 자세로 올려놔" : fingers < 7 ? "손가락 " + fingers + "개, " + (7 - fingers) + "개 더" : fingers > 9 ? "너무 많아, 9개까지" : "그대로 잠깐만");
+        ((TextView) bar.getChildAt(1)).setText("왼손 3~4개 + 엄지 + 오른손 3개, 한꺼번에");
     }
 
     void fitted() {
@@ -209,7 +245,12 @@ final class GameMenu {
 
     private void endFit(boolean keep) {
         step = -1;
+        hands = false;
         app.pad.endFit(keep);
+        shut();
+    }
+
+    private void shut() {
         over.removeView(bar);
         bar = null;
         handle.setVisibility(View.VISIBLE);
