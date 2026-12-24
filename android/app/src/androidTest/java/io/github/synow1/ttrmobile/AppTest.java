@@ -277,6 +277,15 @@ public class AppTest {
         js(app.site, "location.href='https://tetr.io/#R:abc';0");
         SystemClock.sleep(2500);
         assertTrue(app.playing());
+        // A replay has the screen to itself, and one step back leaves it for good
+        assertTrue(app.watching);
+        assertEquals(android.view.View.GONE, app.pad.getVisibility());
+        shot("replay");
+        in.runOnMainSync(app::back);
+        assertFalse(app.playing());
+        in.runOnMainSync(() -> app.play(null));
+        assertFalse(app.watching);
+        assertEquals(android.view.View.VISIBLE, app.pad.getVisibility());
         in.runOnMainSync(app::leave);
         // A match in the viewer
         js(app.site, "location.href='watch.html';0");
@@ -284,6 +293,31 @@ public class AppTest {
         painted("viewer");
         SystemClock.sleep(3000);
         shot("viewer");
+    }
+
+    /** The update button up to Android's own question, with this very app as the file; saying yes would end the test. */
+    @Test
+    public void update() throws Exception {
+        java.io.File f = new java.io.File(app.getCacheDir(), "t.apk");
+        app.updater.download(MainActivity.SITE + "watch.html", f);
+        assertTrue(f.length() > 100000);
+        in.getUiAutomation().executeShellCommand("appops set " + app.getPackageName() + " REQUEST_INSTALL_PACKAGES allow").close();
+        SystemClock.sleep(1500);
+        assertTrue(app.getPackageManager().canRequestPackageInstalls());
+        js(app.site, "window.said=[];window.onTTRUpdate=s=>said.push(s);0");
+        java.nio.file.Files.copy(java.nio.file.Paths.get(app.getPackageCodePath()), f.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        app.updater.install(f);
+        String who = "";
+        for (int i = 0; i < 40 && !who.contains("packageinstaller"); i++) {
+            SystemClock.sleep(500);
+            android.view.accessibility.AccessibilityNodeInfo n = in.getUiAutomation().getRootInActiveWindow();
+            if (n != null) who = String.valueOf(n.getPackageName());
+        }
+        shot("update");
+        assertTrue(who, who.contains("packageinstaller"));
+        in.getUiAutomation().performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK);
+        SystemClock.sleep(2000);
+        assertEquals("\"ask,bad\"", js(app.site, "said.join()"));
     }
 
     /** Waits until the page has drawn itself a few times, and notes how long that took and whether it fits its view. */

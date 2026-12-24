@@ -67,6 +67,7 @@ export interface ReplayUser {
   id: string;
   username: string;
   country: string;
+  av?: number; // avatar revision
   wins: number;
 }
 
@@ -119,7 +120,7 @@ export interface SimSoundEvent {
   type:
     | "move" | "rotate" | "spinready" | "hold" | "harddrop"
     | "lock" | "clear" | "spin" | "quad" | "pc"
-    | "tank" | "danger" | "ko" | "finish";
+    | "tank" | "danger" | "ko" | "finish" | "intro";
   combo: number;
   b2b: number;
   lines: number;
@@ -208,7 +209,7 @@ export function parseReplayJSON(raw: any): ParsedReplay {
   const id = String(raw.id || "local");
   const gamemode = String(raw.gamemode || "custom");
   const ts = String(raw.ts || new Date().toISOString());
-  const userMap = new Map<string, { id: string; username: string; country: string }>();
+  const userMap = new Map<string, { id: string; username: string; country: string; av?: number }>();
 
   if (Array.isArray(raw.users)) {
     for (const u of raw.users) {
@@ -216,7 +217,8 @@ export function parseReplayJSON(raw: any): ParsedReplay {
         userMap.set(String(u.id), {
           id: String(u.id),
           username: String(u.username || "unknown"),
-          country: String(u.country || "")
+          country: String(u.country || ""),
+          av: safeNum(u.avatar_revision) || undefined
         });
       }
     }
@@ -267,7 +269,7 @@ export function parseReplayJSON(raw: any): ParsedReplay {
       gamemode,
       ts,
       isMultiplayer: false,
-      players: [{ id: u0.id, username: u0.username, country: u0.country, wins: 0 }],
+      players: [{ ...u0, wins: 0 }],
       rounds: [
         {
           index: 0,

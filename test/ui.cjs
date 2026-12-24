@@ -105,6 +105,7 @@ const PIXEL = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQ
     // An old link goes to the viewer, and a match plays there
     const v = await open(c, "viewer");
     await v.goto(`${base}#R:${match.split(":")[1]}`);
+    await v.locator("#btnOverviewPlay:enabled").click({ timeout: 40000 }).catch(() => check(false, "old link showed no match"));
     await v.waitForFunction(() => /watch\.html/.test(location.href) && /VS/i.test(document.querySelector("#matchTitle")?.textContent || ""), null, { timeout: 40000 }).catch(() => check(false, "old link did not play"));
   };
 
@@ -113,16 +114,22 @@ const PIXEL = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQ
     const c = await context(390, 844);
     await c.addInitScript(() => {
       const log = (window.log = []);
-      window.TTRApp = { version: () => 1, play: () => log.push("play"), saveStart: (n, m) => !!log.push(`${n} ${m}`), savePart: (b) => !!log.push(atob(b).length), saveEnd: (g) => (log.push(g), g) };
+      window.TTRApp = { version: () => 1, play: () => log.push("play"), update: () => log.push("update"), saveStart: (n, m) => !!log.push(`${n} ${m}`), savePart: (b) => !!log.push(atob(b).length), saveEnd: (g) => (log.push(g), g) };
     });
     const asked = [];
     await c.route("**/live/api/**", (r) => (asked.push(r.request().url()), r.fulfill({ json: { success: false } })));
     const p = await open(c, "app");
     const check = (ok, what) => ok || bad.push(`app: ${what}`);
+    await c.route("**/app/version.json", (r) => r.fulfill({ json: { code: 9, name: "9.9", notes: ["test"] } }));
     await p.goto(`${base}#/`);
     await p.waitForSelector(".play-card");
+    await p.waitForSelector(".update-card:not([hidden])");
+    check((await p.textContent(".update-card")).includes("9.9"), "no word of the newer app");
     await p.waitForTimeout(700);
     await p.screenshot({ path: `${shots}/app_home.png` });
+    await p.tap(".update-card .btn");
+    await p.evaluate(() => onTTRUpdate("40"));
+    check((await p.evaluate(() => log.shift())) === "update" && (await p.textContent(".update-card .btn")).includes("40%"), "the update button did nothing");
     await p.tap(".play-card");
     await p.tap(".tabbar button");
     check((await p.evaluate(() => log.join())) === "play,play", "the play buttons did not reach the app");

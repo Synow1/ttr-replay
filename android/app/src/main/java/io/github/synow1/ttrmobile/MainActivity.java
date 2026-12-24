@@ -41,6 +41,7 @@ public final class MainActivity extends Activity {
     private static final int PICK_FILE = 1;
     private static final int BG = 0xFF060504;
 
+    static MainActivity now; // the one on screen
     static String testPage; // debug builds: shown in place of TETR.IO
 
     SharedPreferences prefs;
@@ -50,6 +51,8 @@ public final class MainActivity extends Activity {
     WebView game;
     PadView pad;
     private GameMenu menu;
+    final Updater updater = new Updater(this);
+    boolean watching; // TETR.IO shows a replay, so no buttons
     private View full; // what a page shows full screen
     private WebChromeClient.CustomViewCallback fullDone;
     private ValueCallback<Uri[]> picking;
@@ -58,6 +61,7 @@ public final class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle saved) {
         super.onCreate(saved);
+        now = this;
         prefs = getSharedPreferences("app", MODE_PRIVATE);
         if (BuildConfig.DEBUG) WebView.setWebContentsDebuggingEnabled(true);
         root = new FrameLayout(this);
@@ -265,6 +269,7 @@ public final class MainActivity extends Activity {
 
     /** Shows the game, at an address of its own when one is given. */
     void play(String url) {
+        boolean replay = url != null && Uri.parse(url).getEncodedFragment() != null && Uri.parse(url).getEncodedFragment().startsWith("R:");
         if (play == null) {
             play = new FrameLayout(this);
             root.addView(play, new FrameLayout.LayoutParams(-1, -1));
@@ -297,10 +302,12 @@ public final class MainActivity extends Activity {
                 game.reload(); // the address differs only after the #, which alone loads nothing
             }
         }
+        watching = replay;
         applyWindow();
-        showPad(prefs.getBoolean("pad", true));
+        menu.watching(replay);
+        setPad(!replay && prefs.getBoolean("pad", true));
         game.requestFocus();
-        if (!prefs.getBoolean("told", false)) {
+        if (!replay && !prefs.getBoolean("told", false)) {
             prefs.edit().putBoolean("told", true).apply();
             say("위쪽 ≡ 에서 버튼 위치와 크기를 바꿀 수 있어요");
         }
@@ -369,6 +376,10 @@ public final class MainActivity extends Activity {
 
     void showPad(boolean on) {
         prefs.edit().putBoolean("pad", on).apply();
+        setPad(on);
+    }
+
+    private void setPad(boolean on) {
         pad.releaseAll();
         pad.setVisibility(on ? View.VISIBLE : View.GONE);
         menu.padShown(on);
@@ -386,7 +397,12 @@ public final class MainActivity extends Activity {
     void leave() {
         pad.releaseAll();
         menu.close();
-        game.onPause();
+        if (watching) { // a replay would go on out of sight, and PLAY should open the game, not the replay
+            watching = false;
+            play.removeView(game);
+            game.destroy();
+            game = null;
+        } else game.onPause();
         play.setVisibility(View.GONE);
         site.setVisibility(View.VISIBLE);
         site.onResume();
@@ -399,7 +415,10 @@ public final class MainActivity extends Activity {
     void back() {
         if (full != null) site.getWebChromeClient().onHideCustomView();
         else if (playing()) {
-            if (!menu.close()) menu.open();
+            if (!menu.close()) {
+                if (watching) leave();
+                else menu.open();
+            }
         } else if (site.canGoBack()) site.goBack();
         else if (SystemClock.uptimeMillis() - backAt < 2500) finish();
         else {
@@ -430,6 +449,7 @@ public final class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        updater.resumed();
         if (playing()) game.onResume();
         else site.onResume();
         applyWindow();
@@ -437,6 +457,7 @@ public final class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        if (now == this) now = null;
         root.removeAllViews();
         site.destroy();
         if (game != null) game.destroy();

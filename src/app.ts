@@ -2,11 +2,39 @@
 export interface App {
   version(): number;
   play(): void; // shows TETR.IO with touch buttons
+  update?(): void; // from version 3: gets the newest app/ttr-mobile.apk and has Android ask to install it
   saveStart(name: string, mime: string): boolean;
   savePart(base64: string): boolean;
   saveEnd(good: boolean): boolean;
 }
 export const APP = (globalThis as any).TTRApp as App | undefined;
+
+/** app/version.json: the newest app there is, and what it brings. */
+export interface Release {
+  code: number;
+  name: string;
+  notes: string[];
+}
+
+/** The newer version, if there is one. */
+export async function newerApp(app: App): Promise<Release | null> {
+  const r = await fetch("app/version.json", { cache: "no-cache" }).catch(() => null);
+  const v = r?.ok ? ((await r.json().catch(() => null)) as Release | null) : null;
+  return v && v.code > app.version() ? v : null;
+}
+
+const APK = "https://github.com/Synow1/ttr-replay/raw/main/app/ttr-mobile.apk";
+
+/** Never updates by itself: the button starts it, and Android asks once more. `said` hears how it goes. */
+export function updateApp(app: App, said: (text: string) => void) {
+  if (!app.update) {
+    location.href = APK; // before version 3 the browser has to fetch it
+    return;
+  }
+  (globalThis as any).onTTRUpdate = (state: string) =>
+    said(state === "allow" ? "설치 허용을 켜고 돌아오면 이어서 돼요" : state === "ask" ? "설치 창에서 업데이트를 눌러 주세요" : state === "bad" ? "안 됐어요. 다시 눌러 주세요" : `받는 중 ${state}%`);
+  app.update();
+}
 
 /** Saves to the phone's Downloads folder: a web view cannot download a file made in the page. */
 export async function saveInApp(app: App, name: string, data: Blob): Promise<boolean> {

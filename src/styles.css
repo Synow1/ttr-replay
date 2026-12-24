@@ -1,5 +1,6 @@
 @import "./tokens.css";
 @import "./duel.css";
+@import "./match.css";
 
 * {
   box-sizing: border-box;

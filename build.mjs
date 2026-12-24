@@ -40,6 +40,7 @@ async function page(template, script, styles) {
   });
   return fs
     .readFileSync(path.join(root, template), "utf8")
+    .replace("__ICON__", () => `data:image/png;base64,${fs.readFileSync(path.join(root, "assets/icon-64.png")).toString("base64")}`)
     .replace("<!--__INLINE_CSS__-->", () => `<style>${css.outputFiles[0].text}</style>`)
     .replace("<!--__INLINE_JS__-->", () => `<script>${js.outputFiles[0].text}</script>`);
 }
@@ -100,6 +101,12 @@ const font = path.join(root, "node_modules/pretendard/dist/web/variable");
 fs.mkdirSync(path.join(dist, "font"), { recursive: true });
 fs.cpSync(path.join(font, "woff2-dynamic-subset"), path.join(dist, "font/woff2-dynamic-subset"), { recursive: true });
 fs.copyFileSync(path.join(font, "pretendardvariable-dynamic-subset.css"), path.join(dist, "font/pretendard.css"));
+
+fs.copyFileSync(path.join(root, "assets/icon-192.png"), path.join(dist, "icon-192.png"));
+
+// The newest Android app, for its update button
+fs.rmSync(path.join(dist, "app"), { recursive: true, force: true });
+fs.cpSync(path.join(root, "app"), path.join(dist, "app"), { recursive: true });
 
 const channel = await page("channel.html", "src/channel/main.ts", "src/channel/channel.css");
 fs.writeFileSync(path.join(dist, "index.html"), channel);

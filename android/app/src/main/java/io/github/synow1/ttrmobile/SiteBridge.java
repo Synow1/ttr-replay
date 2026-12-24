@@ -31,6 +31,11 @@ final class SiteBridge {
         app.runOnUiThread(() -> app.play(null));
     }
 
+    @JavascriptInterface
+    public void update() {
+        app.runOnUiThread(app.updater::start);
+    }
+
     // A file made in the page goes to the Downloads folder, handed over in pieces
 
     @JavascriptInterface

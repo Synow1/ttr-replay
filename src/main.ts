@@ -41,12 +41,16 @@ import {
 } from "./renderer";
 import { boardFumen } from "./fumen";
 import { duelRows, namesRow, type DuelRow } from "./duel";
+import { MatchIntro } from "./intro";
+import { fillStandings, firstTo, MODE_NAMES, overviewHtml } from "./overview";
 import { MatchReport, type ReportTab } from "./report";
 import { canShare, saveFile } from "./savefile";
 import { importSkin, loadSavedSkin, type CustomSkin } from "./skin";
 import { loadBundledPack, loadSavedPack, readPackFiles, savePack } from "./soundpack";
 
 
+
+const KEPT_DAYS = 21; // TETR.IO deletes replays after a few weeks
 
 type ViewMode = "2p" | "p1" | "p2";
 type LoadTab = "ranking" | "search" | "direct";
@@ -172,6 +176,10 @@ class ReplayViewerApp {
   readonly btnViewMode = document.getElementById("btnViewMode")!;
   readonly btnAudio = document.getElementById("btnAudio")!;
   readonly btnFullscreen = document.getElementById("btnFullscreen")!;
+
+  #intro = new MatchIntro(document.getElementById("intro")!);
+  #opening = 0; // counts up, so a slow download cannot replace a newer choice
+  #waiting: ParsedReplay | null = null;
 
   constructor() {
     this.renderer = new BoardRenderer(this.canvas);
@@ -299,15 +307,18 @@ class ReplayViewerApp {
       this.#showError("올바른 TETR.IO 리플레이 링크(tetr.io/#R:...) 또는 ID를 입력해주세요.");
       return;
     }
-    this.#closeAllModals();
     if (id !== "__offline_demo__" && !canPlay(id)) {
+      this.#closeAllModals();
       this.#showNotBundled(id);
       return;
     }
+    const job = ++this.#opening;
+    this.#beforeOpening();
     this.#showLoading(id === "__offline_demo__" ? "내장 샘플 불러오는 중…" : `리플레이 ${id} 다운로드 중…`);
     try {
       const raw = await fetchReplayById(id);
       const parsed = parseReplayJSON(raw);
+      if (job !== this.#opening) return; // closed, or another match was picked meanwhile
       if (id !== "__offline_demo__") {
         try {
           this.#hashId = id;
@@ -331,26 +342,105 @@ class ReplayViewerApp {
         });
         this.#renderFeaturedAndRecent();
       }
-      this.loadParsed(parsed, true);
+      this.#present(parsed, id);
     } catch (err: any) {
+      if (job !== this.#opening) return;
+      this.#closeAllModals();
       this.#showError(err?.message || "리플레이 다운로드에 실패했습니다.");
     }
   }
 
   async loadFromFile(file: File) {
-    this.#closeAllModals();
+    const job = ++this.#opening;
+    this.#beforeOpening();
     this.#showLoading(`${file.name} 분석 중…`);
     try {
       const text = await file.text();
       const raw = JSON.parse(text);
       const parsed = parseReplayJSON(raw);
-      this.loadParsed(parsed, true);
+      if (job === this.#opening) this.#present(parsed);
     } catch (err: any) {
+      if (job !== this.#opening) return;
+      this.#closeAllModals();
       this.#showError(err?.message || "파일을 파싱하지 못했습니다. 올바른 .ttrm / .ttr 파일인지 확인해주세요.");
     }
   }
 
-  loadParsed(parsed: ParsedReplay, autoPlay = true) {
+  // ===== OVERVIEW, THEN THE PLAYERS COME IN, THEN PLAY =====
+
+  /** With the overview on, it opens at once and fills in when the match is there; the list stays open below it. */
+  #beforeOpening() {
+    this.#intro.skip();
+    this.setPlaying(false);
+    if (!this.settings.showOverview) return this.#closeAllModals();
+    document.getElementById("overviewBody")!.innerHTML = `<div class="hint">경기 불러오는 중…</div>`;
+    (document.getElementById("btnOverviewPlay") as HTMLButtonElement).disabled = true;
+    this.#openModal("modalOverview");
+  }
+
+  /** TETR.IO shows a match itself as long as it still has it: in the app that is the way to watch. */
+  #present(parsed: ParsedReplay, id = "") {
+    this.#hideOverlays();
+    if (!this.settings.showOverview) return void this.#start(parsed, 0);
+    this.#waiting = parsed;
+    const slots = [0, 1].filter((i) => i < parsed.players.length);
+    const body = document.getElementById("overviewBody")!;
+    body.innerHTML = overviewHtml(parsed, slots, !!document.getElementById("channelLink"));
+    body.scrollTop = 0;
+    fillStandings(body, parsed, slots);
+    body.querySelectorAll<HTMLElement>("[data-round]").forEach((b) => b.addEventListener("click", () => void this.#start(parsed, Number(b.dataset.round))));
+    const go = document.getElementById("btnOverviewPlay") as HTMLButtonElement;
+    go.disabled = false;
+    const own = document.getElementById("btnOverviewOwn") as HTMLButtonElement;
+    const link = document.getElementById("btnOverviewOfficial") as HTMLAnchorElement;
+    const official = id && !id.startsWith("__") ? `https://tetr.io/#R:${encodeURIComponent(id)}` : "";
+    const inGame = !!APP && !!official && Date.now() - Date.parse(parsed.ts) < KEPT_DAYS * 864e5;
+    go.textContent = inGame ? "▶ 테트리오로 보기" : "▶ 리플레이 보기";
+    go.onclick = () => (inGame ? void this.#inGame(parsed, slots, official) : void this.#start(parsed, 0));
+    own.classList.toggle("hidden", !inGame);
+    own.onclick = () => void this.#start(parsed, 0);
+    link.classList.toggle("hidden", !!APP || !official);
+    link.href = official;
+    this.#openModal("modalOverview");
+  }
+
+  /** In the app: the same entrance, then TETR.IO plays it. The overview is still there on the way back. */
+  async #inGame(parsed: ParsedReplay, slots: number[], official: string) {
+    const job = ++this.#opening;
+    this.setPlaying(false);
+    if (this.settings.showIntro) {
+      await this.#intro.play(parsed, slots, () => this.audio.play(cue("intro")));
+      if (job !== this.#opening) return;
+    }
+    location.href = official;
+  }
+
+  async #start(parsed: ParsedReplay, round: number) {
+    const job = ++this.#opening;
+    this.#waiting = null;
+    this.#closeAllModals();
+    this.loadParsed(parsed, false, round);
+    if (this.settings.showIntro) {
+      await this.#intro.play(parsed, this.slotIndices, () => this.audio.play(cue("intro")));
+      if (job !== this.#opening) return;
+    }
+    this.setPlaying(true);
+  }
+
+  /** Closing the overview goes back to where it was opened; with nothing behind it, the match waits on its first frame. */
+  #closeOverview() {
+    this.#opening++;
+    this.#hideOverlays();
+    document.getElementById("modalOverview")!.classList.add("hidden");
+    const parsed = this.#waiting;
+    this.#waiting = null;
+    if (this.replay) return;
+    if (document.referrer.startsWith(location.origin) && history.length > 1) history.back();
+    else if (parsed) this.loadParsed(parsed, false);
+    else this.#openModal("modalLoad");
+  }
+
+  loadParsed(parsed: ParsedReplay, autoPlay = true, round = 0) {
     this.#hideOverlays();
     this.replay = parsed;
     this.slotIndices = [0, Math.min(1, Math.max(0, parsed.players.length - 1))];
@@ -374,7 +464,7 @@ class ReplayViewerApp {
 
     this.btnAutoNext.style.visibility = parsed.rounds.length > 1 ? "" : "hidden";
     this.#buildRoundPills();
-    this.selectRound(0, autoPlay);
+    this.selectRound(round, autoPlay);
   }
 
   #syncHeader() {
@@ -393,9 +483,7 @@ class ReplayViewerApp {
       `<span class="w">Watching</span><span class="v"><em>${escHtml(p1.username)}</em> vs <em>${escHtml(p2.username)}</em><i class="c">,</i></span>` +
       `<span>Round <em>${this.roundIdx + 1}<small>/${r.rounds.length}</small></em></span><span class="s" id="titleScore"></span>`;
     const set = (id: string, v: string) => (document.getElementById(id)!.textContent = v);
-    // The target is the winner's final count; a tied (cut-off) set does not reveal it
-    const wins = r.players.map((p) => p.wins).sort((a, b) => b - a);
-    const ft = wins[0] > wins[1] ? ` FT${wins[0]}` : "";
+    const ft = firstTo(r) ? ` FT${firstTo(r)}` : "";
     set("pillMode", `${MULTI_NAMES[r.gamemode.toLowerCase()] || "VERSUS"}${ft}`);
     set("pillName1", p1.username);
     set("pillName2", p2.username);
@@ -1363,7 +1451,7 @@ class ReplayViewerApp {
           </div>
         </div>
         <div class="hint-card">
-          <div>• 닉네임 일부만 입력해도 <strong>TOP 100 · 한국 상위권 · ? 랭크 고수</strong>와 이들과 대전한 상대방 경기까지 즉시 찾아 바로 재생합니다.</div>
+          <div>• 닉네임 일부만 입력해도 <strong>TOP 100 · 한국 상위권 · ? 랭크 고수</strong>와 이들과 대전한 상대방 경기까지 바로 찾습니다.</div>
           <div>• <span class="num">tetr.io/#R:...</span> 링크나 리플레이 ID를 검색창에 그대로 붙여넣고 엔터를 눌러도 바로 열립니다.</div>
         </div>
       `;
@@ -1553,6 +1641,8 @@ class ReplayViewerApp {
     (document.getElementById("chkStats") as HTMLInputElement).checked = this.settings.showStats;
     (document.getElementById("chkMore") as HTMLInputElement).checked = this.settings.moreStats;
     (document.getElementById("chkMarkers") as HTMLInputElement).checked = this.settings.showMarkers;
+    (document.getElementById("chkIntro") as HTMLInputElement).checked = this.settings.showIntro;
+    (document.getElementById("chkOverview") as HTMLInputElement).checked = this.settings.showOverview;
     (document.getElementById("proxyUrlInput") as HTMLInputElement).value = getChProxyUrl();
   }
 
@@ -1716,7 +1806,9 @@ class ReplayViewerApp {
     });
     document.querySelectorAll(".modal-backdrop").forEach((backdrop) => {
       backdrop.addEventListener("click", (e) => {
-        if (e.target === backdrop) this.#closeAllModals();
+        if (e.target !== backdrop) return;
+        if (backdrop.id === "modalOverview") this.#closeOverview();
+        else this.#closeAllModals();
       });
     });
 
@@ -1919,6 +2011,13 @@ class ReplayViewerApp {
     document.getElementById("chkMore")!.addEventListener("change", (e) => {
       updateSettings({ moreStats: (e.target as HTMLInputElement).checked });
     });
+    document.getElementById("chkIntro")!.addEventListener("change", (e) => {
+      updateSettings({ showIntro: (e.target as HTMLInputElement).checked });
+    });
+    document.getElementById("chkOverview")!.addEventListener("change", (e) => {
+      updateSettings({ showOverview: (e.target as HTMLInputElement).checked });
+    });
+    document.getElementById("btnOverviewClose")!.addEventListener("click", () => this.#closeOverview());
     document.getElementById("chkMarkers")!.addEventListener("change", (e) => {
       updateSettings({ showMarkers: (e.target as HTMLInputElement).checked });
       this.#syncMarks();
@@ -1989,7 +2088,8 @@ class ReplayViewerApp {
         this.#syncTransportUI();
         this.#flashHud(`${SPEEDS[this.speedIdx]}x`);
       } else if (e.key === "Escape") {
-        this.#closeAllModals();
+        if (!document.getElementById("modalOverview")!.classList.contains("hidden")) this.#closeOverview();
+        else this.#closeAllModals();
       } else if (!e.ctrlKey && !e.metaKey && !e.altKey) this.#letterKey(e);
     });
   }

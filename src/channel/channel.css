@@ -59,6 +59,10 @@ button { cursor: pointer; }
 .tabbar button { border: 0; padding: 0; background: none; font-family: inherit; cursor: pointer; }
 .app .tabbar { grid-template-columns: repeat(6, 1fr); }
 .app .tabbar::before { width: calc((100% - 10px) / 6); }
+.update-card { margin: 14px 0 0; padding: 16px 20px; border-radius: 22px; border: 1.5px solid var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.update-card b { font-size: 17px; }
+.update-card ul { margin: 8px 0 14px; padding-left: 18px; font-size: 14px; line-height: 1.6; color: var(--muted); }
+.update-card .btn { width: 100%; }
 .play-card { display: flex; align-items: center; justify-content: space-between; width: 100%; margin: 14px 0; padding: 16px 20px; border: 0; border-radius: 22px; background: var(--accent-strong); color: #1a0d02; font: inherit; text-align: left; cursor: pointer; transition: scale 0.35s var(--spring); }
 .play-card:active { scale: 0.97; }
 .play-card b { display: block; font-size: 18px; }

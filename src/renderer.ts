@@ -18,6 +18,8 @@ export interface RenderSettings {
   showMarkers: boolean; // big moments on the time bar
   boardBounce: boolean;
   showAttackBeams: boolean;
+  showOverview: boolean; // the match overview before playing
+  showIntro: boolean; // the players come in before the first round
 }
 
 export const DEFAULT_RENDER_SETTINGS: RenderSettings = {
@@ -29,7 +31,9 @@ export const DEFAULT_RENDER_SETTINGS: RenderSettings = {
   moreStats: true,
   showMarkers: true,
   boardBounce: true,
-  showAttackBeams: true
+  showAttackBeams: true,
+  showOverview: true,
+  showIntro: true
 };
 
 export interface PlayerCanvasSlot {

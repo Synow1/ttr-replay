@@ -208,6 +208,12 @@ export class SoundBoard {
         T({ f: 120, to: 30, dur: 0.6, vol: 0.6 });
         N({ filter: "lowpass", f: 2600, to: 90, dur: 0.65, vol: 0.45 });
         return;
+      case "intro": // two sides sweep in, then the VS lands
+        N({ filter: "bandpass", f: 300, to: 3200, q: 0.8, dur: 0.5, vol: 0.22 });
+        T({ f: 150, to: 38, at: 0.55, dur: 0.6, vol: 0.7 });
+        N({ filter: "lowpass", f: 4200, to: 160, at: 0.55, dur: 0.5, vol: 0.34 });
+        [0, 7, 12].forEach((s) => B(semi(293.66, s), 1.1, 0.14, 0.57));
+        return;
       case "finish":
         [0, 4, 7, 12].forEach((s) => B(semi(523.25, s), 0.9, 0.17));
         N({ filter: "bandpass", f: 900, to: 6000, dur: 0.35, vol: 0.14 });

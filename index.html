@@ -8,7 +8,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <title>TTR Mobile — 비공식 TETR.IO 리플레이 뷰어</title>
   <meta name="app-version" content="2.1" />
-  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%230b0912'/%3E%3Cpath d='M12 7h8v8h8v8H4v-8h8z' fill='%23a844b3'/%3E%3C/svg%3E" />
+  <link rel="icon" type="image/png" href="__ICON__" />
   <script>
     window.addEventListener("error", function(ev) {
       var box = document.getElementById("errorText");
@@ -149,7 +149,7 @@
             <div id="detailCompare"></div>
             <div id="detailSprintSlot"></div>
             <div>
-              <div class="section-label">최근 TETRA LEAGUE 경기 (탭해서 바로 재생)</div>
+              <div class="section-label">최근 TETRA LEAGUE 경기</div>
               <div id="detailMatchList" class="player-list"></div>
             </div>
             <div id="detailArchive" class="hidden">
@@ -275,6 +275,25 @@
     </div>
   </div>
 
+  <!-- MODAL: MATCH OVERVIEW -->
+  <div id="modalOverview" class="modal-backdrop hidden" style="z-index: 45">
+    <div class="modal-sheet auto-height">
+      <div class="modal-header">
+        <span>경기 개요</span>
+        <button id="btnOverviewClose" class="btn icon-only">✕</button>
+      </div>
+      <div id="overviewBody" class="modal-body"></div>
+      <div class="ov-go">
+        <button id="btnOverviewOwn" class="btn side hidden">이 뷰어로</button>
+        <a id="btnOverviewOfficial" class="btn side hidden" target="_blank" rel="noopener noreferrer">테트리오 ↗</a>
+        <button id="btnOverviewPlay" class="btn primary">▶ 리플레이 보기</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Before a replay starts -->
+  <div id="intro" class="intro" aria-hidden="true"></div>
+
   <!-- MODAL: SETTINGS -->
   <div id="modalSettings" class="modal-backdrop hidden">
     <div class="modal-sheet auto-height">
@@ -283,6 +302,22 @@
         <button class="btn icon-only modal-close" data-close="modalSettings">✕</button>
       </div>
       <div class="modal-body">
+        <div class="setting-row">
+          <div>
+            <div class="setting-title">시작 연출</div>
+            <div class="setting-desc">리플레이를 열면 두 선수와 랭크, TR을 한 번 보여주기</div>
+          </div>
+          <input id="chkIntro" class="switch" type="checkbox" />
+        </div>
+
+        <div class="setting-row">
+          <div>
+            <div class="setting-title">경기 개요 먼저 보기</div>
+            <div class="setting-desc">끄면 경기를 눌렀을 때 바로 재생</div>
+          </div>
+          <input id="chkOverview" class="switch" type="checkbox" />
+        </div>
+
         <div class="setting-row">
           <div>
             <div class="setting-title">블록 스킨</div>

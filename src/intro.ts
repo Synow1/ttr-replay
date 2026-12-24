@@ -1,0 +1,93 @@
+import { countryToFlag, getRankStyle } from "./directory";
+import { esc } from "./duel";
+import type { ParsedReplay } from "./engine";
+import { firstTo, modeName, picture, trText } from "./overview";
+import { standingOf, type Standing } from "./standing";
+
+// The moment before a replay starts: both players come in from their sides, with rank and TR.
+
+const SHOWN = 3200;
+const LEAVING = 420;
+
+export class MatchIntro {
+  readonly #box: HTMLElement;
+  #end: (() => void) | null = null;
+
+  constructor(box: HTMLElement) {
+    this.#box = box;
+    box.addEventListener("click", () => this.skip());
+    window.addEventListener(
+      "keydown",
+      (e) => {
+        if (!this.#end) return;
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        this.skip();
+      },
+      true
+    );
+  }
+
+  get running() {
+    return this.#end !== null;
+  }
+
+  skip() {
+    this.#end?.();
+  }
+
+  /** Resolves once it has gone. The standings may still be on their way for a moment; it does not wait longer. */
+  async play(r: ParsedReplay, slots: number[], started: () => void): Promise<void> {
+    this.skip();
+    const who = slots.slice(0, r.isMultiplayer ? 2 : 1).map((i) => r.players[i]);
+    const wait = new Promise<null>((ok) => setTimeout(() => ok(null), 900));
+    const stands = await Promise.all(who.map((p) => (p.id === "solo" ? null : Promise.race([standingOf(p.id, p.username), wait]))));
+
+    const ft = firstTo(r);
+    this.#box.innerHTML = `${who.map((p, i) => side(p, stands[i], i)).join("")}
+      ${who.length > 1 ? `<div class="in-vs"><b>VS</b></div>` : ""}
+      <div class="in-mode"><b>${esc(modeName(r))}</b>${ft ? `<span>FIRST TO ${ft}</span>` : ""}</div>`;
+    this.#box.className = `intro on ${who.length > 1 ? "" : "solo"}`;
+    this.#count(stands);
+    started();
+    await new Promise<void>((ok) => {
+      const timer = setTimeout(() => this.#end?.(), SHOWN);
+      this.#end = () => {
+        clearTimeout(timer);
+        this.#end = null;
+        ok();
+      };
+    });
+    this.#box.classList.add("off");
+    setTimeout(() => {
+      if (this.#end || !this.#box.classList.contains("off")) return;
+      this.#box.className = "intro";
+      this.#box.innerHTML = "";
+    }, LEAVING);
+  }
+
+  /** The TR runs up to its value while the players come to rest. */
+  #count(stands: (Standing | null)[]) {
+    const spots = [...this.#box.querySelectorAll<HTMLElement>("[data-tr]")];
+    if (!spots.length || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const to = spots.map((el) => stands[Number(el.dataset.tr)]!);
+    const t0 = performance.now() + 450;
+    const step = (now: number) => {
+      const t = Math.min(1, Math.max(0, (now - t0) / 1000));
+      const k = 1 - Math.pow(1 - t, 4);
+      spots.forEach((el, i) => (el.textContent = trText({ ...to[i], tr: to[i].tr * k })));
+      if (t < 1 && spots[0].isConnected) requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  }
+}
+
+function side(p: ParsedReplay["players"][number], s: Standing | null, i: number): string {
+  const st = s && getRankStyle(s.rank);
+  return `<div class="in-side s${i + 1}"><div class="in-card">
+    ${picture(p)}
+    <strong style="--n:${Math.max(8, p.username.length)}">${esc(p.username)}</strong>
+    <div class="in-stand num">${st ? `<b class="in-rank" style="color:${st.fg};--glow:${st.border}">${st.label}</b><span><b data-tr="${i}">${trText(s!)}</b> <small>TR</small></span>` : ""}
+      ${s?.place ? `<span class="in-place">${s.place}</span>` : ""}<span class="in-flag">${countryToFlag(p.country)}</span></div>
+  </div></div>`;
+}

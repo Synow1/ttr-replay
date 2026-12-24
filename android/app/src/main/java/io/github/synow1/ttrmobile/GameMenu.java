@@ -40,14 +40,28 @@ final class GameMenu {
         toggle = text("", 12, TEXT);
         toggle.setGravity(Gravity.CENTER);
         toggle.setBackground(ripple(0, 14));
-        toggle.setOnClickListener(v -> app.showPad(app.pad.getVisibility() != View.VISIBLE));
+        toggle.setOnClickListener(v -> {
+            if (app.watching) app.leave();
+            else app.showPad(app.pad.getVisibility() != View.VISIBLE);
+        });
         handle.addView(toggle, new LinearLayout.LayoutParams(px(72), px(36)));
         FrameLayout.LayoutParams p = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
         p.topMargin = px(4);
         over.addView(handle, p);
     }
 
+    /** Over a replay there is only the way out; it is faint so that it does not cover the names. */
+    void watching(boolean on) {
+        handle.getChildAt(0).setVisibility(on ? View.GONE : View.VISIBLE);
+        handle.setAlpha(on ? .5f : .8f);
+    }
+
     void padShown(boolean on) {
+        if (app.watching) {
+            toggle.setText("← 나가기");
+            toggle.setTextColor(TEXT);
+            return;
+        }
         toggle.setText(on ? "버튼 숨기기" : "버튼 보이기");
         toggle.setTextColor(on ? TEXT : ACCENT);
     }
