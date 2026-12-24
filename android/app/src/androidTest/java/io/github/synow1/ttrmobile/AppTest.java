@@ -360,6 +360,16 @@ public class AppTest {
         assertEquals(.13f, z.x, .02);
         // Buttons stay where they are, and well beside one still counts as it
         float x = z.x, y = z.y;
+        // Nobody has played for a while: beside a button the touch is for TETR.IO's own menus
+        SystemClock.sleep(4500);
+        String taps = js(app.game, "taps");
+        float[] beside = {x * w, y * h + (z.size / 2 + 20) * dp};
+        touch(MotionEvent.ACTION_DOWN, beside);
+        touch(MotionEvent.ACTION_UP, beside);
+        SystemClock.sleep(500);
+        assertEquals("", log());
+        assertEquals(Integer.parseInt(taps) + 1, Integer.parseInt(js(app.game, "taps")));
+        tap(x * w, y * h, "KeyZ");
         for (int i = 0; i < 5; i++) {
             touch(MotionEvent.ACTION_DOWN, x * w, y * h + (z.size / 2 + 35) * dp);
             touch(MotionEvent.ACTION_UP, x * w, y * h + (z.size / 2 + 35) * dp);

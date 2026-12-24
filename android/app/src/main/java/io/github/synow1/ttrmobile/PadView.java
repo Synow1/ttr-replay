@@ -587,6 +587,10 @@ final class PadView extends View {
 
     // dp around a button that are still its own: with the nearest one winning, each key is a zone and not a spot to hit
     private static final float NEAR = 44;
+    // Without a press for this long nobody is playing: the zones shrink to the buttons, so that TETR.IO's own START and
+    // options between them can be tapped
+    private static final int IDLE = 4000;
+    private long pressed = -IDLE;
 
     private Button at(float x, float y, float reach) {
         // What is drawn always counts as drawn; only beside the buttons does it matter where the hand has strayed to
@@ -604,7 +608,7 @@ final class PadView extends View {
             float d = (float) Math.hypot(Math.max(0, aside), dy);
             // Glass has no edges to feel, so a finger a little off still gets the nearest key; not the two that end a game
             d -= b.size * dp / 2;
-            if (d < (editing || ends(b) || reach == 0 ? reach : NEAR) * dp && d < near) {
+            if (d < (editing || ends(b) || reach == 0 || SystemClock.uptimeMillis() - pressed > IDLE ? reach : NEAR) * dp && d < near) {
                 near = d;
                 best = b;
             }
@@ -657,6 +661,7 @@ final class PadView extends View {
             Button b = at(e.getX(i), e.getY(i), 7);
             if (b == null && peek) reveal(); // lost them
             if (b == null) return action != MotionEvent.ACTION_DOWN; // a first touch beside the buttons is for the game
+            pressed = SystemClock.uptimeMillis();
             lean(b, e.getX(i), e.getY(i));
             hold(e.getPointerId(i), b);
         } else if (action == MotionEvent.ACTION_MOVE) {
