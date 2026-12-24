@@ -8,6 +8,7 @@
     "build": "node build.mjs",
     "test": "node test/verify_engine.mjs && node test/verify_analysis.mjs && node test/verify_channel.mjs",
     "test:ui": "node test/ui.cjs",
+    "test:viewer": "node test/viewer.cjs",
     "typecheck": "tsc --noEmit",
     "sync": "node scripts/sync_directory.mjs",
     "sync:channel": "node scripts/sync_channel.mjs"

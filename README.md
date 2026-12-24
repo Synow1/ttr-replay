@@ -57,6 +57,7 @@ TETR.IO는 리플레이를 몇 주 뒤에 지운다. `scripts/archive.mjs`가 �
 npm install
 npm run sync    # ch.tetr.io에서 TOP 100, 한국, ? 랭크 고수와 최근 경기 갱신 (10분쯤)
 npm run test:ui # 화면 전체를 실제 브라우저로 확인 (Playwright 필요)
+npm run test:viewer # 뷰어 도구 전부 (분석, 클립, 퓨멘 등)
 npm run sync:channel   # 테트라 채널 화면용 데이터 (처음엔 30분쯤, PROFILE_BUDGET=60 처럼 줄일 수 있음)
 npm run typecheck
 npm run build   # -> dist/index.html(채널), dist/watch.html(뷰어, 단일 HTML)

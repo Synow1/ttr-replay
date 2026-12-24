@@ -2,12 +2,23 @@
 
 이름은 TTR Mobile, 레포와 주소는 아직 `ttr-replay`.
 
-TETR.IO 순위·프로필(첫 화면)과 리플레이 뷰어. 공개 레포라 개인정보와 허락받지 않은 소리·스킨 파일은 넣지 않는다. `main`에 바로 푸시한다. 구조와 기능 설명은 `README.md`.
+TETR.IO 순위·프로필(첫 화면)과 리플레이 뷰어. https://synow1.github.io/ttr-replay/
+
+- 사용자와는 한국어 반말로, 짧게. 알아서 정할 수 있는 건 정해서 배포까지 끝낸다.
+- 항상 `main`에 바로 커밋·푸시한다. 작업 브랜치나 PR은 만들지 않는다.
+- 공개 레포다. 개인정보와 허락받지 않은 소리·스킨 파일은 넣지 않는다.
+- 구조와 기능은 `README.md`, 지금까지 정한 것·확인 못 한 것·다음 할 일은 `docs/HANDOFF.md`. 큰 결정을 하면 그 파일을 고친다.
 
 ## 확인
 - 고친 뒤: `npm run typecheck && npm run build && npm run test:ui` (15초, 화면 크기 3가지와 실제 조작)
+- 뷰어(`src/main.ts`, `index.html` 등)를 고쳤으면 `npm run test:viewer`도 (20초)
 - 엔진·분석·데이터 모양을 고쳤으면 `npm test`도 (세 파일이 서로 독립이라 동시에 돌려도 된다)
 - 화면을 바꿨으면 `test:ui`가 남긴 스크린샷을 직접 본다.
+
+## 배포
+1. `git pull --rebase origin main` 하고 `main`에 푸시. GitHub Actions `Deploy site`가 올린다(보통 10분 안쪽, 데이터를 새로 받을 때는 더).
+2. 백그라운드로 `scripts/wait_deploy.sh && node test/ui.cjs https://synow1.github.io/ttr-replay/`
+3. 실제 사이트 테스트가 통과한 뒤에 끝났다고 말한다.
 
 ## 헷갈리기 쉬운 것
 - `index.html`이 뷰어(`dist/watch.html`), `channel.html`이 첫 화면(`dist/index.html`)이다.
