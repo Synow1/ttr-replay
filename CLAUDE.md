@@ -20,7 +20,11 @@ TETR.IO 순위·프로필(첫 화면)과 리플레이 뷰어. https://synow1.git
 2. 백그라운드로 `scripts/wait_deploy.sh && node test/ui.cjs https://synow1.github.io/ttr-replay/`
 3. 실제 사이트 테스트가 통과한 뒤에 끝났다고 말한다.
 
+- `android/`를 고쳤으면 푸시 후 `Android app` 작업 결과와 `screens` 사진을 본다. 여기 컨테이너에서는 에뮬레이터가 안 돈다.
+
 ## 헷갈리기 쉬운 것
+- 앱은 배포된 사이트를 그대로 띄운다. 사이트를 고치면 앱도 바로 바뀌고, `window.TTRApp`의 모양을 바꾸면 이미 깔린 앱이 깨진다.
+- 서명 키는 레포에 없다. 사용자가 가지고 있다.
 - `index.html`이 뷰어(`dist/watch.html`), `channel.html`이 첫 화면(`dist/index.html`)이다.
 - 봇이 `archive/`를 커밋하므로 푸시 전에 `git pull --rebase`.
 - `data/`, `directory.json`은 커밋하지 않는다. 로컬에 없으면 `PROFILE_BUDGET=60 npm run sync:channel`(8분쯤, 백그라운드로).

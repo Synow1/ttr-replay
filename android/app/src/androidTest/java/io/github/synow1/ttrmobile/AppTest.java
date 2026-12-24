@@ -201,6 +201,14 @@ public class AppTest {
         touch(MotionEvent.ACTION_DOWN, l);
         touch(MotionEvent.ACTION_UP, l);
         assertEquals("+ArrowLeft -ArrowLeft", log());
+        // Hidden, the game takes the whole screen
+        in.runOnMainSync(() -> app.showPad(false));
+        SystemClock.sleep(700);
+        assertEquals(app.play.getHeight(), app.game.getHeight());
+        shot("hidden");
+        in.runOnMainSync(() -> app.showPad(true));
+        SystemClock.sleep(700);
+        assertTrue(app.game.getHeight() < app.play.getHeight() * .6);
         // Dragging a button while arranging moves it and presses nothing
         in.runOnMainSync(app::back);
         SystemClock.sleep(500);

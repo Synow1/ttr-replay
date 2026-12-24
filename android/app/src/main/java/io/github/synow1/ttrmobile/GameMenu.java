@@ -17,7 +17,8 @@ final class GameMenu {
     private final MainActivity app;
     private final FrameLayout over;
     private final float dp;
-    private final TextView handle;
+    private final LinearLayout handle; // stays on top of the game
+    private final TextView toggle;
     private View shade; // behind the open menu
     private LinearLayout bar; // while arranging
     private PadView.Button picked;
@@ -26,15 +27,29 @@ final class GameMenu {
         this.app = app;
         this.over = over;
         dp = app.getResources().getDisplayMetrics().density;
-        handle = text("≡", 22, TEXT);
-        handle.setGravity(Gravity.CENTER);
-        handle.setContentDescription("메뉴");
-        handle.setBackground(ripple(0x661C1712, 14));
-        handle.setAlpha(.6f);
-        handle.setOnClickListener(v -> open());
-        FrameLayout.LayoutParams p = new FrameLayout.LayoutParams(px(52), px(36), Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+        handle = new LinearLayout(app);
+        handle.setBackground(round(0xCC1C1712, 14));
+        handle.setAlpha(.8f);
+        TextView open = text("≡", 22, TEXT);
+        open.setGravity(Gravity.CENTER);
+        open.setContentDescription("메뉴");
+        open.setBackground(ripple(0, 14));
+        open.setOnClickListener(v -> open());
+        handle.addView(open, new LinearLayout.LayoutParams(px(48), px(36)));
+        // TETR.IO's own menus lie under the buttons, so hiding them is one tap
+        toggle = text("", 12, TEXT);
+        toggle.setGravity(Gravity.CENTER);
+        toggle.setBackground(ripple(0, 14));
+        toggle.setOnClickListener(v -> app.showPad(app.pad.getVisibility() != View.VISIBLE));
+        handle.addView(toggle, new LinearLayout.LayoutParams(px(72), px(36)));
+        FrameLayout.LayoutParams p = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
         p.topMargin = px(4);
         over.addView(handle, p);
+    }
+
+    void padShown(boolean on) {
+        toggle.setText(on ? "버튼 숨기기" : "버튼 보이기");
+        toggle.setTextColor(on ? TEXT : ACCENT);
     }
 
     // ---------------------------------------------------------------- menu

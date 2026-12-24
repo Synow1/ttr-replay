@@ -298,11 +298,11 @@ public final class MainActivity extends Activity {
             }
         }
         applyWindow();
-        pad.setVisibility(prefs.getBoolean("pad", true) ? View.VISIBLE : View.GONE);
+        showPad(prefs.getBoolean("pad", true));
         game.requestFocus();
         if (!prefs.getBoolean("told", false)) {
             prefs.edit().putBoolean("told", true).apply();
-            say("위쪽 ≡ 를 누르면 버튼 위치와 크기를 바꿀 수 있어요");
+            say("위쪽 ≡ 에서 버튼 위치와 크기를 바꿀 수 있어요");
         }
     }
 
@@ -371,6 +371,7 @@ public final class MainActivity extends Activity {
         prefs.edit().putBoolean("pad", on).apply();
         pad.releaseAll();
         pad.setVisibility(on ? View.VISIBLE : View.GONE);
+        menu.padShown(on);
         place();
     }
 

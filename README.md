@@ -40,6 +40,13 @@
   - 세로 2P 컴팩트 상단 `HOLD | NEXT` 바 / 가로 2P & 1P 집중 모드 풀 브로드캐스트 레이아웃.
   - 3초(180프레임) 키프레임 스냅샷 캐시, `-1f / +1f` 프레임 스텝(누르면 일시정지), 실시간 키 입력 오버레이, `0.25x ~ 10x` 배속, Web Audio로 직접 합성한 효과음(이동·회전·홀드·드롭·콤보·스핀·B2B·가비지·위험 경보, 첫 터치부터 켜짐).
 
+## 안드로이드 앱
+`android/`. 이 사이트를 그대로 띄우고, 거기에 **테트리오 플레이**를 더한 앱(Android 10 이상).
+- 플레이 화면은 진짜 tetr.io이고 그 위에 터치 버튼이 뜬다. 버튼은 안드로이드의 키 입력으로 들어가며 tetr.io 페이지에는 코드를 넣지 않는다. 위치·크기·키·진하기를 가로/세로 따로 바꿀 수 있고, 게임 화면 크기도 조절한다.
+- 앱 안에서는 모든 유저를 바로 조회한다(`LiveApi.java`, 1초에 한 번). 저장한 파일은 다운로드 폴더로 간다. 페이지는 `window.TTRApp`(`src/app.ts`)으로 앱인지 안다.
+- 빌드: `cd android && ./gradlew assembleDebug`. 테스트: 기기나 에뮬레이터를 연결하고 `bash test-on-device.sh`(GitHub Actions의 `Android app`이 `android/`가 바뀔 때마다 돌린다).
+- 배포용은 `TTR_KEYSTORE`, `TTR_KEY_PASS`를 주고 `./gradlew assembleRelease`. 키가 바뀌면 덮어 설치가 안 되고, `versionCode`를 올려야 업데이트된다.
+
 ## 배포
 `main`에 푸시하거나 6시간마다 `.github/workflows/pages.yml`이 빌드해서 GitHub Pages에 올린다. 랭킹은 6시간마다 새로 받고, 푸시 때는 사이트에 올라가 있는 `directory.json`이 6시간 안쪽이면 그대로 쓴다. 랭킹을 못 받으면 레포에 들어 있는 `src/directory_data.ts`로 빌드한다.
 
