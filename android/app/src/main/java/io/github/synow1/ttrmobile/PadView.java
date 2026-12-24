@@ -288,7 +288,7 @@ final class PadView extends View {
         placing = true;
     }
 
-    private static final int LEAST = 7, MOST = 9;
+    private static final int LEAST = 6, MOST = 9;
 
     private void placeHands(MotionEvent e) {
         int action = e.getActionMasked();
@@ -318,6 +318,7 @@ final class PadView extends View {
         put("left", f.get(n - 3));
         put("soft", f.get(n - 2));
         put("right", f.get(n - 1));
+        put("cw", new float[]{f.get(n - 2)[0], f.get(n - 2)[1] - 84 * dp}); // ↑ above ↓, for the same finger
         List<float[]> l = new ArrayList<>(f.subList(0, n - 3));
         // Thumbs lie lowest, on the inner side of the hand; the little finger can be as low, on the outer side
         float[] thumb = null;
@@ -330,10 +331,10 @@ final class PadView extends View {
         put("hard", thumb);
         int k = l.size();
         put("hold", l.get(k - 1));
-        put("cw2", l.get(k - 2));
-        put("ccw", l.get(k - 3));
-        float[] z = l.get(k - 3);
-        put("flip", k > 3 ? l.get(0) : new float[]{z[0], z[1] - 80 * dp}); // no finger of its own: above Z
+        // 180, Z and hold; of four fingers the middle one only rests. X turns like ↑ and is left out.
+        float[] z = l.get(k == 2 ? 0 : 1);
+        put("ccw", z);
+        put("flip", k > 2 ? l.get(0) : new float[]{z[0], z[1] - 80 * dp}); // no finger of its own: above Z
         placing = false;
         hands.clear();
         endFit(true);

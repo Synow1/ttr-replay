@@ -169,9 +169,9 @@ final class GameMenu {
 
     // ---------------------------------------------------------------- fitting the buttons to the fingers
 
-    // One finger, one key. Two keys turn the same way, so ↑ comes last and is easy to leave out.
-    private static final String[][] FINGERS = {{"ccw", "왼손 약지"}, {"cw2", "왼손 중지"}, {"hold", "왼손 검지"}, {"flip", "왼손 새끼"},
-        {"hard", "엄지"}, {"left", "오른손 검지"}, {"soft", "오른손 중지"}, {"right", "오른손 약지"}, {"cw", "남는 손가락"}};
+    // X turns the same way as ↑, so it is not asked for
+    private static final String[][] FINGERS = {{"flip", "왼손 새끼"}, {"ccw", "왼손 약지"}, {"hold", "왼손 검지"},
+        {"hard", "엄지"}, {"left", "오른손 검지"}, {"soft", "오른손 중지"}, {"right", "오른손 약지"}, {"cw", "오른손 중지"}};
     private int step = -1;
     private boolean hands; // both hands at once, before or instead of the steps
 
@@ -216,8 +216,8 @@ final class GameMenu {
                 }),
                 chip("취소", v -> endFit(false))));
         }
-        ((TextView) bar.getChildAt(0)).setText(fingers == 0 ? "양손을 치는 자세로 올려놔" : fingers < 7 ? "손가락 " + fingers + "개, " + (7 - fingers) + "개 더" : fingers > 9 ? "너무 많아, 9개까지" : "그대로 잠깐만");
-        ((TextView) bar.getChildAt(1)).setText("왼손 3~4개 + 엄지 + 오른손 3개, 한꺼번에");
+        ((TextView) bar.getChildAt(0)).setText(fingers == 0 ? "양손을 치는 자세로 올려놔" : fingers < 6 ? "손가락 " + fingers + "개, " + (6 - fingers) + "개 더" : fingers > 9 ? "너무 많아, 9개까지" : "그대로 잠깐만");
+        ((TextView) bar.getChildAt(1)).setText("왼손 2~4개 + 엄지 + 오른손 3개, 한꺼번에");
     }
 
     void fitted() {
@@ -234,7 +234,7 @@ final class GameMenu {
         t.setGravity(Gravity.CENTER);
         t.setPadding(0, px(4), 0, 0);
         bar.addView(t);
-        TextView how = text("양손을 치는 자세로 두고 " + FINGERS[step][1] + (step == FINGERS.length - 1 ? "으로" : "로") + " 톡", 13, MUTED);
+        TextView how = text("양손을 치는 자세로 두고 " + FINGERS[step][1] + "로 톡", 13, MUTED);
         how.setGravity(Gravity.CENTER);
         how.setPadding(0, px(2), 0, px(6));
         bar.addView(how);

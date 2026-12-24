@@ -240,10 +240,10 @@ public class AppTest {
         in.runOnMainSync(() -> tapText(app.play, "손가락에 맞추기"));
         in.runOnMainSync(() -> assertTrue(tapSelf(app.play, "하나씩 하기")));
         SystemClock.sleep(500);
-        // in the order asked: Z X C A, space, ← ↓ →; ↑ is left out
-        String[] ids = {"ccw", "cw2", "hold", "flip", "hard", "left", "soft", "right"};
-        String[] keys = {"KeyZ", "KeyX", "KeyC", "KeyA", "Space", "ArrowLeft", "ArrowDown", "ArrowRight"};
-        float[][] at = {{.13f, .5f}, {.22f, .42f}, {.31f, .5f}, {.05f, .66f}, {.4f, .87f}, {.72f, .55f}, {.82f, .45f}, {.92f, .55f}};
+        // in the order asked: A Z C, space, ← ↓ →; the last one, ↑, is left out
+        String[] ids = {"flip", "ccw", "hold", "hard", "left", "soft", "right"};
+        String[] keys = {"KeyA", "KeyZ", "KeyC", "Space", "ArrowLeft", "ArrowDown", "ArrowRight"};
+        float[][] at = {{.05f, .66f}, {.13f, .5f}, {.31f, .5f}, {.4f, .87f}, {.72f, .55f}, {.82f, .45f}, {.92f, .55f}};
         for (int i = 0; i < ids.length; i++) {
             touch(MotionEvent.ACTION_DOWN, at[i][0] * w, at[i][1] * h);
             touch(MotionEvent.ACTION_UP, at[i][0] * w, at[i][1] * h);
@@ -272,8 +272,9 @@ public class AppTest {
         touch(MotionEvent.ACTION_UP, z.x * w, below);
         assertEquals("+KeyZ -KeyZ", log());
         assertFalse(app.pad.button("cw").on);
-        // Two fingers of each hand at once
-        float[] four = {at[5][0] * w, at[5][1] * h, at[0][0] * w, at[0][1] * h, at[4][0] * w, at[4][1] * h};
+        assertFalse(app.pad.button("cw2").on);
+        // Three fingers of both hands at once
+        float[] four = {at[4][0] * w, at[4][1] * h, at[1][0] * w, at[1][1] * h, at[3][0] * w, at[3][1] * h};
         int one = MotionEvent.ACTION_POINTER_INDEX_SHIFT;
         touch(MotionEvent.ACTION_DOWN, four[0], four[1]);
         touch(MotionEvent.ACTION_POINTER_DOWN | 1 << one, four[0], four[1], four[2], four[3]);
@@ -290,7 +291,7 @@ public class AppTest {
         touch(MotionEvent.ACTION_UP, w / 2, h / 2);
         in.runOnMainSync(app::back);
         assertTrue(app.playing());
-        assertEquals(at[0][0], app.pad.button("ccw").x, .01);
+        assertEquals(at[1][0], app.pad.button("ccw").x, .01);
         assertTrue(app.pad.button("right").on);
     }
 
@@ -316,16 +317,16 @@ public class AppTest {
     public void hands() throws Exception {
         openPlay(false);
         float w = app.pad.getWidth(), h = app.pad.getHeight(), dp = app.getResources().getDisplayMetrics().density;
-        String[] ids = {"soft", "hold", "flip", "right", "hard", "ccw", "left", "cw2"};
+        String[] ids = {"soft", "hold", "flip", "right", "hard", "ccw", "left", null}; // the eighth only rests
         float[][] eight = {{.82f, .45f}, {.31f, .5f}, {.05f, .8f}, {.92f, .55f}, {.36f, .87f}, {.13f, .5f}, {.72f, .55f}, {.22f, .42f}};
-        // seven: no little finger; then eight with the thumb under the hand, left of the first finger
-        float[][] seven = {{.82f, .45f}, {.31f, .5f}, {.92f, .55f}, {.36f, .87f}, {.13f, .5f}, {.72f, .55f}, {.22f, .42f}};
-        String[] ids7 = {"soft", "hold", "right", "hard", "ccw", "left", "cw2"};
-        float[][] under = eight.clone();
+        // six: only two fingers and the thumb on the left; seven, with the thumb under the hand, left of the first finger
+        float[][] six = {{.82f, .45f}, {.31f, .5f}, {.92f, .55f}, {.36f, .87f}, {.13f, .5f}, {.72f, .55f}};
+        String[] ids6 = {"soft", "hold", "right", "hard", "ccw", "left"};
+        float[][] under = java.util.Arrays.copyOf(eight, 7);
         under[4] = new float[]{.27f, .88f};
         for (int round = 0; round < 3; round++) {
-            float[][] at = round == 0 ? eight : round == 1 ? seven : under;
-            String[] id = round == 1 ? ids7 : ids;
+            float[][] at = round == 0 ? eight : round == 1 ? six : under;
+            String[] id = round == 1 ? ids6 : java.util.Arrays.copyOf(ids, at.length);
             in.runOnMainSync(app::back);
             SystemClock.sleep(300);
             in.runOnMainSync(() -> tapText(app.play, "손가락에 맞추기"));
@@ -337,12 +338,15 @@ public class AppTest {
             shot("hands_" + round);
             assertEquals("laying the hands down presses nothing", "", log());
             for (int i = 0; i < id.length; i++) {
+                if (id[i] == null) continue;
                 PadView.Button b = app.pad.button(id[i]);
                 assertTrue(b.id, b.on);
                 assertTrue(b.id + " is not under its finger", Math.abs(b.x - at[i][0]) * w / dp <= b.half() && Math.abs(b.y - at[i][1]) * h / dp <= b.size / 2);
             }
             assertTrue(app.pad.button("flip").on);
-            assertFalse(app.pad.button("cw").on);
+            assertTrue(app.pad.button("cw").on);
+            assertTrue(app.pad.button("cw").y < app.pad.button("soft").y);
+            assertFalse(app.pad.button("cw2").on);
         }
         // Too few fingers change nothing yet
         in.runOnMainSync(app::back);
