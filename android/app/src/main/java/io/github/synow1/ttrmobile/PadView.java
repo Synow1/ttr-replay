@@ -8,6 +8,8 @@ import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.RectF;
 import android.graphics.Typeface;
+import android.os.SystemClock;
+import android.util.Base64;
 import android.util.SparseArray;
 import android.view.HapticFeedbackConstants;
 import android.view.MotionEvent;
@@ -17,6 +19,7 @@ import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.List;
@@ -42,7 +45,7 @@ final class PadView extends View {
         final String name;
         Keys key;
         float x, y; // middle, as a share of the screen
-        float homeX, homeY; // where the player put it; x and y stray from there after the fingers
+        long left; // when the last finger went off it
         float size; // dp
         float ratio = 1; // width to height
         boolean on;
@@ -51,14 +54,10 @@ final class PadView extends View {
             this.id = id;
             this.name = name;
             this.key = key;
-            place((float) x, (float) y);
+            this.x = (float) x;
+            this.y = (float) y;
             this.size = (float) size;
             this.on = on;
-        }
-
-        void place(float x, float y) {
-            this.x = homeX = x;
-            this.y = homeY = y;
         }
 
         Button ratio(float r) {
@@ -165,7 +164,9 @@ final class PadView extends View {
     boolean keyboard; // laid out like one, not for two thumbs
     float opacity;
     boolean haptics;
-    boolean follow; // buttons move after the fingers while playing
+    boolean peek; // the buttons show only when pressed
+    private long shown; // until when all of them show even so
+    private String before; // the arrangement as it was when editing began
     private final SparseArray<float[]> hands = new SparseArray<>(); // finger to place, while placing both hands
     private boolean placing;
     private final Runnable settle = this::settled;
@@ -177,7 +178,7 @@ final class PadView extends View {
         keyboard = prefs.getBoolean("keyboard", true);
         opacity = prefs.getFloat("opacity", .55f);
         haptics = prefs.getBoolean("haptics", true);
-        follow = prefs.getBoolean("follow", true);
+        peek = prefs.getBoolean("peek", false);
         paint.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         paint.setTextAlign(Paint.Align.CENTER);
         paint.setStrokeCap(Paint.Cap.ROUND);
@@ -216,7 +217,8 @@ final class PadView extends View {
                 for (Button b : buttons)
                     if (b.id.equals(o.getString("id"))) {
                         b.key = Keys.valueOf(o.getString("key"));
-                        b.place((float) o.getDouble("x"), (float) o.getDouble("y"));
+                        b.x = (float) o.getDouble("x");
+                        b.y = (float) o.getDouble("y");
                         b.size = (float) o.getDouble("size");
                         b.on = o.getBoolean("on");
                     }
@@ -224,18 +226,18 @@ final class PadView extends View {
         } catch (JSONException | IllegalArgumentException e) {
             buttons = defaults();
         }
-        invalidate();
+        reveal();
     }
 
     void save() {
         JSONArray a = new JSONArray();
         try {
             for (Button b : buttons)
-                a.put(new JSONObject().put("id", b.id).put("key", b.key.name()).put("x", b.homeX).put("y", b.homeY).put("size", b.size).put("on", b.on));
+                a.put(new JSONObject().put("id", b.id).put("key", b.key.name()).put("x", b.x).put("y", b.y).put("size", b.size).put("on", b.on));
         } catch (JSONException e) {
             return;
         }
-        prefs.edit().putString(slot(), a.toString()).putFloat("opacity", opacity).putBoolean("haptics", haptics).putBoolean("follow", follow).apply();
+        prefs.edit().putString(slot(), a.toString()).putFloat("opacity", opacity).putBoolean("haptics", haptics).putBoolean("peek", peek).apply();
         invalidate();
     }
 
@@ -251,9 +253,197 @@ final class PadView extends View {
 
     void setEditing(boolean on) {
         releaseAll();
-        goHome();
+        if (on) {
+            save();
+            before = current();
+        } else if (before != null) {
+            if (!before.equals(current())) prefs.edit().putString("previous", before).apply();
+            before = null;
+        }
         editing = on;
         pick(null);
+        reveal();
+    }
+
+    // ------------------------------------------------------------ kept arrangements
+
+    /** This layout both ways up, as one piece of text; a way up never changed is left out and stands for the default. */
+    private String current() {
+        JSONObject o = new JSONObject();
+        try {
+            o.put("keyboard", keyboard);
+            for (String way : new String[]{"wide", "tall"}) {
+                String a = prefs.getString((keyboard ? "keys_" : "thumbs_") + way, null);
+                if (a != null) o.put(way, new JSONArray(a));
+            }
+        } catch (JSONException e) {
+            // what was there is unreadable and counts as never changed
+        }
+        return o.toString();
+    }
+
+    private void use(String kept) throws JSONException {
+        JSONObject o = new JSONObject(kept);
+        releaseAll();
+        keyboard = o.getBoolean("keyboard");
+        SharedPreferences.Editor e = prefs.edit().putBoolean("keyboard", keyboard);
+        for (String way : new String[]{"wide", "tall"}) {
+            String slot = (keyboard ? "keys_" : "thumbs_") + way;
+            if (o.has(way)) e.putString(slot, o.getJSONArray(way).toString());
+            else e.remove(slot);
+        }
+        e.apply();
+        load();
+        pick(null);
+    }
+
+    private JSONArray all() {
+        try {
+            return new JSONArray(prefs.getString("setups", "[]"));
+        } catch (JSONException e) {
+            return new JSONArray();
+        }
+    }
+
+    private void all(List<JSONObject> l) {
+        prefs.edit().putString("setups", new JSONArray(l).toString()).apply();
+    }
+
+    private List<JSONObject> list() {
+        List<JSONObject> l = new ArrayList<>();
+        JSONArray a = all();
+        for (int i = 0; i < a.length(); i++) if (a.optJSONObject(i) != null) l.add(a.optJSONObject(i));
+        return l;
+    }
+
+    List<String> setups() {
+        List<String> names = new ArrayList<>();
+        for (JSONObject o : list()) names.add(o.optString("name"));
+        return names;
+    }
+
+    /** Whether the buttons lie now as in this one. */
+    boolean isNow(int i) {
+        return list().get(i).optString("pad").equals(current());
+    }
+
+    private String freeName(String name) {
+        name = name.trim();
+        if (name.length() > 20) name = name.substring(0, 20);
+        if (name.isEmpty()) name = "세팅";
+        List<String> had = setups();
+        String free = name;
+        for (int i = 2; had.contains(free); i++) free = name + " " + i;
+        return free;
+    }
+
+    /** Never replaces one that is there. */
+    void keep(String name) {
+        save(); // so that a later change of the defaults does not change it
+        add(name, current());
+    }
+
+    private void add(String name, String pad) {
+        List<JSONObject> l = list();
+        try {
+            l.add(new JSONObject().put("name", freeName(name)).put("pad", pad));
+        } catch (JSONException e) {
+            return;
+        }
+        all(l);
+    }
+
+    void replace(int i) {
+        save();
+        List<JSONObject> l = list();
+        try {
+            l.get(i).put("pad", current());
+        } catch (JSONException e) {
+            return;
+        }
+        all(l);
+    }
+
+    void forget(int i) {
+        List<JSONObject> l = list();
+        l.remove(i);
+        all(l);
+    }
+
+    void use(int i) {
+        String now = current(), pad = list().get(i).optString("pad");
+        if (pad.equals(now)) return;
+        try {
+            use(pad);
+            prefs.edit().putString("previous", now).apply();
+        } catch (JSONException e) {
+            load();
+        }
+    }
+
+    boolean hasPrevious() {
+        return prefs.contains("previous");
+    }
+
+    /** Back to before the last change; once more undoes that. */
+    void previous() {
+        String now = current();
+        try {
+            use(prefs.getString("previous", ""));
+            prefs.edit().putString("previous", now).apply();
+        } catch (JSONException e) {
+            load();
+        }
+    }
+
+    private static final String CODE = "TTRKEYS:";
+
+    /** For keeping one outside the app, whose own data goes when it is removed. */
+    String code(int i) {
+        return CODE + Base64.encodeToString(list().get(i).toString().getBytes(StandardCharsets.UTF_8), Base64.NO_WRAP);
+    }
+
+    /** Adds the arrangement in such a code; false if there is none in it. */
+    boolean paste(String text) {
+        try {
+            int at = text.indexOf(CODE);
+            if (at < 0) return false;
+            String code = text.substring(at + CODE.length()).trim().split("\\s")[0];
+            JSONObject o = new JSONObject(new String(Base64.decode(code, Base64.DEFAULT), StandardCharsets.UTF_8));
+            JSONObject pad = new JSONObject(o.getString("pad")), clean = new JSONObject().put("keyboard", pad.getBoolean("keyboard"));
+            for (String way : new String[]{"wide", "tall"}) {
+                if (!pad.has(way)) continue;
+                JSONArray a = pad.getJSONArray(way), out = new JSONArray();
+                for (int i = 0; i < a.length() && i < 20; i++) {
+                    JSONObject b = a.getJSONObject(i);
+                    out.put(new JSONObject().put("id", b.getString("id")).put("key", Keys.valueOf(b.getString("key")).name())
+                        .put("x", clamp((float) b.getDouble("x"), 0, 1)).put("y", clamp((float) b.getDouble("y"), 0, 1))
+                        .put("size", clamp((float) b.getDouble("size"), 36, 130)).put("on", b.getBoolean("on")));
+                }
+                clean.put(way, out);
+            }
+            add(o.getString("name"), clean.toString());
+            return true;
+        } catch (JSONException | IllegalArgumentException e) {
+            return false;
+        }
+    }
+
+    // ------------------------------------------------------------ seen or not
+
+    private static final int FADE = 450;
+
+    /** Shows all the buttons for a moment, also where they show only when pressed. */
+    void reveal() {
+        shown = SystemClock.uptimeMillis() + 2000;
+        invalidate();
+    }
+
+    /** How much of a button shows now, from 0 to 1. The two in the corners always do: no finger lies on them. */
+    float seen(Button b) {
+        if (!peek || editing || placing || fitting != null || ends(b) || held.indexOfValue(b) >= 0) return 1;
+        long gone = SystemClock.uptimeMillis() - Math.max(shown, b.left);
+        return clamp(1 - gone / (float) FADE, 0, 1);
     }
 
     void pick(Button b) {
@@ -272,11 +462,6 @@ final class PadView extends View {
     /** The next finger to touch the screen places this button. */
     void fit(String id) {
         fitting = button(id);
-        invalidate();
-    }
-
-    void goHome() {
-        for (Button b : buttons) b.place(b.homeX, b.homeY);
         invalidate();
     }
 
@@ -344,32 +529,9 @@ final class PadView extends View {
 
     private void put(String id, float[] at) {
         Button b = button(id);
-        b.place(at[0] / getWidth(), at[1] / getHeight());
+        b.x = at[0] / getWidth();
+        b.y = at[1] / getHeight();
         b.on = true;
-    }
-
-    /** Hands stray on glass: a pressed button goes part of the way to the finger, but never far from its place. */
-    private void follow(Button b, float x, float y) {
-        if (!follow || ends(b)) return;
-        float w = getWidth(), h = getHeight(), flat = (b.half() - b.size / 2) * dp;
-        float dx = x - b.x * w, dy = y - b.y * h;
-        dx = dx > 0 ? Math.max(0, dx - flat) : Math.min(0, dx + flat); // along a long key any spot is as good
-        float nx = b.x * w + dx * .25f - b.homeX * w, ny = b.y * h + dy * .25f - b.homeY * h;
-        float far = (float) Math.hypot(nx, ny), most = 36 * dp;
-        if (far > most) {
-            nx *= most / far;
-            ny *= most / far;
-        }
-        nx = clamp(b.homeX * w + nx, b.half() * dp, w - b.half() * dp) / w;
-        ny = clamp(b.homeY * h + ny, b.size / 2 * dp, h - b.size / 2 * dp) / h;
-        for (Button o : buttons)
-            if (o != b && o.on && over(b, nx, ny, o) && !over(b, b.x, b.y, o)) return;
-        b.x = nx;
-        b.y = ny;
-    }
-
-    private boolean over(Button a, float x, float y, Button b) {
-        return Math.abs(x - b.x) * getWidth() < (a.half() + b.half()) * dp && Math.abs(y - b.y) * getHeight() < (a.size + b.size) / 2 * dp;
     }
 
     /** Starts with an empty screen; nothing is kept until fitted(true). */
@@ -385,10 +547,12 @@ final class PadView extends View {
         hands.clear();
         removeCallbacks(settle);
         if (keep) {
+            String was = current();
             size();
             save();
+            prefs.edit().putString("previous", was).apply();
         } else load();
-        invalidate();
+        reveal();
     }
 
     private static boolean ends(Button b) {
@@ -414,12 +578,12 @@ final class PadView extends View {
                     again = true;
                 }
         }
-        for (Button b : buttons) b.place(b.x, b.y);
     }
 
     // ------------------------------------------------------------ touch
 
-    private static final float NEAR = 22; // dp
+    // dp around a button that are still its own: with the nearest one winning, each key is a zone and not a spot to hit
+    private static final float NEAR = 44;
 
     private Button at(float x, float y, float reach) {
         Button best = null;
@@ -460,8 +624,8 @@ final class PadView extends View {
         if (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_POINTER_DOWN) {
             int i = e.getActionIndex();
             Button b = at(e.getX(i), e.getY(i), 7);
+            if (b == null && peek) reveal(); // lost them
             if (b == null) return action != MotionEvent.ACTION_DOWN; // a first touch beside the buttons is for the game
-            follow(b, e.getX(i), e.getY(i));
             hold(e.getPointerId(i), b);
         } else if (action == MotionEvent.ACTION_MOVE) {
             for (int i = 0; i < e.getPointerCount(); i++) {
@@ -484,7 +648,10 @@ final class PadView extends View {
         Button was = held.get(finger);
         if (b == null) held.remove(finger);
         else held.put(finger, b);
-        if (was != null) press(was.key, -1);
+        if (was != null) {
+            was.left = SystemClock.uptimeMillis();
+            press(was.key, -1);
+        }
         if (b != null) {
             press(b.key, 1);
             if (haptics) performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
@@ -527,7 +694,6 @@ final class PadView extends View {
                     float r = picked.size * dp / 2, w = Math.min(picked.half() * dp, getWidth() / 2f);
                     picked.x = clamp(x + grabX, w, getWidth() - w) / getWidth();
                     picked.y = clamp(y + grabY, r, getHeight() - r) / getHeight();
-                    picked.place(picked.x, picked.y);
                     invalidate();
                 }
                 break;
@@ -550,31 +716,37 @@ final class PadView extends View {
             paint.setColor(0xAAF57206);
             c.drawCircle(hands.valueAt(i)[0], hands.valueAt(i)[1], 30 * dp, paint);
         }
+        boolean fading = false;
         for (Button b : buttons) {
             if (!b.on && !editing) continue;
+            float m = seen(b);
+            if (m == 0) continue;
+            if (m < 1 || peek && held.indexOfValue(b) < 0 && SystemClock.uptimeMillis() - b.left < FADE) fading = true;
             boolean down = held.indexOfValue(b) >= 0;
             float cx = b.x * getWidth(), cy = b.y * getHeight(), r = b.size * dp / 2;
             float a = editing ? (b.on ? 1 : .35f) : opacity;
             box.set(cx - b.half() * dp, cy - r, cx + b.half() * dp, cy + r);
             float round = r * .62f;
             paint.setStyle(Paint.Style.FILL);
-            paint.setColor(down ? tint(0xFFF57206, Math.min(1, a + .35f)) : tint(0xFF1C1712, a));
+            paint.setColor(down ? tint(0xFFF57206, Math.min(1, a + .35f)) : tint(0xFF1C1712, a * m));
             c.drawRoundRect(box, round, round, paint);
             paint.setStyle(Paint.Style.STROKE);
             paint.setStrokeWidth((b == picked ? 3 : 1.5f) * dp);
-            paint.setColor(b == picked ? 0xFFFF9A3C : tint(0xFFFFECD6, a * .45f));
+            paint.setColor(b == picked ? 0xFFFF9A3C : tint(0xFFFFECD6, a * .45f * m));
             c.drawRoundRect(box, round, round, paint);
-            paint.setColor(tint(0xFFFFFFFF, Math.min(1, a + .3f)));
+            paint.setColor(tint(0xFFFFFFFF, Math.min(1, a + .3f) * m));
             // The key's own name in small below the picture, as on a keyboard
             boolean named = keyboard && !b.slides() && !b.id.equals("esc") && !b.id.equals("retry");
             icon(c, b, cx, named ? cy - r * .16f : cy, r * (named ? .36f : b.ratio > 1 ? .5f : .42f));
             if (named) {
                 paint.setStyle(Paint.Style.FILL);
                 paint.setTextSize(r * .3f);
-                paint.setColor(tint(0xFFFFFFFF, Math.min(1, a + .1f)));
+                paint.setColor(tint(0xFFFFFFFF, Math.min(1, a + .1f) * m));
                 c.drawText(b.key.label, cx, cy + r * .74f, paint);
             }
         }
+        if (fading) postInvalidateOnAnimation();
+        else if (peek && shown > SystemClock.uptimeMillis()) postInvalidateDelayed(shown - SystemClock.uptimeMillis() + 1);
     }
 
     private static int tint(int color, float alpha) {

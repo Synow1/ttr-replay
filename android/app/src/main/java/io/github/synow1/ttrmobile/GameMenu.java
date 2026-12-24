@@ -1,15 +1,22 @@
 package io.github.synow1.ttrmobile;
 
+import android.app.AlertDialog;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Context;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.content.res.ColorStateList;
 import android.view.Gravity;
 import android.view.View;
+import android.view.inputmethod.EditorInfo;
+import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import android.widget.Toast;
 
 /** The ≡ over the game: its menu, and the bar for arranging the buttons. */
 final class GameMenu {
@@ -71,11 +78,7 @@ final class GameMenu {
     void open() {
         if (shade != null) return;
         app.pad.releaseAll();
-        LinearLayout list = new LinearLayout(app);
-        list.setOrientation(LinearLayout.VERTICAL);
-        list.setPadding(px(8), px(8), px(8), px(8));
-        list.setBackground(round(0xF51C1712, 24));
-        list.setClickable(true); // a miss between the rows does not close it
+        LinearLayout list = list();
         list.addView(row("사이트로 돌아가기", null, v -> app.leave()));
         boolean on = app.pad.getVisibility() == View.VISIBLE;
         list.addView(row("버튼 배치 바꾸기", null, v -> {
@@ -88,12 +91,19 @@ final class GameMenu {
             app.showPad(true);
             fit();
         }));
+        int kept = app.pad.setups().size();
+        list.addView(row("키 세팅 저장·불러오기", kept > 0 ? kept + "개" : null, v -> setups()));
         list.addView(row("버튼 모양", app.pad.keyboard ? "키보드" : "엄지 두 개", v -> {
             app.pad.setKeyboard(!app.pad.keyboard);
             redo();
         }));
         list.addView(row("터치 버튼", on ? "보임" : "숨김", v -> {
             app.showPad(!on);
+            redo();
+        }));
+        list.addView(row("버튼 표시", app.pad.peek ? "칠 때만 잠깐" : "항상", v -> {
+            app.pad.peek = !app.pad.peek;
+            app.pad.save();
             redo();
         }));
         list.addView(stepper("버튼 진하기", Math.round(app.pad.opacity * 100) + "%", d -> {
@@ -112,12 +122,6 @@ final class GameMenu {
             app.applyWindow();
             redo();
         }));
-        list.addView(row("버튼이 손가락 따라가기", app.pad.follow ? "켜짐" : "꺼짐", v -> {
-            app.pad.follow = !app.pad.follow;
-            app.pad.goHome();
-            app.pad.save();
-            redo();
-        }));
         list.addView(row("진동", app.pad.haptics ? "켜짐" : "꺼짐", v -> {
             app.pad.haptics = !app.pad.haptics;
             app.pad.save();
@@ -127,7 +131,19 @@ final class GameMenu {
             close();
             app.game.reload();
         }));
+        show(list);
+    }
 
+    private LinearLayout list() {
+        LinearLayout list = new LinearLayout(app);
+        list.setOrientation(LinearLayout.VERTICAL);
+        list.setPadding(px(8), px(8), px(8), px(8));
+        list.setBackground(round(0xF51C1712, 24));
+        list.setClickable(true); // a miss between the rows does not close it
+        return list;
+    }
+
+    private void show(LinearLayout list) {
         ScrollView scroll = new ScrollView(app);
         scroll.setVerticalScrollBarEnabled(false);
         scroll.addView(list);
@@ -158,6 +174,7 @@ final class GameMenu {
         if (shade == null) return false;
         over.removeView(shade);
         shade = null;
+        app.pad.reveal();
         return true;
     }
 
@@ -165,6 +182,87 @@ final class GameMenu {
         over.removeView(shade);
         shade = null;
         open();
+    }
+
+    // ---------------------------------------------------------------- kept arrangements
+
+    AlertDialog dialog; // the last one opened
+
+    private void setups() {
+        over.removeView(shade);
+        shade = null;
+        PadView pad = app.pad;
+        LinearLayout list = list();
+        list.addView(row("← 메뉴", null, v -> redo()));
+        list.addView(row("지금 세팅 저장", "+", v -> name()));
+        if (pad.hasPrevious()) list.addView(row("바꾸기 전으로 되돌리기", null, v -> {
+            pad.previous();
+            setups();
+        }));
+        java.util.List<String> names = pad.setups();
+        for (int i = 0; i < names.size(); i++) {
+            int at = i;
+            list.addView(row(names.get(i), pad.isNow(i) ? "쓰는 중" : "", v -> choose(at, names.get(at))));
+        }
+        list.addView(row("코드 붙여넣기", null, v -> {
+            ClipData c = clipboard().getPrimaryClip();
+            CharSequence t = c == null || c.getItemCount() == 0 ? null : c.getItemAt(0).coerceToText(app);
+            say(t != null && pad.paste(t.toString()) ? "세팅을 추가했어요" : "복사해 둔 세팅 코드가 없어요");
+            setups();
+        }));
+        show(list);
+    }
+
+    private ClipboardManager clipboard() {
+        return (ClipboardManager) app.getSystemService(Context.CLIPBOARD_SERVICE);
+    }
+
+    private void say(String s) {
+        Toast.makeText(app, s, Toast.LENGTH_SHORT).show();
+    }
+
+    private void name() {
+        EditText e = new EditText(app);
+        e.setSingleLine();
+        e.setImeOptions(EditorInfo.IME_FLAG_NO_EXTRACT_UI | EditorInfo.IME_ACTION_DONE);
+        e.setText("세팅 " + (app.pad.setups().size() + 1));
+        e.selectAll();
+        dialog = new AlertDialog.Builder(app)
+            .setTitle("이름")
+            .setView(e)
+            .setNegativeButton("취소", null)
+            .setPositiveButton("저장", (d, i) -> {
+                app.pad.keep(e.getText().toString());
+                setups();
+            })
+            .show();
+    }
+
+    private void choose(int at, String name) {
+        dialog = new AlertDialog.Builder(app)
+            .setTitle(name)
+            .setItems(new String[]{"불러오기", "지금 세팅으로 덮어쓰기", "코드 복사 (앱을 지워도 남게)", "지우기"}, (d, i) -> {
+                if (i == 0) app.pad.use(at);
+                if (i == 1) sure("'" + name + "'을(를) 지금 세팅으로 덮어쓸까요?", () -> app.pad.replace(at));
+                if (i == 2) {
+                    clipboard().setPrimaryClip(ClipData.newPlainText("키 세팅", app.pad.code(at)));
+                    say("복사했어요. 메모장에 붙여두세요");
+                }
+                if (i == 3) sure("'" + name + "'을(를) 지울까요?", () -> app.pad.forget(at));
+                setups();
+            })
+            .show();
+    }
+
+    private void sure(String what, Runnable then) {
+        dialog = new AlertDialog.Builder(app)
+            .setMessage(what)
+            .setNegativeButton("취소", null)
+            .setPositiveButton("네", (d, i) -> {
+                then.run();
+                setups();
+            })
+            .show();
     }
 
     // ---------------------------------------------------------------- fitting the buttons to the fingers
@@ -309,7 +407,7 @@ final class GameMenu {
         Keys[] all = Keys.values();
         String[] names = new String[all.length];
         for (int i = 0; i < all.length; i++) names[i] = all[i].label;
-        new android.app.AlertDialog.Builder(app)
+        new AlertDialog.Builder(app)
             .setTitle(b.name + " 버튼이 누를 키")
             .setSingleChoiceItems(names, b.key.ordinal(), (d, i) -> {
                 b.key = all[i];

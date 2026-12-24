@@ -50,7 +50,7 @@ public final class MainActivity extends Activity {
     FrameLayout play; // the game, the buttons and their menu
     WebView game;
     PadView pad;
-    private GameMenu menu;
+    GameMenu menu;
     final Updater updater = new Updater(this);
     boolean watching; // TETR.IO shows a replay, so no buttons
     private View full; // what a page shows full screen
@@ -392,6 +392,7 @@ public final class MainActivity extends Activity {
     private void setPad(boolean on) {
         pad.releaseAll();
         pad.setVisibility(on ? View.VISIBLE : View.GONE);
+        pad.reveal();
         menu.padShown(on);
         place();
     }

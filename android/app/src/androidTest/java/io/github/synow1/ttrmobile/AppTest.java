@@ -358,27 +358,124 @@ public class AppTest {
         in.runOnMainSync(app::back);
         PadView.Button z = app.pad.button("ccw");
         assertEquals(.13f, z.x, .02);
-        // Playing a little beside a key draws it over, so far and no further, and what is kept does not change
-        String kept = app.prefs.getString("keys_wide", "");
-        float home = z.homeY * h;
-        for (int i = 0; i < 25; i++) {
-            float y = Math.min(z.y * h + (z.size / 2 + 5) * dp, h - 2);
-            touch(MotionEvent.ACTION_DOWN, z.x * w, y);
-            touch(MotionEvent.ACTION_UP, z.x * w, y);
+        // Buttons stay where they are, and well beside one still counts as it
+        float x = z.x, y = z.y;
+        for (int i = 0; i < 5; i++) {
+            touch(MotionEvent.ACTION_DOWN, x * w, y * h + (z.size / 2 + 35) * dp);
+            touch(MotionEvent.ACTION_UP, x * w, y * h + (z.size / 2 + 35) * dp);
             assertEquals("+KeyZ -KeyZ", log());
-            if (i == 0) assertTrue(z.y * h > home + 4 * dp);
         }
-        assertTrue(z.y * h > home + 15 * dp);
-        assertTrue(z.y * h <= home + 37 * dp);
-        in.runOnMainSync(app.pad::save);
-        assertEquals(kept, app.prefs.getString("keys_wide", ""));
-        in.runOnMainSync(app.pad::goHome);
-        assertEquals(home, z.y * h, 1);
-        // Turned off, it stays
-        app.pad.follow = false;
-        touch(MotionEvent.ACTION_DOWN, z.x * w, z.y * h + z.size / 2 * dp);
-        touch(MotionEvent.ACTION_UP, z.x * w, z.y * h + z.size / 2 * dp);
-        assertEquals(home, z.y * h, 1);
+        assertEquals(x, z.x, 0);
+        assertEquals(y, z.y, 0);
+    }
+
+    /** Arrangements kept by name, the one before the last change, and codes to keep them outside. */
+    @Test
+    public void setups() throws Exception {
+        openPlay(false);
+        float w = app.pad.getWidth(), h = app.pad.getHeight();
+        float x0 = app.pad.button("ccw").x;
+        assertFalse(app.pad.hasPrevious());
+        // Kept through the menu
+        in.runOnMainSync(app::back);
+        in.runOnMainSync(() -> assertTrue(tapText(app.play, "키 세팅 저장·불러오기")));
+        in.runOnMainSync(() -> assertTrue(tapText(app.play, "지금 세팅 저장")));
+        shot("setups_name");
+        in.runOnMainSync(() -> app.menu.dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).performClick());
+        SystemClock.sleep(500);
+        assertEquals(java.util.Collections.singletonList("세팅 1"), app.pad.setups());
+        assertTrue(app.pad.isNow(0));
+        in.runOnMainSync(app::back);
+        // Both hands move everything
+        in.runOnMainSync(app::back);
+        in.runOnMainSync(() -> tapText(app.play, "손가락에 맞추기"));
+        SystemClock.sleep(300);
+        float[] down = lay(new float[][]{{.13f, .5f}, {.31f, .5f}, {.36f, .87f}, {.72f, .55f}, {.82f, .45f}, {.92f, .55f}});
+        SystemClock.sleep(900);
+        lift(down);
+        assertEquals(.13f, app.pad.button("ccw").x, .02);
+        assertFalse(app.pad.isNow(0));
+        // ... and the one before is still there, back and forth
+        in.runOnMainSync(app.pad::previous);
+        assertEquals(x0, app.pad.button("ccw").x, .001);
+        in.runOnMainSync(app.pad::previous);
+        assertEquals(.13f, app.pad.button("ccw").x, .02);
+        // The same name does not replace what is there
+        in.runOnMainSync(() -> app.pad.keep("세팅 1"));
+        assertEquals(java.util.Arrays.asList("세팅 1", "세팅 1 2"), app.pad.setups());
+        in.runOnMainSync(() -> app.pad.use(0));
+        assertEquals(x0, app.pad.button("ccw").x, .001);
+        // Looking at the arrangement without a change is no change; moving one is
+        String was = app.prefs.getString("previous", "");
+        for (int round = 0; round < 2; round++) {
+            in.runOnMainSync(app::back);
+            in.runOnMainSync(() -> tapText(app.play, "버튼 배치 바꾸기"));
+            SystemClock.sleep(300);
+            if (round == 1) {
+                float[] l = middle("left");
+                touch(MotionEvent.ACTION_DOWN, l);
+                touch(MotionEvent.ACTION_MOVE, l[0] - 80, l[1] - 80);
+                touch(MotionEvent.ACTION_UP, l[0] - 80, l[1] - 80);
+            }
+            in.runOnMainSync(app::back);
+            assertEquals(round == 0, was.equals(app.prefs.getString("previous", "")));
+        }
+        in.runOnMainSync(app.pad::previous);
+        assertTrue(app.pad.isNow(0));
+        // The other shape is a part of it too
+        in.runOnMainSync(() -> app.pad.setKeyboard(false));
+        in.runOnMainSync(() -> app.pad.use(1));
+        assertTrue(app.pad.keyboard);
+        // Out and in again as text
+        String code = app.pad.code(1);
+        in.runOnMainSync(() -> {
+            app.pad.forget(1);
+            assertFalse(app.pad.paste("hello"));
+            assertFalse(app.pad.paste("TTRKEYS:e30="));
+            assertFalse(app.pad.paste("TTRKEYS:%%%"));
+            assertEquals(1, app.pad.setups().size());
+            assertTrue(app.pad.paste("내 키 " + code + " 끝"));
+        });
+        assertEquals(java.util.Arrays.asList("세팅 1", "세팅 1 2"), app.pad.setups());
+        in.runOnMainSync(() -> app.pad.use(0));
+        in.runOnMainSync(() -> app.pad.use(1));
+        assertEquals(.13f, app.pad.button("ccw").x, .02);
+        in.runOnMainSync(app::back);
+        in.runOnMainSync(() -> tapText(app.play, "키 세팅 저장·불러오기"));
+        shot("setups");
+        in.runOnMainSync(app::back);
+        // Kept when the app is opened again
+        in.runOnMainSync(app::recreate);
+        SystemClock.sleep(1500);
+        assertEquals(new org.json.JSONArray(app.prefs.getString("setups", "")).length(), 2);
+    }
+
+    /** Buttons that show only when pressed. */
+    @Test
+    public void peek() throws Exception {
+        app.prefs.edit().putBoolean("peek", true).commit();
+        openPlay(false);
+        SystemClock.sleep(3000);
+        PadView.Button z = app.pad.button("ccw"), left = app.pad.button("left");
+        assertEquals(0, app.pad.seen(z), 0);
+        assertEquals(1, app.pad.seen(app.pad.button("retry")), 0);
+        shot("peek_none");
+        float[] at = middle("ccw");
+        touch(MotionEvent.ACTION_DOWN, at);
+        assertEquals(1, app.pad.seen(z), 0);
+        assertEquals(0, app.pad.seen(left), 0);
+        shot("peek_one");
+        touch(MotionEvent.ACTION_UP, at);
+        assertEquals("+KeyZ -KeyZ", log());
+        assertTrue(app.pad.seen(z) > 0);
+        SystemClock.sleep(700);
+        assertEquals(0, app.pad.seen(z), 0);
+        // A finger where no button is brings them all back for a while
+        touch(MotionEvent.ACTION_DOWN, app.pad.getWidth() / 2f, app.pad.getHeight() * .4f);
+        touch(MotionEvent.ACTION_UP, app.pad.getWidth() / 2f, app.pad.getHeight() * .4f);
+        assertEquals(1, app.pad.seen(left), 0);
+        SystemClock.sleep(3000);
+        assertEquals(0, app.pad.seen(left), 0);
     }
 
     private boolean tapSelf(android.view.View v, String text) {
