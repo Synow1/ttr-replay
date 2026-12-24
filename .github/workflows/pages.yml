@@ -19,7 +19,7 @@ concurrency:
 jobs:
   deploy:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 75
     environment:
       name: github-pages
       url: ${{ steps.deploy.outputs.page_url }}
@@ -53,6 +53,24 @@ jobs:
           # A code push reuses the ranking on the site if it is recent; the scheduled runs always fetch
           SYNC_MAX_AGE_H: ${{ github.event_name == 'push' && '6' || '0' }}
         continue-on-error: true
+      # The channel pages' data is kept between runs; each part is fetched again only when it is due
+      - uses: actions/cache/restore@v6
+        with:
+          path: data
+          key: channel-data-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: channel-data-
+      - name: Refresh channel data
+        id: channel
+        run: node scripts/sync_channel.mjs
+        env:
+          # A code push should be quick: a few profiles at most
+          PROFILE_BUDGET: ${{ github.event_name == 'push' && '60' || '1100' }}
+        continue-on-error: true
+      - uses: actions/cache/save@v6
+        with:
+          path: data
+          key: channel-data-${{ github.run_id }}-${{ github.run_attempt }}
+        continue-on-error: true
       - run: npm run typecheck
       - run: npm run build
       - uses: actions/configure-pages@v6
@@ -61,7 +79,7 @@ jobs:
           path: dist
       - id: deploy
         uses: actions/deploy-pages@v5
-      # GitHub emails the owner when a scheduled run fails, so a broken archive does not go unnoticed
-      - name: Report archive problems
-        if: steps.archive.outcome == 'failure' || steps.commit.outcome == 'failure'
+      # GitHub emails the owner when a scheduled run fails, so broken collecting does not go unnoticed
+      - name: Report collection problems
+        if: steps.archive.outcome == 'failure' || steps.channel.outcome == 'failure' || steps.commit.outcome == 'failure'
         run: exit 1

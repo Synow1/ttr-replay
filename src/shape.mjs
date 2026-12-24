@@ -1,0 +1,91 @@
+// Turns API answers into the small objects the pages use. Shared by the collector (Node) and the live lookup (browser).
+
+export const n = (v, d = 0) => (v == null ? 0 : Number(Number(v).toFixed(d)));
+export const level = (xp) => Math.floor((xp / 500) ** 0.6 + xp / (5000 + Math.max(0, xp - 4e6) / 5000) + 1);
+export const newsItem = (e) => [e.type, e.ts, e.data];
+const RECORDS = ["40l", "blitz", "zenith", "zenithex"];
+
+/** One record as shown in lists: what was reached, how, and the replay. */
+export function run(e, mode) {
+  const s = e.results.stats;
+  const g = e.results.aggregatestats;
+  const base = {
+    r: e.stub ? "" : e.replayid,
+    t: e.ts,
+    p: n(g.pps, 2),
+    k: n(s.piecesplaced ? s.inputs / s.piecesplaced : 0, 2),
+    f: n(s.piecesplaced ? (s.finesse?.perfectpieces / s.piecesplaced) * 100 : 0, 1)
+  };
+  if (mode === "40l") return { ...base, v: n(s.finaltime), n: s.piecesplaced };
+  if (mode === "blitz") return { ...base, v: s.score, l: s.lines, q: s.clears?.quads || 0, ts: s.tspins };
+  const z = s.zenith || {};
+  return {
+    ...base,
+    v: n(z.altitude, 1),
+    fl: z.floor,
+    a: n(g.apm, 1),
+    vs: n(g.vsscore, 1),
+    ko: s.kills,
+    b: s.topbtb,
+    sp: n(z.peakrank, 2),
+    d: n(s.finaltime),
+    m: e.extras?.zenith?.mods || [],
+    x: (z.splits || []).map((v) => n(v))
+  };
+}
+
+/** u: user info, s: all summaries, the rest: leagueflow, 40L scoreflow, recent league records, news (each may be null). */
+export function shapeProfile({ u, s, flow, score, recent, news }, at) {
+  const days = new Map(); // day number -> TR after the last match that day
+  for (const [t, , tr] of flow?.points || []) days.set(Math.floor((flow.startTime + t) / 86400000), tr);
+  const modes = {};
+  for (const m of RECORDS) {
+    const x = s[m];
+    if (!x) continue;
+    modes[m] = { rank: x.rank, local: x.rank_local, cur: x.record ? run(x.record, m) : null };
+    if (x.best?.record) modes[m].best = { ...run(x.best.record, m), rank: x.best.rank };
+  }
+  const L = s.league || {};
+  return {
+    at,
+    id: u._id,
+    u: u.username,
+    c: u.country || "",
+    role: u.role,
+    ts: u.ts || "",
+    xp: u.xp,
+    lv: level(u.xp),
+    gp: u.gamesplayed,
+    gw: u.gameswon,
+    gt: u.gametime,
+    sup: u.supporter ? u.supporter_tier || 1 : 0,
+    av: u.avatar_revision || 0,
+    bn: u.supporter ? u.banner_revision || 0 : 0,
+    bio: u.supporter ? u.bio || "" : "",
+    title: u.distinguishment || null,
+    badges: (u.badges || []).map((b) => ({ id: b.id, label: b.label, ts: b.ts || "" })),
+    old: [...new Set((u.oldusernames || []).map((o) => o.username))].filter((o) => o !== u.username),
+    friends: u.friend_count || 0,
+    ar: u.ar || 0,
+    arc: u.ar_counts || {},
+    league: {
+      tr: n(L.tr, 2), r: L.rank || "z", br: L.bestrank || "", a: L.apm, p: L.pps, vs: L.vs, gx: n(L.gxe, 3), gl: n(L.glicko, 1), rd: n(L.rd, 1),
+      gp: L.gamesplayed || 0, gw: L.gameswon || 0, s: L.standing ?? -1, sl: L.standing_local ?? -1, dc: !!L.decaying, pr: L.percentile_rank || "",
+      up: L.next_rank || "", upAt: L.next_at ?? -1, down: L.prev_rank || "", downAt: L.prev_at ?? -1,
+      past: Object.values(L.past || {}).map((x) => [x.season, x.placement, x.rank, n(x.tr, 1), x.apm, x.pps, x.vs])
+    },
+    modes,
+    zen: s.zen || null,
+    ach: (s.achievements || []).filter((a) => a.v !== undefined).map((a) => [a.k, a.v, a.a ?? null, a.pos ?? -1, a.total ?? 0, a.rank ?? 0]),
+    flow: [...days],
+    pbs: (score?.points || []).filter((p) => p[1]).map(([t, , v]) => [Math.floor((score.startTime + t) / 86400000), -v]),
+    recent: (recent?.entries || []).filter((e) => e.results?.leaderboard?.length === 2).map((e) => {
+      const lb = e.results.leaderboard;
+      const me = lb.find((x) => x.id === u._id) || lb[0];
+      const op = lb.find((x) => x !== me);
+      const st = (x) => [x.wins ?? 0, n(x.stats?.apm, 1), n(x.stats?.pps, 2), n(x.stats?.vsscore, 1)];
+      return { r: e.stub ? "" : e.replayid, t: e.ts, o: op.username, me: st(me), op: st(op), tr: e.extras?.league?.[u._id]?.map((q) => (q ? n(q.tr, 1) : null)) || null, res: e.extras?.result || "" };
+    }),
+    news: (news?.news || []).map(newsItem)
+  };
+}

@@ -38,7 +38,8 @@ import {
   type RenderSettings
 } from "./renderer";
 import { boardFumen } from "./fumen";
-import { duelRows, MatchReport, namesRow, type DuelRow, type ReportTab } from "./report";
+import { duelRows, namesRow, type DuelRow } from "./duel";
+import { MatchReport, type ReportTab } from "./report";
 import { canShare, saveFile } from "./savefile";
 import { importSkin, loadSavedSkin, type CustomSkin } from "./skin";
 import { loadBundledPack, loadSavedPack, readPackFiles, savePack } from "./soundpack";
@@ -261,6 +262,7 @@ class ReplayViewerApp {
   }
 
   async #bootInitialReplay() {
+    if (BUNDLED || !location.protocol.startsWith("http")) document.getElementById("channelLink")!.remove(); // no channel pages there
     if (BUNDLED) {
       // Only a plain #<id> survives in the address bar of a hosted page
       const fromHash = () => extractReplayId(window.location.hash.slice(1));
@@ -1177,7 +1179,10 @@ class ReplayViewerApp {
       ? `<div class="hint" style="margin-top:6px">랭크가 ?인 이유: 레이팅 오차가 커서 테트리오가 랭크를 숨겨 둔 상태${target.rd ? ` (±${target.rd})` : ""}.${target.pr && target.pr !== "z" ? ` TR로만 보면 ${escHtml(target.pr.toUpperCase())}급.` : ""}</div>`
       : "";
     const extLink = document.getElementById("btnDetailProfileExt") as HTMLAnchorElement;
-    extLink.href = `https://ch.tetr.io/u/${encodeURIComponent(target.u)}`;
+    const channel = document.getElementById("channelLink"); // gone where the channel pages are not
+    extLink.href = `${channel ? "./#/u/" : "https://ch.tetr.io/u/"}${encodeURIComponent(target.u)}`;
+    extLink.target = channel ? "" : "_blank";
+    if (channel) extLink.textContent = "전체 프로필";
 
     document.getElementById("detailProfileCard")!.innerHTML = `
       ${this.#renderAvatarHtml(target)}

@@ -1,29 +1,5 @@
-:root {
-  --bg: #000;
-  --surface: #17130f;
-  --surface-2: #221c16;
-  --surface-3: #30271e;
-  --border: #372d23;
-  --border-strong: #55452f;
-  --text: #ffffff;
-  --muted: #b3a697;
-  --accent: #ff9a3c;
-  --accent-strong: #f57206;
-  --orange: #f57206;
-  --gold: #ffca3a;
-  --p1: #5b9bff;
-  --p2: #ff5b5b;
-  --danger: #ff4d5e;
-  --warn: #ff9c38;
-  --tetr: "Gidole", "DIN Alternate", "Bahnschrift", -apple-system, "Apple SD Gothic Neo", "Pretendard", sans-serif;
-}
-
-/* Gidole (SIL OFL 1.1), inlined at build time */
-@font-face {
-  font-family: "Gidole";
-  src: url("@fontsource/gidole/files/gidole-latin-400-normal.woff2") format("woff2");
-  font-weight: 100 900;
-}
+@import "./tokens.css";
+@import "./duel.css";
 
 * {
   box-sizing: border-box;
@@ -99,6 +75,17 @@ body {
   padding-right: 6px;
   font-family: var(--tetr);
   background: linear-gradient(#000c, #0006);
+}
+
+.channel-link {
+  align-self: stretch;
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  min-width: 36px;
+  color: #fff;
+  font-size: calc(var(--bar) * 0.8);
+  text-decoration: none;
 }
 
 .replay-tag {
@@ -1553,117 +1540,6 @@ label.seg-btn {
   display: none;
 }
 
-.key-dot {
-  display: inline-block;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  margin-right: 5px;
-}
-
-.round-picker,
-.sort-row {
-  display: flex;
-  flex: 0 0 auto;
-  gap: 5px;
-  overflow-x: auto;
-  scrollbar-width: none;
-  position: relative;
-}
-
-.round-picker .filter-pill,
-.sort-row .filter-pill {
-  flex: 0 0 auto;
-}
-
-.duel-names {
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
-  font-size: 13px;
-  font-weight: 700;
-}
-
-.duel-names span {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.duel {
-  display: grid;
-  grid-template-columns: 1fr auto 1fr;
-  align-items: baseline;
-  gap: 3px 10px;
-  padding: 7px 0;
-  border-bottom: 1px solid var(--border);
-  font-size: 13px;
-}
-
-.duel:last-child {
-  border-bottom: 0;
-}
-
-.duel.solo {
-  grid-template-columns: 1fr auto;
-}
-
-.duel > b {
-  font-size: 15px;
-}
-
-.duel > b:last-of-type {
-  text-align: right;
-}
-
-.duel > b.less {
-  color: var(--muted);
-  font-weight: 400;
-}
-
-.duel small {
-  color: var(--muted);
-  font-size: 11px;
-  font-weight: 400;
-}
-
-.duel-label {
-  text-align: center;
-}
-
-.duel.solo .duel-label {
-  text-align: left;
-}
-
-.duel-label small {
-  margin-left: 5px;
-}
-
-.duel-bars {
-  grid-column: 1 / -1;
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 2px;
-  height: 5px;
-}
-
-.duel-bars span {
-  display: flex;
-}
-
-.duel-bars span:first-child {
-  justify-content: flex-end;
-}
-
-.duel-bars i {
-  height: 5px;
-  border-radius: 0 3px 3px 0;
-}
-
-.duel-bars span:first-child i {
-  border-radius: 3px 0 0 3px;
-}
 
 .charts {
   display: flex;
@@ -1955,4 +1831,19 @@ label.seg-btn {
   .go-frame {
     position: static;
   }
+}
+
+.round-picker,
+.sort-row {
+  display: flex;
+  flex: 0 0 auto;
+  gap: 5px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  position: relative;
+}
+
+.round-picker .filter-pill,
+.sort-row .filter-pill {
+  flex: 0 0 auto;
 }

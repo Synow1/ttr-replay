@@ -6,9 +6,10 @@
   "description": "Ultra-lightweight mobile-first TETR.IO replay viewer (portrait & landscape, zero-desync S2 engine)",
   "scripts": {
     "build": "node build.mjs",
-    "test": "node test/verify_engine.mjs && node test/verify_analysis.mjs",
+    "test": "node test/verify_engine.mjs && node test/verify_analysis.mjs && node test/verify_channel.mjs",
     "typecheck": "tsc --noEmit",
-    "sync": "node scripts/sync_directory.mjs"
+    "sync": "node scripts/sync_directory.mjs",
+    "sync:channel": "node scripts/sync_channel.mjs"
   },
   "dependencies": {
     "@haelp/teto": "4.2.9",

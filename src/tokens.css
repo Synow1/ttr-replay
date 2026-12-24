@@ -1,0 +1,26 @@
+:root {
+  --bg: #000;
+  --surface: #17130f;
+  --surface-2: #221c16;
+  --surface-3: #30271e;
+  --border: #372d23;
+  --border-strong: #55452f;
+  --text: #ffffff;
+  --muted: #b3a697;
+  --accent: #ff9a3c;
+  --accent-strong: #f57206;
+  --orange: #f57206;
+  --gold: #ffca3a;
+  --p1: #5b9bff;
+  --p2: #ff5b5b;
+  --danger: #ff4d5e;
+  --warn: #ff9c38;
+  --tetr: "Gidole", "DIN Alternate", "Bahnschrift", -apple-system, "Apple SD Gothic Neo", "Pretendard", sans-serif;
+}
+
+/* Gidole (SIL OFL 1.1), inlined at build time */
+@font-face {
+  font-family: "Gidole";
+  src: url("@fontsource/gidole/files/gidole-latin-400-normal.woff2") format("woff2");
+  font-weight: 100 900;
+}

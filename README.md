@@ -1,4 +1,4 @@
-# TTR Replay — 비공식 TETR.IO 리플레이 뷰어
+# TTR Replay — 비공식 TETR.IO 모바일 채널 + 리플레이 뷰어
 
 **https://synow1.github.io/ttr-replay/**
 
@@ -6,7 +6,18 @@
 
 모바일(세로·가로모드)에서 렉 없이 TETR.IO 리플레이(`.ttrm`, `.ttr`)를 탐색하고 볼 수 있도록 만든 초경량 2D Canvas 웹 뷰어.
 
-## 주요 기능
+## 테트라 채널 (첫 화면)
+[ch.tetr.io](https://ch.tetr.io)에 있는 내용을 폰에서 한 손으로 보기 좋게 다시 짠 화면. 코드는 `src/channel/`.
+- **홈** 접속자 그래프, 서버 통계, 부문별 1위, 소식, 즐겨찾기.
+- **랭킹** 테트라 리그 전체(랭크 있는 유저 3만 5천 명쯤, 나라·랭크 필터, 11가지 정렬, `?` 랭크 고수는 예상 순위 `≈`), 40라인, 블리츠, 퀵플레이, 엑스퍼트 QP, 레벨, 업적 점수, 시즌 1.
+- **프로필** 리그 스탯과 상위 %, 다음 랭크까지 남은 TR, 랭크 평균 비교, TR 그래프, 최근 경기(누르면 리플레이), 솔로 기록과 층별 시간, 업적, 배지, 예전 닉네임. 상위권과 `scripts/players.json`에 적은 유저만 전체 프로필이 있고, 나머지 랭커는 리그 스탯까지만 나온다.
+- **업적** 전체 목록, 메달 기준, 업적별 100위. **리그 한눈에** 랭크 커트라인·평균·분포·나라별 랭커. **비교** 두 명의 스탯과 Glicko로 계산한 예상 승률(추정).
+
+`ch.tetr.io/api`는 다른 사이트의 브라우저 요청을 막으므로 `scripts/sync_channel.mjs`가 GitHub Actions에서 1초에 하나씩 받아 `data/`에 저장하고 같이 배포한다. 순위표·소식은 6시간, 리그 전체·업적은 하루마다, 프로필은 오래된 것부터 갱신한다. `data/`는 커밋하지 않고 Actions 캐시로 이어 쓴다.
+
+리플레이 뷰어는 `watch.html`이다. 예전 주소(`…/ttr-replay/#R:<id>`)로 들어와도 뷰어로 넘어간다.
+
+## 뷰어 주요 기능
 - **Zero-Desync 시즌 2 엔진:** `@haelp/teto/engine` (`Triangle.js` v4.2.9) 기반. 6분짜리 마진 타임 라운드 및 40L `no_szo`까지 100% 일치 검증 완료.
 - **공식 클라이언트 리플레이 화면을 따른 디자인** (녹화 영상을 보고 비율·색을 재서 직접 그림. 공식 이미지·글꼴 파일은 쓰지 않음):
   - 주황 `REPLAY` 헤더와 `WATCHING A VS B, ROUND n`, 모서리가 잘린 `HOLD`/`NEXT` 상자, 보드 아래 이름표, `PIECES`/`ATTACK`/`TIME`/`VS SCORE`(40L은 `INPUTS`/`LINES` 포함), 주황 진행선과 하단 조작부.
@@ -17,7 +28,7 @@
   - 세계 TOP 100, 한국 상위권, 네임드에 더해 **랭크가 `?`인 고수**도 같이 나온다. `?`는 레이팅 오차가 커서 TETR.IO가 랭크와 순위를 숨긴 상태인데 TR은 남아 있어서, 그 TR로 잡은 예상 순위를 `≈1`처럼 표시한다. 공식 순위(`#1`)는 바꾸지 않는다.
   - TR·APM·PPS·VS·APP·DS/S·GXE·승률·40라인 정렬, 선수 두 명 비교(최근 맞대결 포함), 프로필에 Glicko·전적·최고 랭크·시즌 1 순위.
   - 숨은 선수는 시즌 1 상위 100명과 상위권의 최근 상대 중에서 찾는다. 전부 찾는다는 보장은 없다.
-  - **임의 계정 실시간 검색(선택):** `ch.tetr.io/api`는 브라우저 CORS를 차단하므로, [`worker/ch-proxy.js`](./worker/ch-proxy.js)를 Cloudflare Workers에 배포해 설정에 URL을 넣으면 모든 계정을 조회할 수 있다.
+  - **임의 계정 실시간 검색(선택):** `ch.tetr.io/api`는 브라우저 CORS를 차단하므로, [`worker/ch-proxy.js`](./worker/ch-proxy.js)를 Cloudflare Workers에 배포해 채널의 검색 화면이나 뷰어 설정에 URL을 넣으면 모든 계정을 조회할 수 있다.
 - **경기 분석:** 공격 속도·블록 속도·쌓인 높이·누적 공격 그래프(누르면 그 장면으로), APP·DS/S·KPP·피네스·줄 지우기·조작 설정 비교, 라운드 표와 CSV 저장. APM·PPS·VS·공격량은 공식 기록과 일치하는지 테스트한다.
 - **명장면:** 스파이크(게임과 같은 60프레임 기준), 7콤보 이상, 올클리어, 위기 탈출을 자동으로 찾아 시간 막대에 표시하고 TOP 10을 이어서 재생.
 - **도구:** 소리까지 클립 녹화(mp4/webm, 최대 60초, 반복 구간만도 가능), 화면 저장, 구간 반복, 퓨멘 복사(지금 필드 또는 다음 10수), 좌우 바꾸기. 단축키 목록은 `?` 키.
@@ -41,8 +52,9 @@ TETR.IO는 리플레이를 몇 주 뒤에 지운다. `scripts/archive.mjs`가 �
 ```bash
 npm install
 npm run sync    # ch.tetr.io에서 TOP 100, 한국, ? 랭크 고수와 최근 경기 갱신 (10분쯤)
+npm run sync:channel   # 테트라 채널 화면용 데이터 (처음엔 30분쯤, PROFILE_BUDGET=60 처럼 줄일 수 있음)
 npm run typecheck
-npm run build   # -> dist/index.html (단일 자급자족 HTML 번들, ~380 KB)
+npm run build   # -> dist/index.html(채널), dist/watch.html(뷰어, 단일 HTML)
 node scripts/fetch_bundle.mjs && node build.mjs --bundle .bundle   # 외부 접속이 막힌 곳(claude.ai 아티팩트)용: 경기 파일까지 같이 묶음
 npm test        # 보드 셀·40L·탐색 검증, 분석 수치와 스파이크를 공식 기록과 비교, 퓨멘 검증
 ```

@@ -19,32 +19,32 @@ const stubChalkPlugin = {
   }
 };
 
-const jsResult = await esbuild.build({
-  entryPoints: [path.join(root, "src/main.ts")],
-  bundle: true,
-  minify: true,
-  format: "iife",
-  platform: "browser",
-  target: ["es2020", "chrome85", "safari14"],
-  write: false,
-  plugins: [stubChalkPlugin]
-});
+/** One self-contained page: template with its script and styles inlined. */
+async function page(template, script, styles) {
+  const js = await esbuild.build({
+    entryPoints: [path.join(root, script)],
+    bundle: true,
+    minify: true,
+    format: "iife",
+    platform: "browser",
+    target: ["es2020", "chrome85", "safari14"],
+    write: false,
+    plugins: [stubChalkPlugin]
+  });
+  const css = await esbuild.build({
+    entryPoints: [path.join(root, styles)],
+    bundle: true,
+    minify: true,
+    write: false,
+    loader: { ".woff2": "dataurl" }
+  });
+  return fs
+    .readFileSync(path.join(root, template), "utf8")
+    .replace("<!--__INLINE_CSS__-->", () => `<style>${css.outputFiles[0].text}</style>`)
+    .replace("<!--__INLINE_JS__-->", () => `<script>${js.outputFiles[0].text}</script>`);
+}
 
-const cssResult = await esbuild.build({
-  entryPoints: [path.join(root, "src/styles.css")],
-  bundle: true,
-  minify: true,
-  write: false,
-  loader: { ".woff2": "dataurl" }
-});
-
-const jsCode = jsResult.outputFiles[0].text;
-const cssCode = cssResult.outputFiles[0].text;
-
-const template = fs.readFileSync(path.join(root, "index.html"), "utf8");
-const outHtml = template
-  .replace("<!--__INLINE_CSS__-->", `<style>${cssCode}</style>`)
-  .replace("<!--__INLINE_JS__-->", `<script>${jsCode}</script>`);
+const outHtml = await page("index.html", "src/main.ts", "src/styles.css"); // the replay viewer
 
 const archive = path.join(root, "archive");
 fs.rmSync(path.join(root, "dist/archive"), { recursive: true, force: true });
@@ -79,23 +79,23 @@ if (b > 0) {
   }
   const search =
     "테트리오(TETR.IO) 리플레이를 보는 비공식 뷰어. 랭킹에서 선수를 골라 테트라 리그 경기와 40라인 기록을 재생하고, 배속·프레임 이동·라운드 점수를 본다. 어두운 야경 배경에 주황색 REPLAY 바가 있는 테트리스 대전 화면. 리플레이 파일(.ttrm, .ttr)도 연다.";
-  const page = outHtml
+  const bundled = outHtml
     .replace(/<title>.*?<\/title>/, () => `<title>테트리오 리플레이 뷰어</title>\n  <meta name="claude:search" content="${search}" />`)
     .replace("<body>", () => `<body>\n<script>window.__TTR_BUNDLE__ = ${JSON.stringify(packOf)};${hasSounds ? "window.__TTR_SOUNDS__ = true;" : ""}</script>`);
-  fs.writeFileSync(path.join(site, "index.html"), page);
+  fs.writeFileSync(path.join(site, "index.html"), bundled);
   console.log(`Bundled ${all.length} replays in ${groups.length} files -> ${site}`);
   process.exit(0);
 }
 
-fs.mkdirSync(path.join(root, "dist"), { recursive: true });
+const dist = path.join(root, "dist");
+fs.mkdirSync(dist, { recursive: true });
 const ranking = path.join(root, "directory.json"); // lets the next deploy reuse a fresh ranking
-if (fs.existsSync(ranking)) fs.copyFileSync(ranking, path.join(root, "dist/directory.json"));
-const outPath = path.join(root, "dist/index.html");
-fs.writeFileSync(outPath, outHtml, "utf8");
+if (fs.existsSync(ranking)) fs.copyFileSync(ranking, path.join(dist, "directory.json"));
+// What scripts/sync_channel.mjs collected for the channel pages
+fs.rmSync(path.join(dist, "data"), { recursive: true, force: true });
+if (fs.existsSync(path.join(root, "data"))) fs.cpSync(path.join(root, "data"), path.join(dist, "data"), { recursive: true });
 
-console.log(
-  `Built ${outPath}\n` +
-    `  JS bundle : ${(jsCode.length / 1024).toFixed(1)} KB\n` +
-    `  CSS bundle: ${(cssCode.length / 1024).toFixed(1)} KB\n` +
-    `  Total HTML: ${(outHtml.length / 1024).toFixed(1)} KB`
-);
+const channel = await page("channel.html", "src/channel/main.ts", "src/channel/channel.css");
+fs.writeFileSync(path.join(dist, "index.html"), channel);
+fs.writeFileSync(path.join(dist, "watch.html"), outHtml);
+console.log(`Built dist/index.html (${(channel.length / 1024).toFixed(1)} KB) and dist/watch.html (${(outHtml.length / 1024).toFixed(1)} KB)`);

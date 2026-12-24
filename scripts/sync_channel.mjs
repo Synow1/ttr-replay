@@ -1,0 +1,253 @@
+// Collects what the Tetra Channel pages show, because TETR.IO's API only answers browsers on tetr.io itself.
+// Writes data/ (published with the site, kept between runs by the workflow's cache). Every part has its own age,
+// so a run only fetches what is due, and at most PROFILE_BUDGET requests go to player profiles, oldest first.
+import fs from "fs";
+import path from "path";
+import { level, n, newsItem, run, shapeProfile } from "../src/shape.mjs";
+
+const root = path.resolve(import.meta.dirname, "..");
+const dir = path.join(root, "data");
+const VERSION = 1;
+const FULL = 1100;
+let budget = Number(process.env.PROFILE_BUDGET ?? FULL);
+const PER_PROFILE = 6;
+const H = 3600000;
+for (const d of ["", "b", "a", "u"]) fs.mkdirSync(path.join(dir, d), { recursive: true });
+
+const read = (f, or = null) => {
+  try {
+    return JSON.parse(fs.readFileSync(path.join(dir, f), "utf8"));
+  } catch {
+    return or;
+  }
+};
+const write = (f, o) => fs.writeFileSync(path.join(dir, f), JSON.stringify(o));
+let state = read("state.json", {});
+if (state.v !== VERSION) state = { v: VERSION, at: {}, users: {} };
+if (!Object.keys(state.users).length) budget = Math.max(budget, FULL); // first run, or the cache is gone
+const due = (key, hours) => Date.now() - (state.at[key] || 0) > hours * H;
+const done = (key) => {
+  state.at[key] = Date.now();
+  write("state.json", state);
+};
+const now = () => new Date().toISOString().slice(0, 16) + "Z";
+
+let requests = 0;
+let last = 0;
+/** One request a second, as the API asks. Resolves to the data, or null for "no such thing". */
+async function api(p, session) {
+  for (let i = 0; ; i++) {
+    const wait = last + 1000 - Date.now();
+    if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+    last = Date.now();
+    requests++;
+    try {
+      const r = await fetch(`https://ch.tetr.io/api/${p}`, {
+        headers: { "User-Agent": "TTR-Replay-Directory/1.0", ...(session ? { "X-Session-ID": session } : {}) },
+        signal: AbortSignal.timeout(20000)
+      });
+      if (r.status === 429 || r.status >= 500) throw new Error(`HTTP ${r.status}`);
+      const j = await r.json();
+      return j.success ? j.data : null;
+    } catch (err) {
+      if (i >= 3) throw new Error(`${p}: ${err.message}`);
+      await new Promise((r) => setTimeout(r, 4000 * 2 ** i));
+    }
+  }
+}
+
+async function part(key, hours, run) {
+  if (!due(key, hours)) return;
+  const t = Date.now();
+  try {
+    await run();
+    done(key);
+    console.log(`${key}: ok (${((Date.now() - t) / 1000).toFixed(0)}s)`);
+  } catch (err) {
+    failed.push(key);
+    console.error(`${key}: ${err.message}`);
+  }
+}
+const failed = [];
+
+async function pages(p, count) {
+  const session = `ttr-${p.replace(/\W/g, "")}-${Date.now()}`;
+  const out = [];
+  let after = "";
+  while (out.length < count) {
+    const d = await api(`${p}${p.includes("?") ? "&" : "?"}limit=100${after}`, session);
+    if (!d) throw new Error(`${p}: refused`);
+    out.push(...d.entries);
+    if (d.entries.length < 100) break;
+    const q = d.entries[d.entries.length - 1].p;
+    after = `&after=${q.pri}:${q.sec}:${q.ter}`;
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------- general
+
+await part("home", 1, async () => {
+  const stats = await api("general/stats");
+  const activity = await api("general/activity");
+  const news = await api("news/global?limit=60");
+  const ranks = await api("labs/league_ranks");
+  if (!stats || !activity || !news || !ranks) throw new Error("incomplete");
+  write("home.json", { at: now(), stats, activity: activity.activity, news: news.news.map(newsItem), ranks: ranks.data });
+});
+
+// ---------------------------------------------------------------- leaderboards
+
+const who = (u) => ({ i: u._id || u.id, u: u.username, c: u.country || "", av: u.avatar_revision || 0 });
+
+const RECORDS = ["40l", "blitz", "zenith", "zenithex"];
+for (const mode of RECORDS)
+  await part(`b/${mode}`, 5, async () => {
+    const pack = (list) => list.map((e) => ({ ...who(e.user), ...run(e, mode) }));
+    write(`b/${mode}.json`, {
+      at: now(),
+      all: pack(await pages(`records/${mode}_global`, 300)),
+      kr: pack(await pages(`records/${mode}_country_KR`, 100))
+    });
+  });
+for (const key of ["xp", "ar"])
+  await part(`b/${key}`, 11, async () => {
+    const pack = (list) =>
+      list.map((u) => ({ ...who(u), v: key === "xp" ? Math.floor(u.xp) : u.ar, lv: level(u.xp), g: u.gamesplayed, h: n(u.gametime / 3600), n: u.ar_counts, s: u.ts }));
+    write(`b/${key}.json`, { at: now(), all: pack(await pages(`users/by/${key}`, 300)), kr: pack(await pages(`users/by/${key}?country=KR`, 100)) });
+  });
+await part("b/s1", 24 * 30, async () => {
+  const list = await pages("users/history/league/1", 300);
+  write("b/s1.json", { at: now(), all: list.map((e) => ({ i: e._id, u: e.username, c: e.country || "", v: n(e.tr, 1), rk: e.rank, a: n(e.apm, 1), p: n(e.pps, 2), vs: n(e.vs, 1), pl: e.placement })) });
+});
+
+// ---------------------------------------------------------------- everyone with a rank, column by column
+
+await part("ladder", 20, async () => {
+  const list = await pages("users/by/league", Infinity);
+  if (list.length < 5000) throw new Error(`only ${list.length} players`);
+  const col = (f) => list.map(f);
+  const L = (f) => col((u) => f(u.league));
+  write("ladder.json", {
+    at: now(),
+    u: col((u) => u.username).join(" "),
+    c: col((u) => u.country || "--").join(""),
+    r: L((l) => l.rank).join(" "),
+    br: L((l) => l.bestrank || l.rank).join(" "),
+    tr: L((l) => n(l.tr, 1)),
+    a: L((l) => n(l.apm, 1)),
+    p: L((l) => n(l.pps, 2)),
+    vs: L((l) => n(l.vs, 1)),
+    gx: L((l) => n(l.gxe, 2)),
+    gl: L((l) => n(l.glicko)),
+    rd: L((l) => n(l.rd)),
+    gp: L((l) => l.gamesplayed),
+    gw: L((l) => l.gameswon),
+    lv: col((u) => level(u.xp)),
+    ar: col((u) => u.ar || 0),
+    id: list.slice(0, 1000).map((u) => u._id).join("") // for profile pictures
+  });
+});
+
+// ---------------------------------------------------------------- achievements
+
+const ACH = ["k", "category", "o", "rt", "vt", "art", "deci", "name", "object", "desc", "hidden", "nolb", "event", "event_past"];
+await part("ach", 20, async () => {
+  // A user's summary lists every achievement there is
+  const mine = await api("users/5han/summaries/achievements");
+  if (!mine?.length) throw new Error("no list");
+  const list = [];
+  for (const a of mine) {
+    const meta = Object.fromEntries(ACH.filter((k) => a[k] !== undefined && a[k] !== false && a[k] !== null).map((k) => [k, a[k]]));
+    meta.total = a.total;
+    if (!a.nolb) {
+      const d = await api(`achievements/${a.k}`);
+      if (d) {
+        meta.cut = d.cutoffs;
+        const top = d.leaderboard.map((e) => ({ i: e.u._id, u: e.u.username, c: e.u.country || "", v: e.v, a: e.a, t: e.t }));
+        write(`a/${a.k}.json`, { at: now(), top });
+        meta.first = top.slice(0, 1).map((e) => [e.u, e.v, e.a]);
+      }
+    }
+    list.push(meta);
+  }
+  write("ach.json", { at: now(), list });
+});
+
+// First places, for the front page
+{
+  const list = [];
+  const l = read("ladder.json");
+  if (l) list.push({ m: "league", i: l.id.slice(0, 24), u: l.u.split(" ", 1)[0], c: l.c.slice(0, 2).replace("--", ""), v: l.tr[0] });
+  for (const m of RECORDS) {
+    const p = read(`b/${m}.json`)?.all[0];
+    if (p) list.push({ m, i: p.i, u: p.u, c: p.c, av: p.av, v: p.v });
+  }
+  write("tops.json", { list });
+}
+
+// ---------------------------------------------------------------- profiles
+
+const names = new Map(); // username -> priority, lower first
+const want = (u, pri) => names.set(u, Math.min(names.get(u) ?? 99, pri));
+const directory = (() => {
+  try {
+    return JSON.parse(fs.readFileSync(path.join(root, "directory.json"), "utf8"));
+  } catch {
+    return { players: [] };
+  }
+})();
+for (const p of directory.players) want(p.u, p.r === "z" ? 0 : 1);
+for (const u of JSON.parse(fs.readFileSync(path.join(root, "scripts/players.json"), "utf8"))) want(u, 0);
+for (const m of [...RECORDS, "xp", "ar"]) {
+  const b = read(`b/${m}.json`);
+  b?.all.slice(0, 40).forEach((e) => want(e.u, 2));
+  b?.kr.slice(0, 20).forEach((e) => want(e.u, 2));
+}
+
+async function profile(name) {
+  const u = await api(`users/${encodeURIComponent(name)}`);
+  if (!u) return false;
+  const s = await api(`users/${u._id}/summaries`);
+  if (!s) return false;
+  const flow = await api(`labs/leagueflow/${u._id}`);
+  const score = await api(`labs/scoreflow/${u._id}/40l`);
+  const recent = await api(`users/${u._id}/records/league/recent?limit=25`);
+  const news = await api(`news/user_${u._id}?limit=15`);
+
+  write(`u/${name}.json`, shapeProfile({ u, s, flow, score, recent, news }, now()));
+  state.users[name] = Date.now();
+  return true;
+}
+
+const queue = [...names].sort((a, b) => {
+  const age = (x) => state.users[x[0]] || 0;
+  return (age(a) ? 1 : 0) - (age(b) ? 1 : 0) || (age(a) && age(b) ? age(a) - age(b) : a[1] - b[1]);
+});
+let made = 0;
+for (const [name] of queue) {
+  if ((made + 1) * PER_PROFILE > budget) break;
+  if (Date.now() - (state.users[name] || 0) < 5 * H) continue;
+  made++;
+  try {
+    if (!(await profile(name))) state.users[name] = Date.now(); // renamed or gone: ask again next time round
+  } catch (err) {
+    console.error(`profile ${name}: ${err.message}`);
+  }
+  if (made % 10 === 0) write("state.json", state);
+}
+// Players who have not been wanted for two weeks
+for (const [name, t] of Object.entries(state.users))
+  if (Date.now() - t > 14 * 24 * H) {
+    fs.rmSync(path.join(dir, "u", `${name}.json`), { force: true });
+    delete state.users[name];
+  }
+write("state.json", state);
+// Who has a full profile, with enough to list the ones that are not on the ladder
+const known = fs.readdirSync(path.join(dir, "u")).map((f) => {
+  const p = read(`u/${f}`);
+  return { u: f.slice(0, -5), i: p.id, av: p.av, c: p.c, r: p.league.r, tr: n(p.league.tr), a: n(p.league.a, 1), p: n(p.league.p, 2) };
+});
+write("index.json", { v: VERSION, at: now(), users: known });
+console.log(`${requests} requests, ${made} profiles updated, ${names.size} wanted${failed.length ? `, FAILED: ${failed.join(", ")}` : ""}`);
+if (failed.length) process.exitCode = 1;

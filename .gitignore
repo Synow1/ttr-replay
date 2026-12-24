@@ -3,3 +3,4 @@ node_modules/
 .bundle/
 dist/
 directory.json
+data/

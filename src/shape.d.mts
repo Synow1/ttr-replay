@@ -1,0 +1,78 @@
+export interface Run {
+  r: string; // replay id, "" once TETR.IO has deleted it
+  t: string;
+  v: number; // ms, points or metres
+  p: number; // PPS
+  k: number; // key presses per piece
+  f: number; // % perfect finesse
+  n?: number; // pieces (40L)
+  l?: number; // lines (blitz)
+  q?: number;
+  ts?: number;
+  fl?: number; // floor (quick play and below)
+  a?: number;
+  vs?: number;
+  ko?: number;
+  b?: number;
+  sp?: number;
+  d?: number;
+  m?: string[];
+  x?: number[];
+}
+export interface Mode {
+  rank: number;
+  local: number;
+  cur: Run | null;
+  best?: Run & { rank: number };
+}
+export type News = [type: string, ts: string, data: any];
+export type Side = [wins: number, apm: number, pps: number, vs: number];
+export interface Match {
+  r: string;
+  t: string;
+  o: string;
+  me: Side;
+  op: Side;
+  tr: (number | null)[] | null;
+  res: string;
+}
+export interface Profile {
+  at: string;
+  id: string;
+  u: string;
+  c: string;
+  role: string;
+  ts: string;
+  xp: number;
+  lv: number;
+  gp: number;
+  gw: number;
+  gt: number;
+  sup: number;
+  av: number;
+  bn: number;
+  bio: string;
+  title: { type: string; detail?: string; header?: string; footer?: string } | null;
+  badges: { id: string; label: string; ts: string }[];
+  old: string[];
+  friends: number;
+  ar: number;
+  arc: Record<string, number>;
+  league: {
+    tr: number; r: string; br: string; a: number | null; p: number | null; vs: number | null; gx: number; gl: number; rd: number;
+    gp: number; gw: number; s: number; sl: number; dc: boolean; pr: string; up: string; upAt: number; down: string; downAt: number;
+    past: [season: string, placement: number, rank: string, tr: number, apm: number, pps: number, vs: number][];
+  };
+  modes: Partial<Record<"40l" | "blitz" | "zenith" | "zenithex", Mode>>;
+  zen: { level: number; score: number } | null;
+  ach: [k: number, v: number, a: number | null, pos: number, total: number, rank: number][];
+  flow: [day: number, tr: number][];
+  pbs: [day: number, ms: number][];
+  recent: Match[];
+  news: News[];
+}
+export function n(v: number | null | undefined, d?: number): number;
+export function level(xp: number): number;
+export function newsItem(e: any): News;
+export function run(e: any, mode: string): Run;
+export function shapeProfile(raw: { u: any; s: any; flow: any; score: any; recent: any; news: any }, at: string): Profile;

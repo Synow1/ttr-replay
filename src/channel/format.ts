@@ -1,0 +1,180 @@
+import { countryToFlag, getAvatarUrl, getRankStyle } from "../directory";
+import { esc } from "../duel";
+import type { Run } from "../shape.mjs";
+import { STATS, type AchMeta, type RecordMode, type Stat } from "./data";
+
+export { esc };
+
+export const num = (v: number, d = 0) => v.toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d });
+export const showStat = (k: Stat, v: number) => (v ? `${num(v, STATS[k].d)}${STATS[k].unit ?? ""}` : "—");
+
+export function short(v: number): string {
+  if (v >= 1e8) return `${num(v / 1e8, v >= 1e10 ? 0 : 1)}억`;
+  if (v >= 1e4) return `${num(v / 1e4, v >= 1e6 ? 0 : 1)}만`;
+  return num(v);
+}
+
+/** 15.938, 1:02.345 */
+export function duration(ms: number, d = 3): string {
+  const s = ms / 1000;
+  const m = Math.floor(s / 60);
+  return m ? `${m}:${(s - m * 60).toFixed(d).padStart(d ? 3 + d : 2, "0")}` : s.toFixed(d);
+}
+export function minutes(ms: number): string {
+  const s = Math.round(ms / 1000);
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+}
+
+export function ago(ts: string): string {
+  const s = (Date.now() - Date.parse(ts)) / 1000;
+  if (!Number.isFinite(s)) return "";
+  if (s < 90) return "방금";
+  if (s < 3600) return `${Math.round(s / 60)}분 전`;
+  if (s < 86400) return `${Math.round(s / 3600)}시간 전`;
+  if (s < 86400 * 30) return `${Math.round(s / 86400)}일 전`;
+  return day(ts);
+}
+export function day(ts: string | number): string {
+  const d = new Date(ts);
+  return `${d.getFullYear()}.${d.getMonth() + 1}.${d.getDate()}`;
+}
+
+export const flag = (c: string) => (c ? `<span class="flag" title="${esc(c)}">${countryToFlag(c) || esc(c)}</span>` : "");
+const regions = typeof Intl.DisplayNames === "function" ? new Intl.DisplayNames(["ko"], { type: "region" }) : null;
+export function countryName(c: string): string {
+  try {
+    return regions?.of(c) || c;
+  } catch {
+    return c;
+  }
+}
+
+export function rankBadge(r: string, big = false): string {
+  const st = getRankStyle(r);
+  return `<span class="rank ${big ? "big" : ""}" style="color:${st.fg};background:${st.bg};border-color:${st.border}">${st.label}</span>`;
+}
+
+/** Initials, covered by the profile picture once it loads. */
+export function avatar(p: { i?: string; u: string; av?: number }, cls = ""): string {
+  const pic = p.i ? `<img src="${esc(getAvatarUrl({ id: p.i, av: p.av }))}" alt="" loading="lazy" data-pic />` : "";
+  return `<span class="ava ${cls}">${esc(p.u.slice(0, 2).toUpperCase())}${pic}</span>`;
+}
+
+const MODS: Record<string, string> = {
+  expert: "엑스퍼트",
+  nohold: "노홀드",
+  messy: "메시",
+  gravity: "그래비티",
+  volatile: "볼러타일",
+  doublehole: "더블홀",
+  invisible: "인비저블",
+  allspin: "올스핀",
+  duo: "듀오",
+  snowman: "스노볼",
+  pento: "펜토"
+};
+export const modName = (m: string) => (m.endsWith("_reversed") ? `역 ${MODS[m.slice(0, -9)] || m.slice(0, -9)}` : MODS[m] || m);
+export const mods = (list: string[] | undefined) => (list || []).map((m) => `<i class="mod">${esc(modName(m))}</i>`).join("");
+
+export const MODE_NAME: Record<string, string> = {
+  league: "테트라 리그",
+  "40l": "40라인",
+  blitz: "블리츠",
+  zenith: "퀵플레이",
+  zenithex: "엑스퍼트 QP",
+  zen: "젠"
+};
+
+export function result(mode: string, v: number): string {
+  if (mode === "40l") return `${duration(v)}초`.replace(/^(\d+:.*)초$/, "$1");
+  if (mode === "blitz") return `${num(v)}점`;
+  if (mode.startsWith("zenith")) return `${num(v, 1)}m`;
+  return num(v);
+}
+/** The end of the line shows only where there is room. */
+export function runLine(mode: RecordMode, r: Run): string {
+  const [short, rest] =
+    mode === "40l" ? [`${r.p.toFixed(2)} PPS · KPP ${r.k.toFixed(2)}`, `피네스 ${r.f}%`]
+    : mode === "blitz" ? [`${r.p.toFixed(2)} PPS · 쿼드 ${r.q}`, `${r.l}줄 · T스핀 ${r.ts}`]
+    : [`F${r.fl} · ${num(r.a || 0)} APM · ${r.p.toFixed(2)} PPS`, `${r.ko} KO`];
+  return `${short}<span class="wide"> · ${rest}</span>`;
+}
+
+/** Where a replay opens: this site plays league and 40L, the rest needs the official client. */
+export function replayLink(mode: string, id: string): { href: string; out: boolean } | null {
+  if (!id) return null;
+  return mode === "league" || mode === "40l"
+    ? { href: `watch.html#R:${encodeURIComponent(id)}`, out: false }
+    : { href: `https://tetr.io/#R:${encodeURIComponent(id)}`, out: true };
+}
+export function playButton(mode: string, id: string): string {
+  const l = replayLink(mode, id);
+  if (!l) return "";
+  return `<a class="play" href="${l.href}" ${l.out ? 'target="_blank" rel="noopener noreferrer" title="테트리오에서 보기"' : 'title="리플레이 보기"'}>${l.out ? "↗" : "▶"}</a>`;
+}
+
+// ---------------------------------------------------------------- achievements
+
+export const MEDALS: Record<number, [cls: string, name: string]> = {
+  0: ["none", "없음"],
+  1: ["bronze", "브론즈"],
+  2: ["silver", "실버"],
+  3: ["gold", "골드"],
+  4: ["platinum", "플래티넘"],
+  5: ["diamond", "다이아"],
+  100: ["issued", "획득"]
+};
+export const CATEGORIES: [string, string][] = [
+  ["event", "이벤트"],
+  ["general", "일반"],
+  ["solo", "솔로"],
+  ["league", "테트라 리그"],
+  ["zenith", "퀵플레이"],
+  ["legacy", "지난 이벤트"]
+];
+export function achValue(m: AchMeta, v: number, a: number | null): string {
+  switch (m.vt) {
+    case 2:
+    case 3:
+      return duration(Math.abs(v));
+    case 4:
+      return `${num(v, 1)}m${a != null ? ` <small>F${a}</small>` : ""}`;
+    case 5:
+      return day(-v);
+    case 6:
+      return num(-v, m.deci || 0);
+    case 0:
+      return "달성";
+    default:
+      return num(v, m.deci || 0);
+  }
+}
+/** Leaderboard places count only for the competitive ones. */
+export function placeMark(m: AchMeta | undefined, pos: number): string {
+  if (!m || m.art !== 2 || pos < 0) return "";
+  const t = [3, 5, 10, 25, 50, 100].find((x) => pos < x);
+  return t ? `<i class="topn t${t}">TOP ${t}</i>` : "";
+}
+
+// ---------------------------------------------------------------- news
+
+export function newsText([type, , d]: [string, string, any]): string {
+  const u = d.username ? `<a href="#/u/${encodeURIComponent(d.username)}">${esc(d.username)}</a>` : "";
+  const mode = MODE_NAME[d.gametype] || esc(d.gametype || "");
+  const play = d.replayid ? playButton(d.gametype, d.replayid) : "";
+  switch (type) {
+    case "leaderboard":
+      return `<span>${u} ${mode} <b>세계 ${num(d.rank)}위</b> <em>${result(d.gametype, d.result)}</em></span>${play}`;
+    case "personalbest":
+      return `<span>${u} ${mode} 신기록 <em>${result(d.gametype, d.result)}</em></span>${play}`;
+    case "badge":
+      return `<span>${u} 배지 획득 <em>${esc(d.label || "")}</em></span>`;
+    case "rankup":
+      return `<span>${u} 최고 랭크 갱신 ${rankBadge(d.rank || "z")}</span>`;
+    case "supporter":
+    case "supporter_gift":
+      return `<span>${u} 서포터 ${type === "supporter" ? "시작" : "선물 받음"}</span>`;
+    default:
+      return `<span>${u} ${esc(type)}</span>`;
+  }
+}
