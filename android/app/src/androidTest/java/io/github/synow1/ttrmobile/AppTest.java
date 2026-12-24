@@ -117,6 +117,15 @@ public class AppTest {
         throw new AssertionError(id);
     }
 
+    private void apart() {
+        float dp = app.getResources().getDisplayMetrics().density, w = app.pad.getWidth() / dp, h = app.pad.getHeight() / dp;
+        for (PadView.Button a : app.pad.buttons()) {
+            assertTrue(a.id + " leaves the screen", a.x * w >= a.half() && a.x * w <= w - a.half() && a.y * h >= a.size / 2 && a.y * h <= h - a.size / 2);
+            for (PadView.Button b : app.pad.buttons())
+                if (a != b) assertTrue(a.id + " lies on " + b.id, Math.abs(a.x - b.x) * w >= a.half() + b.half() || Math.abs(a.y - b.y) * h >= (a.size + b.size) / 2);
+        }
+    }
+
     private void openPlay(boolean tall) throws Exception {
         app.prefs.edit().putBoolean("tall", tall).commit();
         in.runOnMainSync(() -> app.play(null));
@@ -136,7 +145,7 @@ public class AppTest {
         shot("play_wide");
         // Every button, as the key TETR.IO expects by default
         String[][] all = {{"left", "ArrowLeft"}, {"right", "ArrowRight"}, {"soft", "ArrowDown"}, {"hold", "KeyC"}, {"hard", "Space"},
-            {"cw", "ArrowUp"}, {"ccw", "KeyZ"}, {"flip", "KeyA"}, {"esc", "Escape"}, {"retry", "KeyR"}};
+            {"cw", "ArrowUp"}, {"cw2", "KeyX"}, {"ccw", "KeyZ"}, {"flip", "KeyA"}, {"esc", "Escape"}, {"retry", "KeyR"}};
         for (String[] b : all) {
             float[] p = middle(b[0]);
             touch(MotionEvent.ACTION_DOWN, p);
@@ -144,15 +153,24 @@ public class AppTest {
             assertEquals("+" + b[1] + " -" + b[1], log());
         }
         // Holding a move while turning and dropping
-        float[] l = middle("left"), r = middle("right"), cw = middle("cw");
+        float[] l = middle("left"), r = middle("right"), cw = middle("cw"), soft = middle("soft"), space = middle("hard");
         int second = 1 << MotionEvent.ACTION_POINTER_INDEX_SHIFT;
         touch(MotionEvent.ACTION_DOWN, l);
         touch(MotionEvent.ACTION_POINTER_DOWN | second, l[0], l[1], cw[0], cw[1]);
         touch(MotionEvent.ACTION_POINTER_UP | second, l[0], l[1], cw[0], cw[1]);
-        // and sliding over to the other side
+        // and sliding over to the other side, across the soft drop key
+        touch(MotionEvent.ACTION_MOVE, soft);
         touch(MotionEvent.ACTION_MOVE, r);
         touch(MotionEvent.ACTION_UP, r);
         assertEquals("+ArrowLeft +ArrowUp -ArrowUp -ArrowLeft +ArrowRight -ArrowRight", log());
+        // The space bar works along its whole length, and no button lies on another
+        for (int side : new int[]{-1, 1}) {
+            float[] end = {space[0] + side * 75 * app.getResources().getDisplayMetrics().density, space[1]};
+            touch(MotionEvent.ACTION_DOWN, end);
+            touch(MotionEvent.ACTION_UP, end);
+            assertEquals("+Space -Space", log());
+        }
+        apart();
         // Beside the buttons the game gets the touch, even with a button pressed after it
         float mx = app.pad.getWidth() / 2f, my = app.pad.getHeight() / 2f;
         touch(MotionEvent.ACTION_DOWN, mx, my);
@@ -194,6 +212,7 @@ public class AppTest {
     public void menuAndUpright() throws Exception {
         openPlay(true);
         shot("play_tall");
+        apart();
         in.runOnMainSync(app::back);
         shot("menu");
         in.runOnMainSync(app::back);
@@ -221,7 +240,7 @@ public class AppTest {
         in.runOnMainSync(app::back);
         assertEquals("", log());
         assertEquals(l[1] + 90, middle("left")[1], 3);
-        assertTrue(app.prefs.getString("pad_tall", "").contains("left"));
+        assertTrue(app.prefs.getString("keys_tall", "").contains("left"));
         in.runOnMainSync(app::leave);
         assertFalse(app.playing());
     }

@@ -64,12 +64,12 @@ async function run(replay: ParsedReplay, index: number): Promise<RoundAnalysis> 
   runner.players.forEach((sim, p) => {
     sim.engine.events.on("falling.lock", (res) => {
       const sum = (g: number[]) => g.reduce((a, b) => a + b, 0);
-      total[p] += sum(res.rawGarbage);
+      if (sim.attacks) total[p] += sum(res.rawGarbage);
       if (!res.lines) return;
       out.attacks.push({
         f: sim.currentFrame,
         p,
-        sent: sum(res.garbage),
+        sent: sim.attacks ? sum(res.garbage) : 0,
         lines: res.lines,
         combo: Math.max(0, res.stats.combo),
         surge: res.surge,

@@ -49,39 +49,52 @@ final class PadView extends View {
             this.on = on;
         }
 
+        /** Half the width in dp: the space bar is a long key. */
+        float half() {
+            return size / 2 * (id.equals("hard") ? 2.6f : 1);
+        }
+
         /** Sliding a thumb from one of these to another moves the press along with it. */
         boolean slides() {
             return id.equals("left") || id.equals("right") || id.equals("soft");
         }
     }
 
-    // TETR.IO's own default keys
-    private static List<Button> defaults(boolean wide) {
+    // Laid out like the keyboard TETR.IO is played on, with its default keys: Z X C and the space bar under the left
+    // thumb, the arrow keys under the right one. k makes the keys fit small and large screens.
+    private static List<Button> defaults(boolean wide, float k) {
         List<Button> l = new ArrayList<>();
         if (wide) {
-            l.add(new Button("left", "왼쪽", Keys.LEFT, .065, .66, 72, true));
-            l.add(new Button("right", "오른쪽", Keys.RIGHT, .175, .66, 72, true));
-            l.add(new Button("soft", "소프트드롭", Keys.DOWN, .12, .87, 72, true));
-            l.add(new Button("hold", "홀드", Keys.C, .065, .42, 62, true));
-            l.add(new Button("hard", "하드드롭", Keys.SPACE, .935, .84, 80, true));
-            l.add(new Button("cw", "시계 회전", Keys.UP, .935, .58, 72, true));
-            l.add(new Button("ccw", "반시계 회전", Keys.Z, .835, .72, 72, true));
-            l.add(new Button("flip", "180 회전", Keys.A, .835, .47, 62, true));
-            l.add(new Button("esc", "나가기", Keys.ESC, .045, .1, 44, true));
-            l.add(new Button("retry", "다시", Keys.R, .955, .1, 44, true));
+            l.add(new Button("flip", "180 회전", Keys.A, .055, .41, 54 * k, true));
+            l.add(new Button("ccw", "반시계 회전", Keys.Z, .055, .615, 66 * k, true));
+            l.add(new Button("cw2", "시계 회전", Keys.X, .135, .615, 66 * k, true));
+            l.add(new Button("hold", "홀드", Keys.C, .215, .615, 66 * k, true));
+            l.add(new Button("hard", "하드드롭", Keys.SPACE, .135, .82, 70 * k, true));
+            l.add(new Button("cw", "위 (시계 회전)", Keys.UP, .858, .615, 68 * k, true));
+            l.add(new Button("left", "왼쪽", Keys.LEFT, .775, .81, 70 * k, true));
+            l.add(new Button("soft", "소프트드롭", Keys.DOWN, .858, .81, 70 * k, true));
+            l.add(new Button("right", "오른쪽", Keys.RIGHT, .941, .81, 70 * k, true));
+            l.add(new Button("esc", "나가기", Keys.ESC, .045, .1, 44 * k, true));
+            l.add(new Button("retry", "다시", Keys.R, .955, .1, 44 * k, true));
         } else {
-            l.add(new Button("hold", "홀드", Keys.C, .13, .645, 62, true));
-            l.add(new Button("esc", "나가기", Keys.ESC, .42, .645, 46, true));
-            l.add(new Button("retry", "다시", Keys.R, .58, .645, 46, true));
-            l.add(new Button("flip", "180 회전", Keys.A, .87, .645, 62, true));
-            l.add(new Button("left", "왼쪽", Keys.LEFT, .13, .765, 80, true));
-            l.add(new Button("right", "오른쪽", Keys.RIGHT, .355, .765, 80, true));
-            l.add(new Button("ccw", "반시계 회전", Keys.Z, .645, .765, 80, true));
-            l.add(new Button("cw", "시계 회전", Keys.UP, .87, .765, 80, true));
-            l.add(new Button("soft", "소프트드롭", Keys.DOWN, .2425, .885, 80, true));
-            l.add(new Button("hard", "하드드롭", Keys.SPACE, .7575, .885, 86, true));
+            l.add(new Button("esc", "나가기", Keys.ESC, .42, .645, 44 * k, true));
+            l.add(new Button("retry", "다시", Keys.R, .58, .645, 44 * k, true));
+            l.add(new Button("flip", "180 회전", Keys.A, .09, .705, 50 * k, true));
+            l.add(new Button("ccw", "반시계 회전", Keys.Z, .09, .785, 58 * k, true));
+            l.add(new Button("cw2", "시계 회전", Keys.X, .242, .785, 58 * k, true));
+            l.add(new Button("hold", "홀드", Keys.C, .394, .785, 58 * k, true));
+            l.add(new Button("hard", "하드드롭", Keys.SPACE, .242, .868, 66 * k, true));
+            l.add(new Button("cw", "위 (시계 회전)", Keys.UP, .758, .785, 60 * k, true));
+            l.add(new Button("left", "왼쪽", Keys.LEFT, .606, .864, 60 * k, true));
+            l.add(new Button("soft", "소프트드롭", Keys.DOWN, .758, .864, 60 * k, true));
+            l.add(new Button("right", "오른쪽", Keys.RIGHT, .91, .864, 60 * k, true));
         }
         return l;
+    }
+
+    private List<Button> defaults() {
+        float w = getWidth() / dp, h = getHeight() / dp;
+        return defaults(wide, wide ? clamp(Math.min(w / 914, h / 411), .7f, 1.3f) : clamp(Math.min(w / 411, h / 890), .7f, 1.3f));
     }
 
     private final Listener listener;
@@ -124,11 +137,11 @@ final class PadView extends View {
     }
 
     private String slot() {
-        return wide ? "pad_wide" : "pad_tall";
+        return wide ? "keys_wide" : "keys_tall";
     }
 
     private void load() {
-        buttons = defaults(wide);
+        buttons = defaults();
         try {
             JSONArray a = new JSONArray(prefs.getString(slot(), "[]"));
             for (int i = 0; i < a.length(); i++) {
@@ -143,7 +156,7 @@ final class PadView extends View {
                     }
             }
         } catch (JSONException | IllegalArgumentException e) {
-            buttons = defaults(wide);
+            buttons = defaults();
         }
         invalidate();
     }
@@ -189,7 +202,8 @@ final class PadView extends View {
         float near = Float.MAX_VALUE;
         for (Button b : buttons) {
             if (!b.on && !editing) continue;
-            float d = (float) Math.hypot(x - b.x * getWidth(), y - b.y * getHeight());
+            float aside = Math.abs(x - b.x * getWidth()) - (b.half() - b.size / 2) * dp; // past the round end of a long key
+            float d = (float) Math.hypot(Math.max(0, aside), y - b.y * getHeight());
             if (d < b.size * dp / 2 + reach * dp && d < near) {
                 near = d;
                 best = b;
@@ -213,7 +227,8 @@ final class PadView extends View {
                 Button was = held.get(finger);
                 if (was == null || !was.slides()) continue;
                 Button now = at(e.getX(i), e.getY(i), 0);
-                if (now != null && now != was && now.slides()) hold(finger, now);
+                // ↓ lies between ← and →: crossing it on the way is no soft drop
+                if (now != null && now != was && now.slides() && !now.id.equals("soft")) hold(finger, now);
             }
         } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_POINTER_UP) {
             hold(e.getPointerId(e.getActionIndex()), null);
@@ -267,8 +282,8 @@ final class PadView extends View {
                 break;
             case MotionEvent.ACTION_MOVE:
                 if (picked != null) {
-                    float r = picked.size * dp / 2;
-                    picked.x = clamp(x + grabX, r, getWidth() - r) / getWidth();
+                    float r = picked.size * dp / 2, w = Math.min(picked.half() * dp, getWidth() / 2f);
+                    picked.x = clamp(x + grabX, w, getWidth() - w) / getWidth();
                     picked.y = clamp(y + grabY, r, getHeight() - r) / getHeight();
                     invalidate();
                 }
@@ -292,7 +307,7 @@ final class PadView extends View {
             boolean down = held.indexOfValue(b) >= 0;
             float cx = b.x * getWidth(), cy = b.y * getHeight(), r = b.size * dp / 2;
             float a = editing ? (b.on ? 1 : .35f) : opacity;
-            box.set(cx - r, cy - r, cx + r, cy + r);
+            box.set(cx - b.half() * dp, cy - r, cx + b.half() * dp, cy + r);
             float round = r * .62f;
             paint.setStyle(Paint.Style.FILL);
             paint.setColor(down ? tint(0xFFF57206, Math.min(1, a + .35f)) : tint(0xFF1C1712, a));
@@ -302,7 +317,15 @@ final class PadView extends View {
             paint.setColor(b == picked ? 0xFFFF9A3C : tint(0xFFFFECD6, a * .45f));
             c.drawRoundRect(box, round, round, paint);
             paint.setColor(tint(0xFFFFFFFF, Math.min(1, a + .3f)));
-            icon(c, b, cx, cy, r * .42f);
+            // The key's own name in small below the picture, as on a keyboard
+            boolean named = !b.slides() && !b.id.equals("esc") && !b.id.equals("retry");
+            icon(c, b, cx, named ? cy - r * .16f : cy, r * (named ? .36f : .42f));
+            if (named) {
+                paint.setStyle(Paint.Style.FILL);
+                paint.setTextSize(r * .3f);
+                paint.setColor(tint(0xFFFFFFFF, Math.min(1, a + .1f)));
+                c.drawText(b.key.label, cx, cy + r * .74f, paint);
+            }
         }
     }
 
@@ -333,6 +356,7 @@ final class PadView extends View {
                 path.lineTo(x + s, y + s);
                 break;
             case "cw":
+            case "cw2":
             case "ccw": { // most of a circle, with the arrow at its end on top
                 float ex = x - s * .17f, ey = y - s * .98f;
                 box.set(x - s, y - s, x + s, y + s);

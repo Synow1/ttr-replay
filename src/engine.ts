@@ -1,5 +1,6 @@
 import { Engine } from "@haelp/teto/engine";
 import type { EngineInitializeParams, EngineSnapshot, LockRes, Mino } from "@haelp/teto/engine";
+import { FinesseCounter, type FinesseState } from "./finesse";
 
 export type ReplayKey =
   | "moveLeft"
@@ -79,11 +80,13 @@ export interface ParsedReplay {
 }
 
 export interface ActionCallout {
-  spin: string; // "T-SPIN", "MINI S-SPIN", or ""
+  spin: string; // "T-SPIN", "S-SPIN", or ""
+  mini: boolean;
   spinColor: string;
   clear: string; // "SINGLE" .. "QUAD", or "" for a spin without lines
   allClear: boolean;
   b2b: number;
+  charging: boolean; // back-to-back builds up a surge (versus); solo modes only count it
   surge: number;
   combo: number;
   frame: number;
@@ -579,6 +582,7 @@ interface PlayerKeyframe {
   snapshot: EngineSnapshot;
   heldKeys: ReplayKey[];
   finished: boolean;
+  finesse: FinesseState;
 }
 
 const KEYFRAME_INTERVAL = 180; // every 3 seconds
@@ -593,16 +597,18 @@ const PIECE_CALLOUT_COLORS: Record<string, string> = {
   o: "#ffd644"
 };
 
-function buildCallout(res: LockRes, isPC: boolean, frame: number): ActionCallout | null {
+function buildCallout(res: LockRes, isPC: boolean, frame: number, charging: boolean): ActionCallout | null {
   const names = ["", "SINGLE", "DOUBLE", "TRIPLE", "QUAD", "PENTA"];
   const isSpin = res.spin === "normal" || res.spin === "mini";
   if (res.lines === 0 && !(isSpin && res.mino === "t")) return null;
   return {
-    spin: isSpin ? `${res.spin === "mini" ? "MINI " : ""}${res.mino.toUpperCase()}-SPIN` : "",
+    spin: isSpin ? `${res.mino.toUpperCase()}-SPIN` : "",
+    mini: res.spin === "mini",
     spinColor: PIECE_CALLOUT_COLORS[res.mino] || "#d370ff",
     clear: names[res.lines] || (res.lines > 5 ? `${res.lines} LINES` : ""),
     allClear: isPC && res.lines > 0,
     b2b: res.lines > 0 ? Math.max(0, res.stats.b2b) : 0,
+    charging,
     surge: res.surge,
     combo: res.lines > 0 ? Math.max(0, res.stats.combo) : 0,
     frame,
@@ -630,6 +636,11 @@ export class PlayerSimulator {
   hardDropFrame = -999;
   tankShakeFrame = -999;
 
+  /** Solo runs clear lines without attacking anyone: no attack numbers, beams or sounds. */
+  readonly attacks: boolean;
+  #charging: boolean;
+  #finesse = new FinesseCounter();
+  #locked: { symbol: string; cells: [number, number][] }[] = [];
   #inputFrames: number[] = [];
   #suppressEffects = false;
   #pendingLockBlocks: [number, number][] = [];
@@ -643,6 +654,8 @@ export class PlayerSimulator {
     onSound?: (ev: SimSoundEvent) => void
   ) {
     this.data = data;
+    this.attacks = isMultiplayer || !!data.options.hasgarbage;
+    this.#charging = data.options.b2bcharging ?? isMultiplayer;
     this.#onSound = onSound;
     this.engine = createEngineForPlayer(data, allGameIds, replayTs, isMultiplayer);
 
@@ -666,8 +679,10 @@ export class PlayerSimulator {
 
   #bindEvents() {
     this.engine.events.on("falling.lock.pre", () => {
+      const cells = this.engine.falling.absoluteBlocks.map(([x, y]) => [x, y] as [number, number]);
+      this.#locked.push({ symbol: this.engine.falling.symbol, cells });
       if (this.#suppressEffects) return;
-      this.#pendingLockBlocks = this.engine.falling.absoluteBlocks.map(([x, y]) => [x, y] as [number, number]);
+      this.#pendingLockBlocks = cells;
     });
 
     this.engine.events.on("falling.lock", (res) => {
@@ -704,7 +719,7 @@ export class PlayerSimulator {
       }
       this.#pendingLockBlocks = [];
 
-      const callout = buildCallout(res, isPC, frame);
+      const callout = buildCallout(res, isPC, frame, this.#charging);
       if (callout) this.callout = callout;
 
       const clearAccent = isPC
@@ -721,7 +736,7 @@ export class PlayerSimulator {
         this.clearFlash = { lines: res.lines, frame, accent: clearAccent };
       }
 
-      const totalSent = res.rawGarbage.reduce((a, b) => a + b, 0);
+      const totalSent = this.attacks ? res.rawGarbage.reduce((a, b) => a + b, 0) : 0;
       if (totalSent > 0) {
         this.attackPop = { amount: totalSent, isSurge: res.surge > 0, frame, col: originCol, row: originRow };
         this.attackBeams = this.attackBeams.filter((b) => frame - b.frame < 34);
@@ -768,7 +783,8 @@ export class PlayerSimulator {
       frame,
       snapshot: this.engine.snapshot(),
       heldKeys: [...this.heldKeys],
-      finished: this.finished
+      finished: this.finished,
+      finesse: { ...this.#finesse.state }
     });
   }
 
@@ -807,7 +823,9 @@ export class PlayerSimulator {
     const x = piece.location[0];
     const rot = piece.rotation;
     const held = this.engine.held;
+    this.#locked = [];
     this.engine.tick(evs as any);
+    this.#finesse.frame(evs, this.#locked);
     if (emitEffects && this.#onSound) {
       if (this.engine.falling === piece) {
         if (piece.rotation !== rot) this.#onSound(cue(this.engine.lastSpin && this.engine.lastSpin !== "none" ? "spinready" : "rotate"));
@@ -843,6 +861,7 @@ export class PlayerSimulator {
       this.currentFrame = kf.frame;
       this.heldKeys = new Set(kf.heldKeys);
       this.finished = kf.finished;
+      this.#finesse.state = { ...kf.finesse };
     }
 
     this.clearEffects();
@@ -870,7 +889,8 @@ export class PlayerSimulator {
       spike: Math.max(0, this.engine.spike.count || 0),
       lines: this.engine.stats.lines,
       pieces: this.engine.stats.pieces,
-      attack: this.engine.stats.garbage.attack,
+      attack: this.attacks ? this.engine.stats.garbage.attack : 0,
+      finesse: this.#finesse.state,
       inputs: this.#inputsUntil(this.currentFrame)
     };
   }

@@ -40,7 +40,6 @@ export interface PlayerCanvasSlot {
   endMs: number; // ms since the round ended (clamped by caller); 0 while running
   matchOver: boolean; // last round of the match has ended
   isMultiplayer: boolean;
-  lineGoal: number; // 40 for 40 LINES, 0 = no goal
 }
 
 interface Insets {
@@ -119,6 +118,39 @@ function mix(a: string, b: string, t: number): string {
   const c = [1, 3, 5].map((i) => Math.round(p(a, i) + (p(b, i) - p(a, i)) * t));
   return `rgb(${c[0]},${c[1]},${c[2]})`;
 }
+
+/** What the game itself shows beside the board; replays carry it in their options. */
+interface Hud {
+  left: string[]; // from the bottom up
+  right: string;
+  progress: boolean;
+  lineGoal: number; // 40 for 40 LINES, 0 = no goal
+  pro: boolean; // lines to go, large behind the stack
+  name: boolean;
+}
+
+function hudOf(s: PlayerCanvasSlot): Hud {
+  const o = s.sim.data.options;
+  const left = [1, 2, 3, 4].map((i) => o[`slot_counter${i}`]).filter(Boolean);
+  const lines = (o.objective?.type ?? o.objective_type) === "lines";
+  return {
+    left: left.length ? left : s.isMultiplayer ? ["stopwatch", "attack", "pieces"] : ["stopwatch", "lines", "pieces", "keys"],
+    right: o.slot_counter5 ?? (s.isMultiplayer ? "vs" : "finesse"),
+    progress: o.slot_bar2 === "progress" || !!o.display_progress,
+    lineGoal: lines ? Number(o.objective?.count ?? o.objective_count) || 0 : 0,
+    pro: !!o.pro,
+    name: s.isMultiplayer || !!o.display_username
+  };
+}
+
+// The back-to-back badge changes at these streaks: star size in cells, star and text color, number color
+const CHARGE: [number, number, string, string][] = [
+  [24, 4.2, "#ff5a00", "#0a0a0a"],
+  [12, 2.2, "#f7f700", "#0a0a0a"],
+  [8, 1.75, "#00f000", "#0a0a0a"],
+  [4, 1.75, "#00e8b8", "#0a0a0a"]
+];
+const CHARGE_MAX: (typeof CHARGE)[number] = [67, 4.7, "#9a3cff", "#0a0a0a"];
 
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 
@@ -371,7 +403,7 @@ export class BoardRenderer {
     }
 
     this.#well(s, wellX, boardX, railX, wellY, c, set, frame, col);
-    this.#namePlate(s.label, boardX, wellY + 20.35 * c, 10 * c, c, danger ? DANGER : WHITE);
+    if (hudOf(s).name) this.#namePlate(s.label, boardX, wellY + 20.35 * c, 10 * c, c, danger ? DANGER : WHITE);
 
     const left = wellX - 0.32 * c;
     this.#callout(s.sim, left, wellY + 6.9 * c, c, frame, "right");
@@ -524,6 +556,18 @@ export class BoardRenderer {
     });
 
     if (s.isMultiplayer) this.#garbage(sim, railX, by, rail, bh, frame);
+    const hud = hudOf(s);
+    if (hud.lineGoal) {
+      const left = Math.max(0, hud.lineGoal - sim.engine.stats.lines);
+      if (hud.progress && !s.isMultiplayer) {
+        const done = bh * (1 - left / hud.lineGoal);
+        ctx.fillStyle = "rgba(255,255,255,0.85)";
+        ctx.fillRect(railX, by + bh - done, rail, done);
+      }
+      if (hud.pro && left) {
+        this.#text(String(left), bx + bw / 2, by + 6.8 * c, 5 * c, "rgba(255,255,255,0.26)", { align: "center" });
+      }
+    }
 
     // Stack (up to 4 rows above the skyline)
     const st = sim.engine.board.state;
@@ -795,44 +839,46 @@ export class BoardRenderer {
     this.#text(small, left + bw + 0.06 * c, y, ss, col, { weight: 0.045, spacing: sp });
   }
 
-  #statRows(s: PlayerCanvasSlot): { label: string; big: string; small: string }[] {
+  #statRows(s: PlayerCanvasSlot, hud: Hud): { label: string; big: string; small: string }[] {
     const st = s.sim.getLiveStats();
     const total = Math.min(s.sim.currentFrame, s.sim.data.stopFrame) / 60;
     const sec = total % 60;
-    const time = {
-      label: "TIME",
-      big: `${Math.floor(total / 60)}:${String(Math.floor(sec)).padStart(2, "0")}`,
-      small: `.${String(Math.floor((sec % 1) * 1000)).padStart(3, "0")}`
+    const row = (label: string, big: string, small: string) => ({ label, big, small });
+    const rows: Record<string, () => { label: string; big: string; small: string }> = {
+      stopwatch: () =>
+        row("TIME", `${Math.floor(total / 60)}:${String(Math.floor(sec)).padStart(2, "0")}`, `.${String(Math.floor((sec % 1) * 1000)).padStart(3, "0")}`),
+      pieces: () => row("PIECES", `${st.pieces}`, `, ${st.pps.toFixed(2)}/S`),
+      attack: () => row("ATTACK", `${st.attack}`, `, ${st.apm.toFixed(2)}/M`),
+      lines: () => row("LINES", `${st.lines}`, hud.lineGoal ? `/${hud.lineGoal}` : ""),
+      keys: () => row("INPUTS", `${st.inputs}`, `, ${(st.pieces ? st.inputs / st.pieces : 0).toFixed(2)}/P`)
     };
-    const pieces = { label: "PIECES", big: `${st.pieces}`, small: `, ${st.pps.toFixed(2)}/S` };
-    if (s.isMultiplayer) {
-      return [pieces, { label: "ATTACK", big: `${st.attack}`, small: `, ${st.apm.toFixed(2)}/M` }, time];
-    }
-    const kpp = st.pieces ? st.inputs / st.pieces : 0;
-    return [
-      { label: "INPUTS", big: `${st.inputs}`, small: `, ${kpp.toFixed(2)}/P` },
-      pieces,
-      { label: "LINES", big: `${st.lines}`, small: s.lineGoal ? `/${s.lineGoal}` : "" },
-      time
-    ];
+    return hud.left.filter((k) => rows[k]).map((k) => rows[k]()).reverse();
   }
 
-  #sideStats(s: PlayerCanvasSlot, rightX: number, vsX: number, wellY: number, c: number, col: string, more: boolean) {
-    const rows = this.#statRows(s);
+  #sideStats(s: PlayerCanvasSlot, rightX: number, sideX: number, wellY: number, c: number, col: string, more: boolean) {
+    const hud = hudOf(s);
+    const rows = this.#statRows(s, hud);
     rows.forEach((r, i) => {
       const y = wellY + (19.75 - (rows.length - 1 - i) * 2.33) * c;
       this.#text(r.label, rightX, y - 1.22 * c, 0.68 * c, col, { align: "right", weight: 0.04, spacing: 0.05 * c });
       this.#bigSmall(r.big, r.small, rightX, y, c, col, "right");
     });
-    if (s.isMultiplayer) {
-      const [b, d] = s.sim.getLiveStats().vs.toFixed(2).split(".");
-      this.#text("VS SCORE", vsX, wellY + 16.95 * c, 0.68 * c, col, { weight: 0.04, spacing: 0.05 * c });
-      this.#bigSmall(b, `.${d}`, vsX, wellY + 18.15 * c, c, col, "left");
+    const st = s.sim.getLiveStats();
+    const line = (t: string, y: number, spacing = 0.03) => this.#text(t, sideX, wellY + y * c, 0.68 * c, col, { weight: 0.04, spacing: spacing * c });
+    if (hud.right === "vs") {
+      const [b, d] = st.vs.toFixed(2).split(".");
+      line("VS SCORE", 16.95, 0.05);
+      this.#bigSmall(b, `.${d}`, sideX, wellY + 18.15 * c, c, col, "left");
       if (more) {
-        const { app, dss } = derived(s.sim.getLiveStats());
-        this.#text(`APP ${app.toFixed(2)}`, vsX, wellY + 19 * c, 0.68 * c, col, { weight: 0.04, spacing: 0.03 * c });
-        this.#text(`DS/S ${dss.toFixed(2)}`, vsX, wellY + 19.8 * c, 0.68 * c, col, { weight: 0.04, spacing: 0.03 * c });
+        const { app, dss } = derived(st);
+        line(`APP ${app.toFixed(2)}`, 19);
+        line(`DS/S ${dss.toFixed(2)}`, 19.8);
       }
+    } else if (hud.right === "finesse") {
+      const { combo, faults, perfect } = st.finesse;
+      line("FINESSE", 16.95, 0.05);
+      this.#bigSmall(`${combo}`, `, ${(st.pieces ? (perfect / st.pieces) * 100 : 0).toFixed(2)}%`, sideX, wellY + 18.15 * c, c, col, "left");
+      line(`${faults} FAULT${faults === 1 ? "" : "S"}`, 19);
     }
   }
 
@@ -872,21 +918,43 @@ export class BoardRenderer {
     if (dt < 0 || dt > co.ttl) return;
     const p = dt / co.ttl;
     const ctx = this.ctx;
+    // On a narrow screen the words get smaller and drift less, rather than run off its edge
+    let drift = 0.45;
+    if (align === "right" && co.clear) {
+      const wide = (spread: number) => this.#measure(co.clear, 1.55 * c, (0.13 + spread) * c);
+      const room = x - 4;
+      if (wide(0) > room) c *= room / wide(0);
+      drift = clamp((room - wide(0)) / (co.clear.length * c), 0, drift);
+    }
     ctx.save();
     ctx.globalAlpha *= clamp((1 - p) / 0.5, 0, 1);
     const o = (sp: number, weight: number): TextOpts => ({
       align,
       weight,
-      spacing: (sp + p * p * 0.45) * c,
+      spacing: (sp + p * p * drift) * c,
       outline: outlined ? "rgba(0,0,0,0.65)" : undefined
     });
-    if (co.spin) this.#text(co.spin, x, y - 1.35 * c, 0.86 * c, co.spinColor, o(0.12, 0.05));
+    if (co.spin) {
+      const spin = o(0.12, 0.05);
+      const w = this.#measure(co.spin, 0.86 * c, spin.spacing);
+      // "MINI" stands small in front of the spin
+      const mini = co.mini ? this.#measure("MINI", 0.46 * c, spin.spacing) + 0.3 * c : 0;
+      const right = align === "right" ? x : x + (w + mini) / 2;
+      this.#text(co.spin, right, y - 1.35 * c, 0.86 * c, co.spinColor, { ...spin, align: "right" });
+      if (mini) this.#text("MINI", right - w - 0.3 * c, y - 1.35 * c, 0.46 * c, co.spinColor, { ...spin, align: "right" });
+    }
     let ly = y;
     if (co.clear) this.#text(co.clear, x, ly, 1.55 * c, WHITE, o(0.13, 0.05));
     else ly -= 1.2 * c;
-    if (co.b2b > 0) {
+    const badge = co.charging ? (co.b2b >= CHARGE_MAX[0] ? CHARGE_MAX : CHARGE.find(([from]) => co.b2b >= from)) : undefined;
+    if (badge) {
+      const size = badge[1] * c * (align === "center" ? 0.8 : 1);
+      ly += 0.45 * c + size / 2;
+      this.#chargeBadge(co.b2b, badge, x, ly, size, c, align, o(0.13, 0.05), Math.max(0, 1 - dt / 9));
+      ly += size / 2 - 0.45 * c;
+    } else if (co.b2b > 0) {
       ly += 1.35 * c;
-      this.#text(`B2B ×${co.b2b}`, x, ly, 0.86 * c, co.b2b >= 4 ? "#5df0b4" : "#f5d13c", o(0.13, 0.05));
+      this.#text(`B2B ×${co.b2b}`, x, ly, 0.86 * c, "#f0d060", o(0.13, 0.05));
     }
     if (co.surge > 0) {
       ly += 1.35 * c;
@@ -904,6 +972,31 @@ export class BoardRenderer {
       this.#text("COMBO", left + nW + gap, ly, 0.92 * c, "#d6d6d6", { ...word, align: "left" });
     }
     ctx.restore();
+  }
+
+  /** While back-to-back charges a surge, its count sits on a 12-point star. */
+  #chargeBadge(n: number, badge: (typeof CHARGE)[number], x: number, y: number, size: number, c: number, align: "right" | "center", word: TextOpts, pop: number) {
+    const ctx = this.ctx;
+    const [, , color, ink] = badge;
+    const text = "B2B ×";
+    const w = this.#measure(text, 0.86 * c, word.spacing);
+    const gap = 0.35 * c;
+    // Beside the board the big stars reach a little over its edge, as in the game
+    const right = align === "right" ? x + Math.min(0.9 * c, size * 0.12) : x + (w + gap + size) / 2;
+    const cx = right - size / 2;
+    const r = (size / 2) * (1 + 0.35 * pop * pop);
+    ctx.beginPath();
+    for (let i = 0; i < 24; i++) {
+      const a = (i * Math.PI) / 12 - Math.PI / 2;
+      const k = i % 2 ? r * 0.82 : r;
+      ctx.lineTo(cx + Math.cos(a) * k, y + Math.sin(a) * k);
+    }
+    ctx.closePath();
+    ctx.fillStyle = color;
+    ctx.fill();
+    this.#text(text, right - size - gap, y + 0.3 * c, 0.86 * c, color, { ...word, align: "right" });
+    const digits = Math.max(0.95 * c, size * 0.62) * (n >= 100 ? 0.75 : 1);
+    this.#text(String(n), cx, y + digits * 0.355, digits, ink, { align: "center", weight: 0.08, outline: size > 3 * c ? "#ffffff" : undefined });
   }
 
   /** Lines sent, popped where the piece locked, and the running spike above the board. */

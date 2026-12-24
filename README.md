@@ -24,7 +24,10 @@
 ## 뷰어 주요 기능
 - **Zero-Desync 시즌 2 엔진:** `@haelp/teto/engine` (`Triangle.js` v4.2.9) 기반. 6분짜리 마진 타임 라운드 및 40L `no_szo`까지 100% 일치 검증 완료.
 - **공식 클라이언트 리플레이 화면을 따른 디자인** (녹화 영상을 보고 비율·색을 재서 직접 그림. 공식 이미지·글꼴 파일은 쓰지 않음):
-  - 주황 `REPLAY` 헤더와 `WATCHING A VS B, ROUND n`, 모서리가 잘린 `HOLD`/`NEXT` 상자, 보드 아래 이름표, `PIECES`/`ATTACK`/`TIME`/`VS SCORE`(40L은 `INPUTS`/`LINES` 포함), 주황 진행선과 하단 조작부.
+  - 주황 `REPLAY` 헤더와 `WATCHING A VS B, ROUND n`, 모서리가 잘린 `HOLD`/`NEXT` 상자, 보드 아래 이름표, `PIECES`/`ATTACK`/`TIME`/`VS SCORE`, 주황 진행선과 하단 조작부.
+  - 보드 옆에 무엇을 띄울지는 리플레이에 적힌 설정(`slot_counter1`~`5`, `slot_bar2`, `pro`)을 그대로 따른다. 40라인은 `INPUTS`/`PIECES`/`LINES`/`TIME`과 `FINESSE`, 진행 막대, 프로 모드면 남은 줄 수가 나오고 공격 표시는 없다.
+  - 피네스는 `src/finesse.ts`가 센다. 보관된 40라인 전부가 테트리오가 저장한 결과와 같은지 테스트한다.
+  - 대전에서 백투백 4부터는 숫자가 12각 별 위에 나오고, 4·8·12·24·67에서 색과 크기가 바뀐다.
   - 위험하면 테두리·수치가 빨개지고 다음 조각 자리에 X 표시. 라운드가 끝나면 `FINISH!` → 파랑/빨강 점수 화면 → `WINNER!`.
   - 점수는 재생 중인 시점 기준으로만 보여 줌. 배경은 설정에서 내 사진으로 교체 가능(기기에만 저장).
   - 글꼴: [Gidole](https://www.npmjs.com/package/@fontsource/gidole) (SIL OFL 1.1), 빌드 때 HTML에 포함.
@@ -42,7 +45,7 @@
 
 ## 안드로이드 앱
 `android/`. 이 사이트를 그대로 띄우고, 거기에 **테트리오 플레이**를 더한 앱(Android 10 이상).
-- 플레이 화면은 진짜 tetr.io이고 그 위에 터치 버튼이 뜬다. 버튼은 안드로이드의 키 입력으로 들어가며 tetr.io 페이지에는 코드를 넣지 않는다. 위치·크기·키·진하기를 가로/세로 따로 바꿀 수 있고, 게임 화면 크기도 조절한다.
+- 플레이 화면은 진짜 tetr.io이고 그 위에 터치 버튼이 뜬다. 버튼은 안드로이드의 키 입력으로 들어가며 tetr.io 페이지에는 코드를 넣지 않는다. 위치·크기·키·진하기를 가로/세로 따로 바꿀 수 있고(기본은 키보드처럼 왼손 `Z X C`·스페이스, 오른손 방향키), 게임 화면 크기도 조절한다.
 - 앱 안에서는 모든 유저를 바로 조회한다(`LiveApi.java`, 1초에 한 번). 저장한 파일은 다운로드 폴더로 간다. 페이지는 `window.TTRApp`(`src/app.ts`)으로 앱인지 안다.
 - 빌드: `cd android && ./gradlew assembleDebug`. 테스트: 기기나 에뮬레이터를 연결하고 `bash test-on-device.sh`(GitHub Actions의 `Android app`이 `android/`가 바뀔 때마다 돌린다).
 - 배포용은 `TTR_KEYSTORE`, `TTR_KEY_PASS`를 주고 `./gradlew assembleRelease`. 키가 바뀌면 덮어 설치가 안 되고, `versionCode`를 올려야 업데이트된다.

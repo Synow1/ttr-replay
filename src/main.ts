@@ -889,7 +889,6 @@ class ReplayViewerApp {
     if (!this.replay || !this.runner) return [];
     const rd = this.runner.round;
     const ended = this.runner.isEnded;
-    const lineGoal = this.replay.gamemode.toLowerCase() === "40l" ? 40 : 0;
 
     const makeSlot = (pIdx: number): PlayerCanvasSlot | null => {
       const sim = this.runner!.players[pIdx];
@@ -901,7 +900,6 @@ class ReplayViewerApp {
         roundEnded: ended,
         endMs: this.#endMs,
         matchOver: ended && this.#endedByPlay && this.roundIdx === this.replay!.rounds.length - 1,
-        lineGoal,
         isMultiplayer: this.replay!.isMultiplayer
       };
     };

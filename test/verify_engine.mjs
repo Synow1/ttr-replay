@@ -1,5 +1,6 @@
 import fs from "fs";
 import path from "path";
+import zlib from "zlib";
 import * as esbuild from "esbuild";
 
 const root = path.resolve(import.meta.dirname, "..");
@@ -96,7 +97,33 @@ verifyMultiplayerReplay(f5han, "5han vs 3jolly (incl. 6-min round)");
   console.log(`PASS 5han 40L (.ttr + no_szo): 101/101 pieces, 40/40 lines`);
 }
 
-// 4. Verify Keyframe Snapshot Seeking Exactness (forward -> capture -> seek back -> seek forward -> compare)
+// 4. Solo runs: finesse, inputs and attack must equal what TETR.IO saved, also after jumping around
+{
+  const runs = JSON.parse(fs.readFileSync(path.join(root, "archive/index.json"), "utf8")).replays.filter((r) => r.m === "40l");
+  assert(runs.length >= 20, "too few 40 LINES runs in the archive");
+  for (const { id } of runs) {
+    const raw = JSON.parse(zlib.gunzipSync(fs.readFileSync(path.join(root, `archive/${id}.json.gz`))).toString());
+    const runner = new RoundRunner(parseReplayJSON(raw), 0);
+    const ps = runner.players[0];
+    const official = raw.replay.results.stats;
+    const check = (when) => {
+      const s = ps.getLiveStats();
+      const f = [s.finesse.combo, s.finesse.faults, s.finesse.perfect].join();
+      const want = [official.finesse.combo, official.finesse.faults, official.finesse.perfectpieces].join();
+      assert(f === want, `${id} ${when}: finesse ${f}, official ${want}`);
+      assert(s.inputs === official.inputs, `${id} ${when}: inputs ${s.inputs}, official ${official.inputs}`);
+      assert(s.attack === 0 && !ps.attackPop && !ps.attackBeams.length, `${id} ${when}: a solo run shows attack`);
+    };
+    while (!runner.isEnded) runner.step(true);
+    check("played");
+    runner.seek(400);
+    while (!runner.isEnded) runner.step(false);
+    check("after seeking");
+  }
+  console.log(`PASS solo runs: finesse and inputs of ${runs.length}/${runs.length} equal the official results, no attack shown`);
+}
+
+// 5. Verify Keyframe Snapshot Seeking Exactness (forward -> capture -> seek back -> seek forward -> compare)
 {
   const runner = new RoundRunner(cabParsed, 0);
   while (runner.frame < 1500) runner.step(false);
