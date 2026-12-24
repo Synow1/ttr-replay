@@ -127,6 +127,8 @@ final class GameMenu {
             app.pad.save();
             redo();
         }));
+        int stood = app.stalls.all().size();
+        list.addView(row("멈춤 기록", stood > 0 ? stood + "번" : "없음", v -> stalls()));
         list.addView(row("테트리오 새로고침", null, v -> {
             close();
             app.game.reload();
@@ -263,6 +265,37 @@ final class GameMenu {
                 setups();
             })
             .show();
+    }
+
+    // ---------------------------------------------------------------- when the game stood still
+
+    private void stalls() {
+        over.removeView(shade);
+        shade = null;
+        java.util.List<org.json.JSONObject> all = app.stalls.all();
+        LinearLayout list = list();
+        list.addView(row("← 메뉴", null, v -> redo()));
+        TextView sum = text(all.isEmpty() ? "치는 중에 0.4초 넘게 멈추면 여기 남아요" : app.stalls.summary(), 13, ACCENT);
+        sum.setPadding(px(14), px(4), px(14), px(8));
+        list.addView(sum);
+        if (!all.isEmpty()) {
+            list.addView(row("복사", null, v -> {
+                StringBuilder s = new StringBuilder(app.stalls.summary());
+                for (org.json.JSONObject o : all) s.append('\n').append(Stalls.line(o));
+                clipboard().setPrimaryClip(ClipData.newPlainText("멈춤 기록", s));
+                say("복사했어요");
+            }));
+            list.addView(row("지우기", null, v -> {
+                app.stalls.clear();
+                stalls();
+            }));
+        }
+        for (int i = all.size() - 1; i >= Math.max(0, all.size() - 20); i--) {
+            TextView t = text(Stalls.line(all.get(i)), 12, MUTED);
+            t.setPadding(px(14), px(4), px(14), px(4));
+            list.addView(t);
+        }
+        show(list);
     }
 
     // ---------------------------------------------------------------- fitting the buttons to the fingers

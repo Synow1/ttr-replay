@@ -476,6 +476,38 @@ public class AppTest {
         assertEquals(new org.json.JSONArray(app.prefs.getString("setups", "")).length(), 2);
     }
 
+    /** Standing still while being played is written down, with whose fault it was. */
+    @Test
+    public void stalls() throws Exception {
+        openPlay(false);
+        SystemClock.sleep(5000);
+        in.runOnMainSync(app.stalls::clear);
+        String busy = "var t=Date.now();while(Date.now()-t<1500);1";
+        // Nobody plays: not worth a line
+        in.runOnMainSync(() -> app.game.evaluateJavascript(busy, null));
+        SystemClock.sleep(2500);
+        assertEquals(0, app.stalls.all().size());
+        float[] z = middle("ccw");
+        for (String who : new String[]{"page", "app"}) {
+            tap(z[0], z[1], "KeyZ");
+            if (who.equals("page")) in.runOnMainSync(() -> app.game.evaluateJavascript(busy, null));
+            else in.runOnMainSync(() -> SystemClock.sleep(1500));
+            SystemClock.sleep(3000);
+            int found = 0;
+            for (org.json.JSONObject o : app.stalls.all()) {
+                android.util.Log.i("TTRTEST", "stall " + who + ": " + Stalls.line(o));
+                if (o.getLong("ms") < 1000) continue; // the emulator has small ones of its own
+                assertEquals(who, o.getString("who"));
+                found++;
+            }
+            assertEquals(1, found);
+            if (who.equals("page")) in.runOnMainSync(app.stalls::clear);
+        }
+        in.runOnMainSync(app::back);
+        in.runOnMainSync(() -> assertTrue(tapText(app.play, "멈춤 기록")));
+        shot("stalls");
+    }
+
     /** Buttons that show only when pressed. */
     @Test
     public void peek() throws Exception {

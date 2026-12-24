@@ -52,6 +52,7 @@ public final class MainActivity extends Activity {
     PadView pad;
     GameMenu menu;
     final Updater updater = new Updater(this);
+    final Stalls stalls = new Stalls(this);
     boolean watching; // TETR.IO shows a replay, so no buttons
     private View full; // what a page shows full screen
     private WebChromeClient.CustomViewCallback fullDone;
@@ -317,6 +318,7 @@ public final class MainActivity extends Activity {
         menu.watching(replay);
         setPad(!replay && prefs.getBoolean("pad", true));
         game.requestFocus();
+        stalls.start();
         if (!replay && !prefs.getBoolean("told", false)) {
             prefs.edit().putBoolean("told", true).apply();
             say("위쪽 ≡ 에서 버튼 위치와 크기를 바꿀 수 있어요");
@@ -406,6 +408,7 @@ public final class MainActivity extends Activity {
 
     /** Back to the site. The game stays as it is until it is opened again. */
     void leave() {
+        stalls.stop();
         pad.releaseAll();
         menu.close();
         if (watching) { // a replay would go on out of sight, and PLAY should open the game, not the replay
@@ -451,6 +454,7 @@ public final class MainActivity extends Activity {
     @Override
     protected void onPause() {
         super.onPause();
+        stalls.stop();
         if (pad != null) pad.releaseAll();
         if (playing()) game.onPause();
         else site.onPause();
@@ -461,8 +465,10 @@ public final class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         updater.resumed();
-        if (playing()) game.onResume();
-        else site.onResume();
+        if (playing()) {
+            game.onResume();
+            stalls.start();
+        } else site.onResume();
         applyWindow();
     }
 

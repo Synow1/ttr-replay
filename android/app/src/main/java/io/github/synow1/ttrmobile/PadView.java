@@ -590,7 +590,7 @@ final class PadView extends View {
     // Without a press for this long nobody is playing: the zones shrink to the buttons, so that TETR.IO's own START and
     // options between them can be tapped
     private static final int IDLE = 4000;
-    private long pressed = -IDLE;
+    long pressed = -IDLE;
 
     private Button at(float x, float y, float reach) {
         // What is drawn always counts as drawn; only beside the buttons does it matter where the hand has strayed to
