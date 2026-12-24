@@ -365,8 +365,24 @@ public class AppTest {
             touch(MotionEvent.ACTION_UP, x * w, y * h + (z.size / 2 + 35) * dp);
             assertEquals("+KeyZ -KeyZ", log());
         }
+        // Between Z and hold, a little on hold's side, is Z once the hand has strayed there; what is drawn stays hold
+        in.runOnMainSync(() -> app.pad.setEditing(false));
+        PadView.Button c = app.pad.button("hold");
+        float mid = (x + c.x) / 2 * w + 4 * dp, edge = c.x * w - (c.size / 2 - 3) * dp;
+        tap(mid, y * h, "KeyC");
+        for (int i = 0; i < 20; i++) tap(x * w + (z.size / 2 + 25) * dp, y * h, "KeyZ");
+        tap(mid, y * h, "KeyZ");
+        tap(edge, c.y * h, "KeyC");
+        for (int i = 0; i < 40; i++) tap(x * w, y * h, "KeyZ");
+        tap(mid, y * h, "KeyC"); // back in the middle, it forgets
         assertEquals(x, z.x, 0);
         assertEquals(y, z.y, 0);
+    }
+
+    private void tap(float x, float y, String key) throws Exception {
+        touch(MotionEvent.ACTION_DOWN, x, y);
+        touch(MotionEvent.ACTION_UP, x, y);
+        assertEquals("+" + key + " -" + key, log());
     }
 
     /** Arrangements kept by name, the one before the last change, and codes to keep them outside. */

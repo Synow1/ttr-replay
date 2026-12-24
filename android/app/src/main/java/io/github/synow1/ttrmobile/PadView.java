@@ -46,6 +46,7 @@ final class PadView extends View {
         Keys key;
         float x, y; // middle, as a share of the screen
         long left; // when the last finger went off it
+        float leanX, leanY; // dp from its middle to where the finger has been landing; never drawn
         float size; // dp
         float ratio = 1; // width to height
         boolean on;
@@ -261,6 +262,7 @@ final class PadView extends View {
             before = null;
         }
         editing = on;
+        straighten();
         pick(null);
         reveal();
     }
@@ -552,6 +554,7 @@ final class PadView extends View {
             save();
             prefs.edit().putString("previous", was).apply();
         } else load();
+        straighten();
         reveal();
     }
 
@@ -586,12 +589,19 @@ final class PadView extends View {
     private static final float NEAR = 44;
 
     private Button at(float x, float y, float reach) {
+        // What is drawn always counts as drawn; only beside the buttons does it matter where the hand has strayed to
+        Button on = at(x, y, 0, false);
+        return on != null || reach == 0 ? on : at(x, y, reach, !editing);
+    }
+
+    private Button at(float x, float y, float reach, boolean leaning) {
         Button best = null;
         float near = Float.MAX_VALUE;
         for (Button b : buttons) {
             if (!b.on && !editing) continue;
-            float aside = Math.abs(x - b.x * getWidth()) - (b.half() - b.size / 2) * dp; // past the round end of a long key
-            float d = (float) Math.hypot(Math.max(0, aside), y - b.y * getHeight());
+            float dx = x - b.x * getWidth() - (leaning ? b.leanX * dp : 0), dy = y - b.y * getHeight() - (leaning ? b.leanY * dp : 0);
+            float aside = Math.abs(dx) - (b.half() - b.size / 2) * dp; // past the round end of a long key
+            float d = (float) Math.hypot(Math.max(0, aside), dy);
             // Glass has no edges to feel, so a finger a little off still gets the nearest key; not the two that end a game
             d -= b.size * dp / 2;
             if (d < (editing || ends(b) || reach == 0 ? reach : NEAR) * dp && d < near) {
@@ -600,6 +610,27 @@ final class PadView extends View {
             }
         }
         return best;
+    }
+
+    /**
+     * Hands stray on glass. The picture stays, for a moving one makes players look at it, but the line between two keys
+     * follows the finger slowly, with a pull back to the middle.
+     */
+    private void lean(Button b, float x, float y) {
+        if (ends(b)) return;
+        float dx = x / dp - b.x * getWidth() / dp, dy = y / dp - b.y * getHeight() / dp, flat = b.half() - b.size / 2;
+        dx = dx > 0 ? Math.max(0, dx - flat) : Math.min(0, dx + flat); // along a long key any spot is as good
+        b.leanX = b.leanX * .87f + dx * .1f;
+        b.leanY = b.leanY * .87f + dy * .1f;
+        float far = (float) Math.hypot(b.leanX, b.leanY);
+        if (far > 30) {
+            b.leanX *= 30 / far;
+            b.leanY *= 30 / far;
+        }
+    }
+
+    private void straighten() {
+        for (Button b : buttons) b.leanX = b.leanY = 0;
     }
 
     @Override
@@ -626,6 +657,7 @@ final class PadView extends View {
             Button b = at(e.getX(i), e.getY(i), 7);
             if (b == null && peek) reveal(); // lost them
             if (b == null) return action != MotionEvent.ACTION_DOWN; // a first touch beside the buttons is for the game
+            lean(b, e.getX(i), e.getY(i));
             hold(e.getPointerId(i), b);
         } else if (action == MotionEvent.ACTION_MOVE) {
             for (int i = 0; i < e.getPointerCount(); i++) {
