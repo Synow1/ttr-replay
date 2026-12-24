@@ -8,8 +8,7 @@ import { level, n, newsItem, run, shapeProfile } from "../src/shape.mjs";
 const root = path.resolve(import.meta.dirname, "..");
 const dir = path.join(root, "data");
 const VERSION = 1;
-const FULL = 1100;
-let budget = Number(process.env.PROFILE_BUDGET ?? FULL);
+const budget = Number(process.env.PROFILE_BUDGET ?? 1100);
 const PER_PROFILE = 6;
 const H = 3600000;
 for (const d of ["", "b", "a", "u"]) fs.mkdirSync(path.join(dir, d), { recursive: true });
@@ -24,7 +23,6 @@ const read = (f, or = null) => {
 const write = (f, o) => fs.writeFileSync(path.join(dir, f), JSON.stringify(o));
 let state = read("state.json", {});
 if (state.v !== VERSION) state = { v: VERSION, at: {}, users: {} };
-if (!Object.keys(state.users).length) budget = Math.max(budget, FULL); // first run, or the cache is gone
 const due = (key, hours) => Date.now() - (state.at[key] || 0) > hours * H;
 const done = (key) => {
   state.at[key] = Date.now();

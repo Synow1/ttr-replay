@@ -55,6 +55,7 @@ jobs:
         continue-on-error: true
       # The channel pages' data is kept between runs; each part is fetched again only when it is due
       - uses: actions/cache/restore@v6
+        id: kept
         with:
           path: data
           key: channel-data-${{ github.run_id }}-${{ github.run_attempt }}
@@ -63,8 +64,8 @@ jobs:
         id: channel
         run: node scripts/sync_channel.mjs
         env:
-          # A code push should be quick: a few profiles at most
-          PROFILE_BUDGET: ${{ github.event_name == 'push' && '60' || '1100' }}
+          # A code push should be quick: a few profiles, unless nothing was kept from earlier runs
+          PROFILE_BUDGET: ${{ github.event_name == 'push' && steps.kept.outputs.cache-matched-key != '' && '60' || '1100' }}
         continue-on-error: true
       - uses: actions/cache/save@v6
         with:
