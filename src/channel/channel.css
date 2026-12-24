@@ -80,6 +80,7 @@ button { cursor: pointer; }
 
 /* Rows */
 .rows { margin-inline: calc(var(--edge) * -1); }
+.rows.above { margin-bottom: 10px; }
 .row, .match { display: flex; align-items: center; position: relative; content-visibility: auto; contain-intrinsic-size: auto 64px; }
 .row::after, .match::after { content: ""; position: absolute; inset: auto var(--edge) 0 58px; height: 1px; background: var(--line); }
 .match::after { left: var(--edge); }

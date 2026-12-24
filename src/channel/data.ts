@@ -146,7 +146,7 @@ export function loadLadder(): Promise<Ladder> {
 /** The ladder with the players shown as "?" slotted in by TR. */
 export interface Field extends Ladder {
   ranked: number; // how many have an official place
-  place: number[]; // official place, or for a "?" the one their TR would give
+  place: number[]; // official place, or for a "?" the one their TR would give; no two "?" share one
 }
 let field: Promise<Field> | null = null;
 export function loadField(): Promise<Field> {
@@ -155,9 +155,10 @@ export function loadField(): Promise<Field> {
     const place: number[] = [];
     const extra = h ? h.u.map((_, i) => i).filter((i) => !l.row.has(h.u[i])) : []; // back on the ladder since
     let e = 0;
+    let last = 0;
     const slot = (above: number) => {
       order.push([h!, extra[e++]]);
-      place.push(above + 1);
+      place.push((last = Math.max(last, above) + 1));
     };
     for (let i = 0; i < l.size; i++) {
       while (e < extra.length && h!.tr[extra[e]] > l.tr[i]) slot(i);

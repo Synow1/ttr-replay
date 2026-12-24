@@ -37,7 +37,7 @@ for (let x = 0, l = 0; x < 1e9; x = x * 1.5 + 100) assert.ok(level(x) >= l && (l
 globalThis.window = globalThis;
 globalThis.document ??= {};
 const out = await esbuild.build({
-  stdin: { contents: 'export * from "./src/channel/format"; export { topShare, stat } from "./src/channel/data"; export { winChance } from "./src/channel/pages";', resolveDir: root },
+  stdin: { contents: 'export * from "./src/channel/format"; export { topShare, stat } from "./src/channel/data"; export { winChance } from "./src/channel/pages"; export { estimatedPlace } from "./src/directory";', resolveDir: root },
   bundle: true, format: "esm", write: false, logLevel: "error"
 });
 const m = await import(`data:text/javascript;base64,${Buffer.from(out.outputFiles[0].text).toString("base64")}`);
@@ -55,4 +55,9 @@ assert.ok(m.winChance(a, b) > 0.7 && m.winChance(a, b) < 0.76);
 const ladder = { size: 4, u: ["a", "b", "c", "d"], tr: [4, 3, 2, 1], a: [], p: [], vs: [], gx: [], gp: [], gw: [], lv: [], ar: [] };
 assert.equal(m.topShare(ladder, "tr", 4), 20);
 assert.equal(m.topShare(ladder, "tr", 0), 100);
-console.log("channel: records, profiles, levels, formats, win chance OK");
+// "?" players: placed by TR among the official places, never two on the same place
+const who = (id, tr, s = 0) => ({ id, tr, s, r: s ? "x" : "z" });
+const all = [who("a", 99), who("b", 98), who("p1", 90, 1), who("p2", 80, 2), who("c", 75), who("e", 74), who("p3", 70, 3), who("d", 65), who("p4", 60, 4), who("low", 10)];
+assert.deepEqual(["a", "b", "c", "e", "d", "low", "p1"].map((id) => m.estimatedPlace(all, all.find((x) => x.id === id))), [1, 2, 3, 4, 5, 0, 0]);
+assert.deepEqual([who("x", 95), who("y", 95)].map((p, _, two) => m.estimatedPlace([...two, who("p1", 90, 1)], p)), [1, 2], "a tie still gives two places");
+console.log("channel: records, profiles, levels, formats, win chance, estimated places OK");

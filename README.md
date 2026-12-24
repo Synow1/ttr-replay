@@ -1,4 +1,4 @@
-# TTR Replay — 비공식 TETR.IO 모바일 채널 + 리플레이 뷰어
+# TTR Mobile — 비공식 TETR.IO 모바일 채널 + 리플레이 뷰어
 
 **https://synow1.github.io/ttr-replay/**
 

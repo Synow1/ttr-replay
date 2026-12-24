@@ -1,4 +1,6 @@
-# ttr-replay
+# TTR Mobile
+
+이름은 TTR Mobile, 레포와 주소는 아직 `ttr-replay`.
 
 TETR.IO 순위·프로필(첫 화면)과 리플레이 뷰어. 공개 레포라 개인정보와 허락받지 않은 소리·스킨 파일은 넣지 않는다. `main`에 바로 푸시한다. 구조와 기능 설명은 `README.md`.
 

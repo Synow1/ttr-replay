@@ -88,19 +88,18 @@ export function isHidden(p: DirectoryPlayer): boolean {
   return p.r === "z" && p.s === 0 && p.tr > 0;
 }
 
-/** Where a hidden player's TR would put them, or 0 if that is below the ranked players we know. */
+/**
+ * Where a hidden player's TR would put them, or 0 if that is below the ranked players we know.
+ * Hidden players count on from each other where they would tie, so no two share a place (loadField does the same).
+ */
 export function estimatedPlace(all: DirectoryPlayer[], p: DirectoryPlayer): number {
   if (!isHidden(p)) return 0;
-  let last = 0;
-  let above = 0;
-  let low = Infinity;
-  for (const q of all) {
-    if (q.s <= 0 || q.s > 100) continue;
-    last = Math.max(last, q.s);
-    low = Math.min(low, q.tr);
-    if (q.tr > p.tr) above++;
-  }
-  return last && p.tr >= low ? above + 1 : 0;
+  const ranked = all.filter((q) => q.s > 0 && q.s <= 100).map((q) => q.tr);
+  if (!ranked.length || p.tr < Math.min(...ranked)) return 0;
+  const before = all.filter((q) => isHidden(q) && q.id !== p.id && (q.tr > p.tr || (q.tr === p.tr && q.id < p.id)));
+  let place = 0;
+  for (const h of [...before.sort((a, b) => b.tr - a.tr), p]) place = Math.max(place, ranked.filter((tr) => tr > h.tr).length) + 1;
+  return place;
 }
 
 export function getAvatarUrl(p: { id: string; av?: number }): string {
