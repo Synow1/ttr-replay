@@ -4,6 +4,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
+import static org.junit.Assume.assumeTrue;
 
 import android.app.Instrumentation;
 import android.app.UiAutomation;
@@ -235,6 +236,7 @@ public class AppTest {
         assertEquals("\"turtle\"", js(app.site, "got.success&&got.data.username"));
         js(app.site, "fetch('live/api/../../../etc').then(r=>r.text()).catch(()=>0);location.hash='#/lb/league';0");
         until(app.site, "document.querySelector('ol.main .place')", 40);
+        painted("ranking");
         shot("site_ranking");
         // A file made in the page
         String name = "ttr-test-" + System.currentTimeMillis() + ".csv";
@@ -252,7 +254,32 @@ public class AppTest {
         // A match in the viewer
         js(app.site, "location.href='watch.html';0");
         until(app.site, "/VS/i.test(document.querySelector('#matchTitle')?.textContent||'')", 60);
+        painted("viewer");
         SystemClock.sleep(3000);
         shot("viewer");
+    }
+
+    /** Waits until the page has drawn itself a few times, and notes how long that took and whether it fits its view. */
+    private void painted(String what) throws Exception {
+        long t = SystemClock.uptimeMillis();
+        js(app.site, "window.frames_=0;(function f(){frames_++<20&&requestAnimationFrame(f)})();0");
+        until(app.site, "frames_>=20", 40);
+        Log.i("TTRTEST", what + ": 20 frames in " + (SystemClock.uptimeMillis() - t) + " ms, page " + js(app.site, "innerWidth+'x'+innerHeight+' '+location.hash")
+            + ", view " + app.site.getWidth() / app.getResources().getDisplayMetrics().density + "x" + app.site.getHeight() / app.getResources().getDisplayMetrics().density);
+    }
+
+    /** Only when asked for by hand (-e real 1): does TETR.IO itself open here? Looks at it once and touches nothing. */
+    @Test
+    public void real() throws Exception {
+        assumeTrue("1".equals(InstrumentationRegistry.getArguments().getString("real")));
+        MainActivity.testPage = null;
+        in.runOnMainSync(() -> app.play(null));
+        SystemClock.sleep(30000);
+        shot("real_wide");
+        Log.i("TTRTEST", "real: " + js(app.game, "document.title+' '+location.href+' '+innerWidth+'x'+innerHeight"));
+        app.prefs.edit().putBoolean("tall", true).commit();
+        in.runOnMainSync(app::applyWindow);
+        SystemClock.sleep(5000);
+        shot("real_tall");
     }
 }

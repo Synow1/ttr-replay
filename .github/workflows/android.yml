@@ -5,6 +5,10 @@ on:
     branches: [main]
     paths: ["android/**", ".github/workflows/android.yml"]
   workflow_dispatch:
+    inputs:
+      real:
+        description: "1 = also open tetr.io once and take its picture"
+        default: ""
 
 permissions:
   contents: read
@@ -32,7 +36,7 @@ jobs:
           profile: pixel_7
           disable-animations: true
           working-directory: android
-          script: bash test-on-device.sh
+          script: REAL=${{ inputs.real }} bash test-on-device.sh
       - uses: actions/upload-artifact@v7
         if: always()
         with:

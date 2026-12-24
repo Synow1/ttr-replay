@@ -3,6 +3,7 @@ package io.github.synow1.ttrmobile;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.graphics.Canvas;
+import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.RectF;
@@ -69,16 +70,16 @@ final class PadView extends View {
             l.add(new Button("esc", "나가기", Keys.ESC, .045, .1, 44, true));
             l.add(new Button("retry", "다시", Keys.R, .955, .1, 44, true));
         } else {
-            l.add(new Button("left", "왼쪽", Keys.LEFT, .13, .74, 76, true));
-            l.add(new Button("right", "오른쪽", Keys.RIGHT, .35, .74, 76, true));
-            l.add(new Button("soft", "소프트드롭", Keys.DOWN, .24, .85, 76, true));
-            l.add(new Button("hold", "홀드", Keys.C, .13, .635, 62, true));
-            l.add(new Button("hard", "하드드롭", Keys.SPACE, .76, .86, 84, true));
-            l.add(new Button("cw", "시계 회전", Keys.UP, .87, .75, 76, true));
-            l.add(new Button("ccw", "반시계 회전", Keys.Z, .65, .75, 76, true));
-            l.add(new Button("flip", "180 회전", Keys.A, .87, .64, 62, true));
-            l.add(new Button("esc", "나가기", Keys.ESC, .42, .625, 44, true));
-            l.add(new Button("retry", "다시", Keys.R, .58, .625, 44, true));
+            l.add(new Button("hold", "홀드", Keys.C, .13, .645, 62, true));
+            l.add(new Button("esc", "나가기", Keys.ESC, .42, .645, 46, true));
+            l.add(new Button("retry", "다시", Keys.R, .58, .645, 46, true));
+            l.add(new Button("flip", "180 회전", Keys.A, .87, .645, 62, true));
+            l.add(new Button("left", "왼쪽", Keys.LEFT, .13, .765, 80, true));
+            l.add(new Button("right", "오른쪽", Keys.RIGHT, .355, .765, 80, true));
+            l.add(new Button("ccw", "반시계 회전", Keys.Z, .645, .765, 80, true));
+            l.add(new Button("cw", "시계 회전", Keys.UP, .87, .765, 80, true));
+            l.add(new Button("soft", "소프트드롭", Keys.DOWN, .2425, .885, 80, true));
+            l.add(new Button("hard", "하드드롭", Keys.SPACE, .7575, .885, 86, true));
         }
         return l;
     }
@@ -89,6 +90,7 @@ final class PadView extends View {
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF box = new RectF();
     private final Path path = new Path();
+    private final Matrix flip = new Matrix();
     private List<Button> buttons = new ArrayList<>();
     private boolean wide;
     private final SparseArray<Button> held = new SparseArray<>(); // by finger
@@ -331,14 +333,17 @@ final class PadView extends View {
                 path.lineTo(x + s, y + s);
                 break;
             case "cw":
-            case "ccw": {
-                float m = b.id.equals("cw") ? 1 : -1;
+            case "ccw": { // most of a circle, with the arrow at its end on top
+                float ex = x - s * .17f, ey = y - s * .98f;
                 box.set(x - s, y - s, x + s, y + s);
-                path.addArc(box, m > 0 ? -210 : 30, m * 240);
-                float ex = x + m * s * .87f, ey = y + s * .5f; // where the arc ends
-                path.moveTo(ex - m * s * .75f, ey - s * .02f);
-                path.lineTo(ex, ey);
-                path.lineTo(ex + m * s * .2f, ey - s * .72f);
+                path.addArc(box, -25, 285);
+                path.moveTo(ex - s * .3f, ey - s * .55f);
+                path.lineTo(ex + s * .28f, ey - s * .02f);
+                path.lineTo(ex - s * .22f, ey + s * .55f);
+                if (b.id.equals("ccw")) {
+                    flip.setScale(-1, 1, x, y);
+                    path.transform(flip);
+                }
                 break;
             }
             default:
@@ -356,8 +361,7 @@ final class PadView extends View {
         path.moveTo(x - s * .4f, y - s * .85f);
         path.lineTo(x + s * .5f, y);
         path.lineTo(x - s * .4f, y + s * .85f);
-        android.graphics.Matrix m = new android.graphics.Matrix();
-        m.setRotate(turn, x, y);
-        path.transform(m);
+        flip.setRotate(turn, x, y);
+        path.transform(flip);
     }
 }
