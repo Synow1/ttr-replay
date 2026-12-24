@@ -29,6 +29,9 @@ final class PadView extends View {
 
         /** While arranging: the button now selected, or null. */
         void picked(Button b);
+
+        /** While fitting: a finger showed where its button goes. */
+        void fitted();
     }
 
     static final class Button {
@@ -37,6 +40,7 @@ final class PadView extends View {
         Keys key;
         float x, y; // middle, as a share of the screen
         float size; // dp
+        float ratio = 1; // width to height
         boolean on;
 
         Button(String id, String name, Keys key, double x, double y, double size, boolean on) {
@@ -49,9 +53,14 @@ final class PadView extends View {
             this.on = on;
         }
 
-        /** Half the width in dp: the space bar is a long key. */
+        Button ratio(float r) {
+            ratio = r;
+            return this;
+        }
+
+        /** Half the width in dp: the hard drop is a long key. */
         float half() {
-            return size / 2 * (id.equals("hard") ? 2.6f : 1);
+            return size / 2 * ratio;
         }
 
         /** Sliding a thumb from one of these to another moves the press along with it. */
@@ -60,16 +69,48 @@ final class PadView extends View {
         }
     }
 
+    // For two thumbs: the left one only moves, the right one turns and drops, so both can work at once, and the middle
+    // of the screen stays free for the board.
+    private static List<Button> thumbs(boolean wide, float k) {
+        List<Button> l = new ArrayList<>();
+        if (wide) {
+            l.add(new Button("left", "왼쪽", Keys.LEFT, .077, .657, 96 * k, true));
+            l.add(new Button("right", "오른쪽", Keys.RIGHT, .197, .657, 96 * k, true));
+            l.add(new Button("soft", "소프트드롭", Keys.DOWN, .137, .885, 76 * k, true));
+            l.add(new Button("hold", "홀드", Keys.C, .137, .4, 72 * k, true));
+            l.add(new Button("ccw", "반시계 회전", Keys.Z, .813, .615, 92 * k, true));
+            l.add(new Button("cw", "시계 회전", Keys.UP, .928, .615, 92 * k, true));
+            l.add(new Button("hard", "하드드롭", Keys.SPACE, .8705, .86, 92 * k, true).ratio(2.1f));
+            l.add(new Button("flip", "180 회전", Keys.A, .8705, .385, 68 * k, true));
+            l.add(new Button("cw2", "시계 회전 하나 더", Keys.X, .74, .385, 60 * k, false));
+            l.add(new Button("esc", "나가기", Keys.ESC, .045, .1, 44 * k, true));
+            l.add(new Button("retry", "다시", Keys.R, .955, .1, 44 * k, true));
+        } else {
+            l.add(new Button("esc", "나가기", Keys.ESC, .42, .645, 44 * k, true));
+            l.add(new Button("retry", "다시", Keys.R, .58, .645, 44 * k, true));
+            l.add(new Button("hold", "홀드", Keys.C, .26, .705, 64 * k, true));
+            l.add(new Button("flip", "180 회전", Keys.A, .74, .705, 64 * k, true));
+            l.add(new Button("left", "왼쪽", Keys.LEFT, .135, .803, 92 * k, true));
+            l.add(new Button("right", "오른쪽", Keys.RIGHT, .37, .803, 92 * k, true));
+            l.add(new Button("ccw", "반시계 회전", Keys.Z, .63, .803, 92 * k, true));
+            l.add(new Button("cw", "시계 회전", Keys.UP, .865, .803, 92 * k, true));
+            l.add(new Button("soft", "소프트드롭", Keys.DOWN, .2525, .912, 82 * k, true));
+            l.add(new Button("hard", "하드드롭", Keys.SPACE, .7475, .912, 86 * k, true).ratio(2.1f));
+            l.add(new Button("cw2", "시계 회전 하나 더", Keys.X, .91, .705, 56 * k, false));
+        }
+        return l;
+    }
+
     // Laid out like the keyboard TETR.IO is played on, with its default keys: Z X C and the space bar under the left
     // thumb, the arrow keys under the right one. k makes the keys fit small and large screens.
-    private static List<Button> defaults(boolean wide, float k) {
+    private static List<Button> keyboard(boolean wide, float k) {
         List<Button> l = new ArrayList<>();
         if (wide) {
             l.add(new Button("flip", "180 회전", Keys.A, .055, .41, 54 * k, true));
             l.add(new Button("ccw", "반시계 회전", Keys.Z, .055, .615, 66 * k, true));
             l.add(new Button("cw2", "시계 회전", Keys.X, .135, .615, 66 * k, true));
             l.add(new Button("hold", "홀드", Keys.C, .215, .615, 66 * k, true));
-            l.add(new Button("hard", "하드드롭", Keys.SPACE, .135, .82, 70 * k, true));
+            l.add(new Button("hard", "하드드롭", Keys.SPACE, .135, .82, 70 * k, true).ratio(2.6f));
             l.add(new Button("cw", "위 (시계 회전)", Keys.UP, .858, .615, 68 * k, true));
             l.add(new Button("left", "왼쪽", Keys.LEFT, .775, .81, 70 * k, true));
             l.add(new Button("soft", "소프트드롭", Keys.DOWN, .858, .81, 70 * k, true));
@@ -83,7 +124,7 @@ final class PadView extends View {
             l.add(new Button("ccw", "반시계 회전", Keys.Z, .09, .785, 58 * k, true));
             l.add(new Button("cw2", "시계 회전", Keys.X, .242, .785, 58 * k, true));
             l.add(new Button("hold", "홀드", Keys.C, .394, .785, 58 * k, true));
-            l.add(new Button("hard", "하드드롭", Keys.SPACE, .242, .868, 66 * k, true));
+            l.add(new Button("hard", "하드드롭", Keys.SPACE, .242, .868, 66 * k, true).ratio(2.6f));
             l.add(new Button("cw", "위 (시계 회전)", Keys.UP, .758, .785, 60 * k, true));
             l.add(new Button("left", "왼쪽", Keys.LEFT, .606, .864, 60 * k, true));
             l.add(new Button("soft", "소프트드롭", Keys.DOWN, .758, .864, 60 * k, true));
@@ -94,7 +135,8 @@ final class PadView extends View {
 
     private List<Button> defaults() {
         float w = getWidth() / dp, h = getHeight() / dp;
-        return defaults(wide, wide ? clamp(Math.min(w / 914, h / 411), .7f, 1.3f) : clamp(Math.min(w / 411, h / 890), .7f, 1.3f));
+        float k = wide ? clamp(Math.min(w / 914, h / 411), .7f, 1.3f) : clamp(Math.min(w / 411, h / 890), .7f, 1.3f);
+        return keyboard ? keyboard(wide, k) : thumbs(wide, k);
     }
 
     private final Listener listener;
@@ -110,7 +152,9 @@ final class PadView extends View {
     private final Map<Keys, Integer> presses = new EnumMap<>(Keys.class);
     private boolean editing;
     private Button picked;
+    private Button fitting; // waits for a finger to show its place
     private float grabX, grabY;
+    boolean keyboard; // laid out like one, not for two thumbs
     float opacity;
     boolean haptics;
 
@@ -118,6 +162,7 @@ final class PadView extends View {
         super(c);
         this.prefs = prefs;
         this.listener = listener;
+        keyboard = prefs.getBoolean("keyboard", true);
         opacity = prefs.getFloat("opacity", .55f);
         haptics = prefs.getBoolean("haptics", true);
         paint.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
@@ -137,7 +182,16 @@ final class PadView extends View {
     }
 
     private String slot() {
-        return wide ? "keys_wide" : "keys_tall";
+        return (keyboard ? "keys_" : "thumbs_") + (wide ? "wide" : "tall");
+    }
+
+    /** Each of the two layouts keeps the player's own changes. */
+    void setKeyboard(boolean on) {
+        releaseAll();
+        keyboard = on;
+        prefs.edit().putBoolean("keyboard", on).apply();
+        load();
+        pick(null);
     }
 
     private void load() {
@@ -195,7 +249,63 @@ final class PadView extends View {
         if (editing) listener.picked(b);
     }
 
+    // ------------------------------------------------------------ fitting to the player's own fingers
+
+    Button button(String id) {
+        for (Button b : buttons) if (b.id.equals(id)) return b;
+        throw new IllegalArgumentException(id);
+    }
+
+    /** The next finger to touch the screen places this button. */
+    void fit(String id) {
+        fitting = button(id);
+        invalidate();
+    }
+
+    /** Starts with an empty screen; nothing is kept until fitted(true). */
+    void startFit() {
+        releaseAll();
+        for (Button b : buttons) if (!ends(b)) b.on = false;
+        invalidate();
+    }
+
+    void endFit(boolean keep) {
+        fitting = null;
+        if (keep) {
+            size();
+            save();
+        } else load();
+        invalidate();
+    }
+
+    private static boolean ends(Button b) {
+        return b.id.equals("esc") || b.id.equals("retry");
+    }
+
+    /** As large as the places the fingers chose allow without one lying on another. */
+    private void size() {
+        float w = getWidth() / dp, h = getHeight() / dp;
+        for (Button b : buttons) if (b.on && !ends(b)) b.size = 84;
+        for (boolean again = true; again; ) {
+            again = false;
+            for (Button b : buttons) {
+                if (!b.on || ends(b)) continue;
+                b.x = clamp(b.x * w, b.half(), w - b.half()) / w;
+                b.y = clamp(b.y * h, b.size / 2, h - b.size / 2) / h;
+            }
+            for (Button a : buttons)
+                for (Button b : buttons) {
+                    if (a == b || !a.on || !b.on || ends(a) || a.size <= 40) continue;
+                    if (Math.abs(a.x - b.x) * w >= a.half() + b.half() + 2 || Math.abs(a.y - b.y) * h >= (a.size + b.size) / 2 + 2) continue;
+                    a.size = Math.max(40, a.size - 1);
+                    again = true;
+                }
+        }
+    }
+
     // ------------------------------------------------------------ touch
+
+    private static final float NEAR = 22; // dp
 
     private Button at(float x, float y, float reach) {
         Button best = null;
@@ -204,7 +314,9 @@ final class PadView extends View {
             if (!b.on && !editing) continue;
             float aside = Math.abs(x - b.x * getWidth()) - (b.half() - b.size / 2) * dp; // past the round end of a long key
             float d = (float) Math.hypot(Math.max(0, aside), y - b.y * getHeight());
-            if (d < b.size * dp / 2 + reach * dp && d < near) {
+            // Glass has no edges to feel, so a finger a little off still gets the nearest key; not the two that end a game
+            d -= b.size * dp / 2;
+            if (d < (editing || ends(b) || reach == 0 ? reach : NEAR) * dp && d < near) {
                 near = d;
                 best = b;
             }
@@ -214,8 +326,19 @@ final class PadView extends View {
 
     @Override
     public boolean onTouchEvent(MotionEvent e) {
-        if (editing) return arrange(e);
         int action = e.getActionMasked();
+        if (fitting != null) {
+            if (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_POINTER_DOWN) {
+                int i = e.getActionIndex();
+                fitting.x = e.getX(i) / getWidth();
+                fitting.y = e.getY(i) / getHeight();
+                fitting.on = true;
+                performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
+                listener.fitted();
+            }
+            return true;
+        }
+        if (editing) return arrange(e);
         if (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_POINTER_DOWN) {
             int i = e.getActionIndex();
             Button b = at(e.getX(i), e.getY(i), 7);
@@ -301,7 +424,7 @@ final class PadView extends View {
 
     @Override
     protected void onDraw(Canvas c) {
-        if (editing) c.drawColor(0x99060504);
+        if (editing || fitting != null) c.drawColor(0x99060504);
         for (Button b : buttons) {
             if (!b.on && !editing) continue;
             boolean down = held.indexOfValue(b) >= 0;
@@ -318,8 +441,8 @@ final class PadView extends View {
             c.drawRoundRect(box, round, round, paint);
             paint.setColor(tint(0xFFFFFFFF, Math.min(1, a + .3f)));
             // The key's own name in small below the picture, as on a keyboard
-            boolean named = !b.slides() && !b.id.equals("esc") && !b.id.equals("retry");
-            icon(c, b, cx, named ? cy - r * .16f : cy, r * (named ? .36f : .42f));
+            boolean named = keyboard && !b.slides() && !b.id.equals("esc") && !b.id.equals("retry");
+            icon(c, b, cx, named ? cy - r * .16f : cy, r * (named ? .36f : b.ratio > 1 ? .5f : .42f));
             if (named) {
                 paint.setStyle(Paint.Style.FILL);
                 paint.setTextSize(r * .3f);

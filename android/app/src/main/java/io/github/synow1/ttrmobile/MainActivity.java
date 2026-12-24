@@ -283,6 +283,11 @@ public final class MainActivity extends Activity {
                 public void picked(PadView.Button b) {
                     menu.picked(b);
                 }
+
+                @Override
+                public void fitted() {
+                    menu.fitted();
+                }
             });
             play.addView(pad, new FrameLayout.LayoutParams(-1, -1));
             menu = new GameMenu(this, play);

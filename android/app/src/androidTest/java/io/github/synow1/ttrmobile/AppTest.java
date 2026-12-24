@@ -140,7 +140,7 @@ public class AppTest {
     }
 
     @Test
-    public void buttons() throws Exception {
+    public void keyboard() throws Exception {
         openPlay(false);
         shot("play_wide");
         // Every button, as the key TETR.IO expects by default
@@ -188,6 +188,118 @@ public class AppTest {
         assertEquals("+ArrowLeft -ArrowLeft", log());
     }
 
+    /** The layout for two thumbs. */
+    @Test
+    public void thumbs() throws Exception {
+        app.prefs.edit().putBoolean("keyboard", false).commit();
+        openPlay(false);
+        shot("play_wide_thumbs");
+        String[][] all = {{"left", "ArrowLeft"}, {"right", "ArrowRight"}, {"soft", "ArrowDown"}, {"hold", "KeyC"}, {"hard", "Space"},
+            {"cw", "ArrowUp"}, {"ccw", "KeyZ"}, {"flip", "KeyA"}, {"esc", "Escape"}, {"retry", "KeyR"}};
+        for (String[] b : all) {
+            float[] p = middle(b[0]);
+            touch(MotionEvent.ACTION_DOWN, p);
+            touch(MotionEvent.ACTION_UP, p);
+            assertEquals("+" + b[1] + " -" + b[1], log());
+        }
+        apart();
+        // The board in the middle is left alone, and moving is the left thumb's work alone
+        float dp = app.getResources().getDisplayMetrics().density, w = app.pad.getWidth() / dp;
+        for (PadView.Button b : app.pad.buttons())
+            if (b.on) assertTrue(b.id + " lies on the board", b.x * w + b.half() < w * .35 || b.x * w - b.half() > w * .65);
+        // Left held, over to the right without lifting, while the other thumb turns and drops
+        float[] l = middle("left"), r = middle("right"), cw = middle("cw"), drop = middle("hard");
+        int second = 1 << MotionEvent.ACTION_POINTER_INDEX_SHIFT;
+        touch(MotionEvent.ACTION_DOWN, l);
+        touch(MotionEvent.ACTION_POINTER_DOWN | second, l[0], l[1], cw[0], cw[1]);
+        touch(MotionEvent.ACTION_POINTER_UP | second, l[0], l[1], cw[0], cw[1]);
+        touch(MotionEvent.ACTION_MOVE, r);
+        touch(MotionEvent.ACTION_POINTER_DOWN | second, r[0], r[1], drop[0], drop[1]);
+        touch(MotionEvent.ACTION_POINTER_UP | second, r[0], r[1], drop[0], drop[1]);
+        touch(MotionEvent.ACTION_UP, r);
+        assertEquals("+ArrowLeft +ArrowUp -ArrowUp -ArrowLeft +ArrowRight +Space -Space -ArrowRight", log());
+        // The menu changes to the keyboard and back, and each keeps its own places
+        in.runOnMainSync(app::back);
+        SystemClock.sleep(500);
+        in.runOnMainSync(() -> tapText(app.play, "버튼 모양"));
+        assertTrue(app.pad.keyboard);
+        shot("menu_wide");
+        assertTrue(middle("left")[0] > app.pad.getWidth() / 2f);
+        in.runOnMainSync(() -> tapText(app.play, "버튼 모양"));
+        assertFalse(app.pad.keyboard);
+        assertEquals(l[0], middle("left")[0], 1);
+    }
+
+    /** Each finger shows where its key goes, and the keys are there afterwards. */
+    @Test
+    public void fingers() throws Exception {
+        openPlay(false);
+        float w = app.pad.getWidth(), h = app.pad.getHeight(), dp = app.getResources().getDisplayMetrics().density;
+        in.runOnMainSync(app::back);
+        SystemClock.sleep(500);
+        in.runOnMainSync(() -> tapText(app.play, "손가락에 맞추기"));
+        SystemClock.sleep(500);
+        // in the order asked: Z X C A, space, ← ↓ →; ↑ is left out
+        String[] ids = {"ccw", "cw2", "hold", "flip", "hard", "left", "soft", "right"};
+        String[] keys = {"KeyZ", "KeyX", "KeyC", "KeyA", "Space", "ArrowLeft", "ArrowDown", "ArrowRight"};
+        float[][] at = {{.13f, .5f}, {.22f, .42f}, {.31f, .5f}, {.05f, .66f}, {.4f, .87f}, {.72f, .55f}, {.82f, .45f}, {.92f, .55f}};
+        for (int i = 0; i < ids.length; i++) {
+            touch(MotionEvent.ACTION_DOWN, at[i][0] * w, at[i][1] * h);
+            touch(MotionEvent.ACTION_UP, at[i][0] * w, at[i][1] * h);
+            if (i == 3) shot("fingers_half");
+        }
+        in.runOnMainSync(() -> assertTrue(tapSelf(app.play, "안 씀")));
+        shot("fingers");
+        assertEquals("placing presses nothing", "", log());
+        for (int i = 0; i < ids.length; i++) {
+            PadView.Button b = app.pad.button(ids[i]);
+            assertTrue(b.on);
+            assertEquals(ids[i], at[i][0] * w, b.x * w, 3 * dp);
+            assertEquals(ids[i], at[i][1] * h, b.y * h, 3 * dp);
+            for (int j = 0; j < i; j++) {
+                PadView.Button o = app.pad.button(ids[j]);
+                assertTrue(b.id + " lies on " + o.id, Math.abs(b.x - o.x) * w / dp >= b.half() + o.half() || Math.abs(b.y - o.y) * h / dp >= (b.size + o.size) / 2);
+            }
+            // straight on it, and a little below its edge where nothing else is nearer
+            touch(MotionEvent.ACTION_DOWN, at[i][0] * w, at[i][1] * h);
+            touch(MotionEvent.ACTION_UP, at[i][0] * w, at[i][1] * h);
+            assertEquals("+" + keys[i] + " -" + keys[i], log());
+        }
+        PadView.Button z = app.pad.button("ccw");
+        float below = z.y * h + (z.size / 2 + 15) * dp;
+        touch(MotionEvent.ACTION_DOWN, z.x * w, below);
+        touch(MotionEvent.ACTION_UP, z.x * w, below);
+        assertEquals("+KeyZ -KeyZ", log());
+        assertFalse(app.pad.button("cw").on);
+        // Two fingers of each hand at once
+        float[] four = {at[5][0] * w, at[5][1] * h, at[0][0] * w, at[0][1] * h, at[4][0] * w, at[4][1] * h};
+        int one = MotionEvent.ACTION_POINTER_INDEX_SHIFT;
+        touch(MotionEvent.ACTION_DOWN, four[0], four[1]);
+        touch(MotionEvent.ACTION_POINTER_DOWN | 1 << one, four[0], four[1], four[2], four[3]);
+        touch(MotionEvent.ACTION_POINTER_DOWN | 2 << one, four);
+        touch(MotionEvent.ACTION_POINTER_UP | 2 << one, four);
+        touch(MotionEvent.ACTION_POINTER_UP | 1 << one, four[0], four[1], four[2], four[3]);
+        touch(MotionEvent.ACTION_UP, four[0], four[1]);
+        assertEquals("+ArrowLeft +KeyZ +Space -Space -KeyZ -ArrowLeft", log());
+        // Giving up halfway leaves everything as it was
+        in.runOnMainSync(app::back);
+        in.runOnMainSync(() -> tapText(app.play, "손가락에 맞추기"));
+        SystemClock.sleep(300);
+        touch(MotionEvent.ACTION_DOWN, w / 2, h / 2);
+        touch(MotionEvent.ACTION_UP, w / 2, h / 2);
+        in.runOnMainSync(app::back);
+        assertTrue(app.playing());
+        assertEquals(at[0][0], app.pad.button("ccw").x, .01);
+        assertTrue(app.pad.button("right").on);
+    }
+
+    private boolean tapSelf(android.view.View v, String text) {
+        if (v instanceof android.widget.TextView && text.contentEquals(((android.widget.TextView) v).getText())) return v.performClick();
+        if (v instanceof android.view.ViewGroup)
+            for (int i = 0; i < ((android.view.ViewGroup) v).getChildCount(); i++) if (tapSelf(((android.view.ViewGroup) v).getChildAt(i), text)) return true;
+        return false;
+    }
+
     @Test
     public void sizes() throws Exception {
         openPlay(false);
@@ -213,6 +325,10 @@ public class AppTest {
         openPlay(true);
         shot("play_tall");
         apart();
+        in.runOnMainSync(() -> app.pad.setKeyboard(false));
+        apart();
+        shot("play_tall_thumbs");
+        in.runOnMainSync(() -> app.pad.setKeyboard(true));
         in.runOnMainSync(app::back);
         shot("menu");
         in.runOnMainSync(app::back);

@@ -83,6 +83,15 @@ final class GameMenu {
             app.showPad(true);
             arrange();
         }));
+        list.addView(row("손가락에 맞추기", null, v -> {
+            close();
+            app.showPad(true);
+            fit();
+        }));
+        list.addView(row("버튼 모양", app.pad.keyboard ? "키보드" : "엄지 두 개", v -> {
+            app.pad.setKeyboard(!app.pad.keyboard);
+            redo();
+        }));
         list.addView(row("터치 버튼", on ? "보임" : "숨김", v -> {
             app.showPad(!on);
             redo();
@@ -128,6 +137,10 @@ final class GameMenu {
 
     /** Closes whatever is open; false if nothing was. */
     boolean close() {
+        if (step >= 0) {
+            endFit(false);
+            return true;
+        }
         if (bar != null) {
             app.pad.save();
             app.pad.setEditing(false);
@@ -146,6 +159,60 @@ final class GameMenu {
         over.removeView(shade);
         shade = null;
         open();
+    }
+
+    // ---------------------------------------------------------------- fitting the buttons to the fingers
+
+    // One finger, one key. Two keys turn the same way, so ↑ comes last and is easy to leave out.
+    private static final String[][] FINGERS = {{"ccw", "왼손 약지"}, {"cw2", "왼손 중지"}, {"hold", "왼손 검지"}, {"flip", "왼손 새끼"},
+        {"hard", "엄지"}, {"left", "오른손 검지"}, {"soft", "오른손 중지"}, {"right", "오른손 약지"}, {"cw", "남는 손가락"}};
+    private int step = -1;
+
+    private void fit() {
+        if (!app.pad.keyboard) app.pad.setKeyboard(true);
+        handle.setVisibility(View.GONE);
+        bar = new LinearLayout(app);
+        bar.setOrientation(LinearLayout.VERTICAL);
+        bar.setPadding(px(10), px(6), px(10), px(6));
+        bar.setBackground(round(0xF51C1712, 20));
+        bar.setClickable(true);
+        FrameLayout.LayoutParams p = new FrameLayout.LayoutParams(px(300), -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+        p.topMargin = px(8);
+        over.addView(bar, p);
+        app.pad.startFit();
+        step = 0;
+        ask();
+    }
+
+    void fitted() {
+        if (step < 0) return;
+        if (++step < FINGERS.length) ask();
+        else endFit(true);
+    }
+
+    private void ask() {
+        PadView.Button b = app.pad.button(FINGERS[step][0]);
+        app.pad.fit(b.id);
+        bar.removeAllViews();
+        TextView t = text((step + 1) + "/" + FINGERS.length + "  " + b.name + " (" + b.key.label + ")", 16, ACCENT);
+        t.setGravity(Gravity.CENTER);
+        t.setPadding(0, px(4), 0, 0);
+        bar.addView(t);
+        TextView how = text("양손을 치는 자세로 두고 " + FINGERS[step][1] + (step == FINGERS.length - 1 ? "으로" : "로") + " 톡", 13, MUTED);
+        how.setGravity(Gravity.CENTER);
+        how.setPadding(0, px(2), 0, px(6));
+        bar.addView(how);
+        bar.addView(actions(
+            chip("안 씀", v -> fitted()),
+            chip("취소", v -> endFit(false))));
+    }
+
+    private void endFit(boolean keep) {
+        step = -1;
+        app.pad.endFit(keep);
+        over.removeView(bar);
+        bar = null;
+        handle.setVisibility(View.VISIBLE);
     }
 
     // ---------------------------------------------------------------- arranging the buttons
