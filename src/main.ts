@@ -7,6 +7,7 @@ import {
   estimatedPlace,
   fetchLiveLeaderboardViaProxy,
   fetchLiveUserViaProxy,
+  getAvatarUrl,
   getChProxyUrl,
   getRankStyle,
   isHidden,
@@ -262,6 +263,7 @@ class ReplayViewerApp {
   }
 
   async #bootInitialReplay() {
+    this.#probePictures();
     if (BUNDLED || !location.protocol.startsWith("http")) document.getElementById("channelLink")!.remove(); // no channel pages there
     if (BUNDLED) {
       // Only a plain #<id> survives in the address bar of a hosted page
@@ -1043,22 +1045,17 @@ class ReplayViewerApp {
     document.getElementById("loadModalBody")!.scrollTop = 0;
   }
 
-  #renderAvatarHtml(p: { id: string; u: string; av?: number }): string {
-    const name = p.u || "?";
-    const initial = escHtml(name.slice(0, 2).toUpperCase());
-    const minoCols = [
-      ["#c93542", "#f56774"],
-      ["#cc6d27", "#f79c52"],
-      ["#c79e28", "#f5cf58"],
-      ["#82ba32", "#b2eb60"],
-      ["#31ba91", "#63edc3"],
-      ["#5a4dc7", "#8b7ff5"],
-      ["#a844b3", "#db74e6"]
-    ];
-    let h = 0;
-    for (let i = 0; i < name.length; i++) h = (h * 31 + name.charCodeAt(i)) >>> 0;
-    const [bg, hi] = minoCols[h % minoCols.length];
-    return `<div class="avatar-box" style="background:linear-gradient(180deg, ${bg}44 0%, #1c182b 100%);border-color:${bg}88;box-shadow:inset 0 2px 0 ${hi}88;color:#f4f2fa">${initial}</div>`;
+  /** Profile picture; nothing where pictures cannot be shown (see #probePictures). */
+  #renderAvatarHtml(p: { id: string; av?: number }): string {
+    return BUNDLED || !p.id ? "" : `<div class="avatar-box"><img src="${escHtml(getAvatarUrl(p))}" alt="" loading="lazy" decoding="async" onerror="this.remove()" /></div>`;
+  }
+
+  /** Pictures come from tetr.io; the lists make room for them only once one has loaded. */
+  #probePictures() {
+    if (BUNDLED) return;
+    const probe = new Image();
+    probe.onload = () => document.documentElement.classList.add("pics");
+    probe.src = getAvatarUrl({ id: "5e9d4eec530bc13f9fdcd2c0" });
   }
 
   #renderRankBadgeHtml(rank: string): string {

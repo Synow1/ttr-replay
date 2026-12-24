@@ -95,6 +95,12 @@ if (fs.existsSync(ranking)) fs.copyFileSync(ranking, path.join(dist, "directory.
 fs.rmSync(path.join(dist, "data"), { recursive: true, force: true });
 if (fs.existsSync(path.join(root, "data"))) fs.cpSync(path.join(root, "data"), path.join(dist, "data"), { recursive: true });
 
+// Pretendard (SIL OFL 1.1): split by character range, so a visit loads only the parts it shows
+const font = path.join(root, "node_modules/pretendard/dist/web/variable");
+fs.mkdirSync(path.join(dist, "font"), { recursive: true });
+fs.cpSync(path.join(font, "woff2-dynamic-subset"), path.join(dist, "font/woff2-dynamic-subset"), { recursive: true });
+fs.copyFileSync(path.join(font, "pretendardvariable-dynamic-subset.css"), path.join(dist, "font/pretendard.css"));
+
 const channel = await page("channel.html", "src/channel/main.ts", "src/channel/channel.css");
 fs.writeFileSync(path.join(dist, "index.html"), channel);
 fs.writeFileSync(path.join(dist, "watch.html"), outHtml);

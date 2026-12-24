@@ -1,13 +1,13 @@
 import { loadArchive } from "../archive";
 import { esc } from "../duel";
 import type { Match, Mode, Profile, Run } from "../shape.mjs";
-import { lineChart } from "./chart";
+import { lineChart, radar } from "./chart";
 import {
-  addRecent, hasLive, loadAch, loadHidden, loadHome, loadLadder, loadProfile, rowNumbers, showable, stars, stat, STATS, toggleStar, topShare,
+  addRecent, column, hasLive, loadAch, loadHidden, loadHome, loadLadder, loadProfile, rowNumbers, showable, stars, stat, STATS, toggleStar, topShare,
   type AchMeta, type Home, type Ladder, type Numbers, type RecordMode, type Stat
 } from "./data";
 import {
-  achValue, ago, avatar, CATEGORIES, countryName, day, duration, flag, MEDALS, minutes, MODE_NAME, mods, newsText, num, placeMark, playButton, rankBadge, replayLink, result, runLine, short, showStat
+  achValue, ago, avatar, CATEGORIES, countryName, day, duration, flag, MEDALS, minutes, MODE_NAME, mods, newsText, num, placeMark, playButton, rankBadge, replayLink, result, short, showStat, skeleton
 } from "./format";
 
 // One player: header, then tabs that fit a phone.
@@ -32,7 +32,8 @@ export async function userPage(el: HTMLElement, raw: string, alive: () => boolea
   const name = raw.toLowerCase();
   if (name !== lastUser) lastTab = "sum";
   lastUser = name;
-  el.innerHTML = `<p class="wait">${esc(name)} 불러오는 중…</p>`;
+  // The name is there at once, so it can glide over from the list that was tapped
+  el.innerHTML = `<header class="hero"><div class="hero-row">${avatar({}, "xl")}<div class="hero-name"><h1>${esc(name)}</h1><small>&nbsp;</small></div></div></header>${skeleton(4)}`;
   const [l, home, hidden] = await Promise.all([loadLadder(), loadHome().catch(() => null), loadHidden()]);
   let p: Profile | null = null;
   try {
@@ -66,7 +67,7 @@ export async function userPage(el: HTMLElement, raw: string, alive: () => boolea
 
   el.innerHTML = `<header class="hero ${p?.bn ? "banner" : ""}">
       ${p?.bn ? `<img class="ban" src="https://tetr.io/user-content/banners/${esc(p.id)}.jpg?rv=${p.bn}" alt="" data-pic />` : ""}
-      <div class="hero-row">${avatar({ i: p?.id || (row >= 0 ? l.id(row) : ""), u: name, av: p?.av }, "xl")}
+      <div class="hero-row">${avatar({ i: p?.id || (row >= 0 ? l.id(row) : ""), av: p?.av }, "xl")}
         <div class="hero-name"><h1>${esc(name)}</h1><small>${flag(c)}${c ? esc(countryName(c)) : ""}${p?.sup ? ` · <i class="sup">서포터${"★".repeat(p.sup)}</i>` : ""}</small></div>
         <button class="star ${starred ? "on" : ""}" aria-pressed="${starred}" title="즐겨찾기">★</button></div>
       ${p?.title ? `<div class="title">${esc(titleText(p.title))}</div>` : ""}
@@ -124,7 +125,7 @@ function summary(el: HTMLElement, x: Ctx) {
       ? x.hiddenPlace ? `예상 세계 ≈${x.hiddenPlace}위 <small>공식 순위 없음</small>` : `<small>${(g?.gp ?? 0) < 10 ? `배치 ${g?.gp ?? 0}/10` : "공식 순위 없음"}</small>`
       : `세계 <b>#${num(place)}</b>${g && g.sl > 0 ? ` · ${flag(p!.c)}<b>#${num(g.sl)}</b>` : ""} <small>상위 ${pct((place / l.size) * 100)}</small>`;
     league = `<section class="card"><h2>테트라 리그 ${g?.dc ? `<i class="warn">오래 쉬어서 점수 하락 중</i>` : ""}</h2>
-      <div class="league">${rankBadge(r, true)}<div><b class="tr">${num(me.tr, g ? 1 : 0)}</b> TR<div class="where">${where}</div></div></div>
+      <div class="league">${rankBadge(r, true)}<div><b class="tr">${num(me.tr, g ? 1 : 0)}</b><i class="unit">TR</i><div class="where">${where}</div></div></div>
       ${r === "z" && (g?.gp ?? 0) >= 10 ? `<p class="note">랭크가 ?인 건 레이팅 오차(±${Math.round(g!.rd)})가 100보다 커서예요. 몇 판 하면 다시 나와요.</p>` : nextRank(x)}
       <div class="stats">${wide.map((k) => {
         const v = stat(me, k);
@@ -133,15 +134,23 @@ function summary(el: HTMLElement, x: Ctx) {
       ${g ? `<p class="note">Glicko ${num(g.gl)} ± ${Math.round(g.rd)}${g.br && g.br !== "z" ? ` · 최고 랭크 ${g.br.toUpperCase()}` : ""} · ${num(g.gp)}판 ${num(g.gw)}승</p>` : ""}
     </section>
     <section class="card"><div class="flow"></div></section>
-    ${info ? `<section class="card"><h2>${r.toUpperCase()} 랭크 평균이랑 비교</h2>${versusAverage(me, info)}</section>` : ""}`;
+    ${info ? `<section class="card"><h2>플레이 스타일 <small>${r.toUpperCase()} 랭크 평균과 비교</small></h2><div class="style"><div class="radar"></div>${versusAverage(me, info)}</div></section>` : ""}`;
   }
   el.innerHTML = `${league}
     ${p ? `<div class="modes">${(["40l", "blitz", "zenith", "zenithex"] as RecordMode[]).map((m) => modeCard(m, p.modes[m])).join("")}</div>` : ""}
     ${p ? bestAch(p) : `<section class="card"><h2>자세한 기록</h2><p class="note">경기 기록, 40라인, 업적은 각 부문 상위권만 미리 받아둬요.${hasLive() ? "" : " 나머지는 공식 사이트에서 볼 수 있어요."}</p><a class="btn" href="https://ch.tetr.io/u/${encodeURIComponent(x.name)}" target="_blank" rel="noopener noreferrer">공식 프로필 ↗</a></section>`}
-    <div class="actions"><a class="btn" href="#/vs/${encodeURIComponent(x.name)}">다른 유저랑 비교</a></div>
+    <div class="actions"><a class="btn" href="#/vs/${encodeURIComponent(x.name)}">다른 유저랑 비교</a>${x.row >= 0 ? `<a class="btn" href="#/map?u=${encodeURIComponent(x.name)}">지도에서 보기</a>` : ""}</div>
     <p class="note end-note">${esc(showable(p?.at || l.at))} 기준</p>`;
   const flow = el.querySelector<HTMLElement>(".flow");
   if (flow) trChart(flow, p?.flow || []);
+  const web = el.querySelector<HTMLElement>(".radar");
+  if (web && me && info) {
+    const keys: Stat[] = ["a", "p", "vs", "app", "dss"];
+    const avg: Numbers = { tr: 0, a: info.apm, p: info.pps, vs: info.vs, gx: 0, gp: 0, gw: 0 };
+    // Full reach is what the best one in a thousand gets
+    const full = keys.map((k) => l.size && column(l, k).slice().sort()[Math.floor(l.size * 0.999)]);
+    radar(web, keys.map((k) => STATS[k].label), keys.map((k, i) => stat(me, k) / full[i]), keys.map((k, i) => stat(avg, k) / full[i]));
+  }
   void fillTop(el);
 }
 
@@ -319,7 +328,7 @@ function runCard(m: RecordMode, r: Run, label: string, rank: number, local: numb
 let onlyBest = false;
 async function achievements(el: HTMLElement, x: Ctx, alive: () => boolean) {
   const p = x.p!;
-  el.innerHTML = `<p class="wait">불러오는 중…</p>`;
+  el.innerHTML = skeleton(5);
   const metas = new Map((await loadAch()).list.map((m) => [m.k, m]));
   if (!alive() || lastTab !== "ach") return;
   const count = (r: number) => p.ach.filter((a) => a[5] === r).length;

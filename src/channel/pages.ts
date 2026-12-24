@@ -1,4 +1,4 @@
-import { getChProxyUrl, setChProxyUrl } from "../directory";
+import { getAvatarUrl, getChProxyUrl, setChProxyUrl } from "../directory";
 import { duelRows, namesRow } from "../duel";
 import { extractReplayId } from "../presets";
 import type { Profile } from "../shape.mjs";
@@ -7,8 +7,9 @@ import {
   addRecent, hasLive, loadAch, loadAchTop, loadHome, loadKnown, loadLadder, loadProfile, loadTops, recents, rowNumbers, showable, stars, stat, STATS,
   type AchMeta, type Known, type Ladder, type Numbers, type Stat
 } from "./data";
-import { achValue, ago, avatar, CATEGORIES, countryName, day, esc, flag, MEDALS, MODE_NAME, newsText, num, rankBadge, result, short } from "./format";
+import { achValue, ago, avatar, CATEGORIES, countryName, day, esc, flag, MEDALS, MODE_NAME, newsText, num, rankBadge, result, short, skeleton } from "./format";
 import { row } from "./lists";
+import { LadderMap } from "./map";
 
 export type Alive = () => boolean;
 const enc = encodeURIComponent;
@@ -16,26 +17,27 @@ const enc = encodeURIComponent;
 // ---------------------------------------------------------------- home
 
 export async function homePage(el: HTMLElement, alive: Alive) {
-  el.innerHTML = `<p class="wait">불러오는 중…</p>`;
+  el.innerHTML = `${skeleton(6)}`;
   const [h, tops] = await Promise.all([loadHome(), loadTops().catch(() => null)]);
   if (!alive()) return;
   const s = h.stats;
   const tiles: [string, string, string][] = [
     ["전체 계정", short(s.usercount), `하루 +${short(Math.round(s.usercount_delta * 86400))}`],
     ["지금까지 한 판", short(s.gamesplayed), `초당 ${s.gamesplayed_delta.toFixed(1)}판`],
-    ["리그 랭커", num(s.rankedcount), "랭크 있는 유저"],
     ["총 플레이 시간", `${short(s.gametime / 3600 / 24 / 365)}년`, "전부 합쳐서"],
     ["놓은 블록", short(s.piecesplaced), ""],
     ["누른 키", short(s.inputs), ""]
   ];
   const mine = stars();
-  el.innerHTML = `<a class="search-link" href="#/search">🔍 <span>닉네임 검색 · 리플레이 링크 열기</span></a>
+  el.innerHTML = `<section class="lead"><canvas class="lead-gl" aria-hidden="true"></canvas>
+      <div class="lead-text"><h1><span class="count">${num(s.rankedcount)}</span>명의 랭커</h1><p>점 하나가 한 명. 위로 갈수록 공격이 세고, 색은 랭크.</p><a class="lead-link" href="#/map">지도 열기</a></div>
+      <a class="search-link" href="#/search">${SEARCH}<span>닉네임이나 리플레이 링크</span></a></section>
     <section class="starred" ${mine.length ? "" : "hidden"}><h2 class="head">즐겨찾기</h2><ol class="rows"></ol></section>
-    ${tops ? `<h2 class="head">지금 1위</h2><div class="tops scroll">${tops.list.map((t) => `<a class="card top" href="#/lb/${t.m}"><small>${MODE_NAME[t.m]}${t.m.startsWith("zenith") ? " · 주간" : ""}</small>${avatar(t, "lg")}<b>${flag(t.c)}${esc(t.u)}</b><em>${t.m === "league" ? `${num(t.v)} TR` : result(t.m, t.v)}</em></a>`).join("")}</div>` : ""}
-    <section class="card"><div class="act"></div></section>
-    <div class="tiles">${tiles.map(([k, v, n]) => `<div class="card"><small>${k}</small><b>${v}</b><em>${n}</em></div>`).join("")}</div>
-    <div class="links"><a class="card" href="#/league"><b>랭크 커트라인 · 분포</b><small>랭크별 평균, 나라별 랭커</small></a><a class="card" href="#/vs"><b>두 명 비교</b><small>스탯이랑 예상 승률</small></a></div>
-    <h2 class="head">소식</h2><section class="card"><ul class="news">${h.news.slice(0, 40).map((n) => `<li><time>${ago(n[1])}</time>${newsText(n)}</li>`).join("")}</ul></section>
+    ${tops ? `<h2 class="head">지금 1위</h2><div class="tops scroll">${tops.list.map((t) => `<a class="top" href="#/lb/${t.m}">${t.i ? `<img class="glow" src="${esc(getAvatarUrl({ id: t.i, av: t.av }))}" alt="" data-pic />` : ""}<small>${MODE_NAME[t.m]}${t.m.startsWith("zenith") ? " · 주간" : ""}</small>${avatar(t, "lg")}<em>${t.m === "league" ? num(t.v) : result(t.m, t.v)}</em><b>${flag(t.c)}${esc(t.u)}</b></a>`).join("")}</div>` : ""}
+    <div class="links"><a href="#/league"><b>랭크 커트라인과 분포</b><small>랭크별 평균, 나라별 랭커</small></a><a href="#/vs"><b>두 명 비교</b><small>스탯과 예상 승률</small></a></div>
+    <section class="block"><div class="act"></div></section>
+    <dl class="tiles">${tiles.map(([k, v, n]) => `<div><dt>${k}</dt><dd>${v}</dd><small>${n}</small></div>`).join("")}</dl>
+    <h2 class="head">소식</h2><section class="block"><ul class="news">${h.news.slice(0, 40).map((n) => `<li><time>${ago(n[1])}</time>${newsText(n)}</li>`).join("")}</ul></section>
     <p class="note end-note">${esc(showable(h.at))} 기준 · 데이터는 TETRA CHANNEL API, 비공식 팬 사이트</p>`;
   // One value every 30 seconds for two days, newest first
   const end = Date.parse(h.at.replace("Z", ":00Z"));
@@ -43,9 +45,31 @@ export async function homePage(el: HTMLElement, alive: Alive) {
   for (let i = h.activity.length - 1; i >= 0; i -= 20) pts.push([end - i * 30000, h.activity[i]]);
   const clock = (t: number) => new Date(t).toLocaleString("ko-KR", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false });
   lineChart(el.querySelector(".act")!, { title: "활동 중인 유저", sub: "최근 이틀", points: pts, zero: true, h: 120, fmt: (v) => `${num(v)}명`, tick: (v) => num(v), when: clock });
-  if (!mine.length) return;
+  countUp(el.querySelector(".count")!, s.rankedcount, num);
   const [l, known] = await Promise.all([loadLadder(), loadKnown()]);
+  const lead = el.querySelector<HTMLCanvasElement>(".lead-gl")!;
+  const map = new LadderMap(lead, l, true);
+  if (map.ok) {
+    map.draw();
+    lead.classList.add("ready");
+    document.addEventListener("visibilitychange", () => map.draw());
+  }
   el.querySelector(".starred ol")!.innerHTML = mine.map((u) => ladderRow(l, known, u)).join("");
+}
+
+const SEARCH = `<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l5 5"/></svg>`;
+
+/** Runs a number up to its value once. */
+export function countUp(el: HTMLElement, to: number, show: (v: number) => string) {
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const t0 = performance.now();
+  const step = (t: number) => {
+    const k = Math.min(1, (t - t0) / 900);
+    el.textContent = show(to * (1 - (1 - k) ** 4));
+    if (k < 1) requestAnimationFrame(step);
+    else el.textContent = show(to);
+  };
+  requestAnimationFrame(step);
 }
 
 /** A player by name, whether or not they are on the ladder. */
@@ -121,7 +145,7 @@ export async function searchPage(el: HTMLElement, alive: Alive) {
 // ---------------------------------------------------------------- league overview
 
 export async function leaguePage(el: HTMLElement, alive: Alive) {
-  el.innerHTML = `<p class="wait">불러오는 중…</p>`;
+  el.innerHTML = `${skeleton(6)}`;
   const [h, l] = await Promise.all([loadHome(), loadLadder()]);
   if (!alive()) return;
   const ranks = Object.entries(h.ranks).filter(([k, v]) => k !== "total" && v.count).sort((a, b) => b[1].tr - a[1].tr);
@@ -159,7 +183,7 @@ export async function leaguePage(el: HTMLElement, alive: Alive) {
 // ---------------------------------------------------------------- achievements
 
 export async function achPage(el: HTMLElement, alive: Alive) {
-  el.innerHTML = `<p class="wait">불러오는 중…</p>`;
+  el.innerHTML = `${skeleton(6)}`;
   const { list, at } = await loadAch();
   if (!alive()) return;
   el.innerHTML = `<h1 class="page">업적 <small>${list.length}개</small></h1>${CATEGORIES.map(([c, title]) => {
@@ -180,7 +204,7 @@ function cutoffs(m: AchMeta): string {
 }
 
 export async function achOnePage(el: HTMLElement, k: number, alive: Alive) {
-  el.innerHTML = `<p class="wait">불러오는 중…</p>`;
+  el.innerHTML = `${skeleton(6)}`;
   const m = (await loadAch()).list.find((x) => x.k === k);
   if (!m) {
     if (alive()) el.innerHTML = `<div class="empty"><p>이런 업적이 없어요.</p><a class="btn" href="#/ach">업적 목록</a></div>`;
@@ -190,7 +214,7 @@ export async function achOnePage(el: HTMLElement, k: number, alive: Alive) {
   if (!alive()) return;
   el.innerHTML = `<h1 class="page">${esc(m.name)}</h1><section class="card"><p>${esc(m.object || "")}</p>${m.desc && m.desc !== m.object ? `<p class="note">${esc(m.desc)}</p>` : ""}<p class="note">가진 사람 ${num(m.total)}명${m.event_past ? " · 끝난 이벤트" : ""}</p></section>
     ${cutoffs(m)}
-    ${top?.top.length ? `<h2 class="head">순위 ${top.top.length}위까지</h2><ol class="rows">${top.top.map((p, i) => row({ place: `${i + 1}`, cls: i < 3 ? `top${i + 1}` : "", pic: p, c: p.c, sub: day(p.t), value: achValue(m, p.v, p.a) })).join("")}</ol><p class="note end-note">${esc(showable(top.at))} 기준</p>` : `<p class="note pad">순위가 없는 업적이에요.</p>`}`;
+    ${top?.top.length ? `<h2 class="head">순위 ${top.top.length}위까지</h2><ol class="rows">${top.top.map((p, i) => row({ place: `${i + 1}`, pic: p, c: p.c, sub: day(p.t), value: achValue(m, p.v, p.a) })).join("")}</ol><p class="note end-note">${esc(showable(top.at))} 기준</p>` : `<p class="note pad">순위가 없는 업적이에요.</p>`}`;
 }
 
 // ---------------------------------------------------------------- comparison
@@ -248,7 +272,7 @@ export async function vsPage(el: HTMLElement, a: string, b: string, alive: Alive
     );
     return;
   }
-  out.innerHTML = `<p class="wait">불러오는 중…</p>`;
+  out.innerHTML = `${skeleton(6)}`;
   const sides = await Promise.all(names.map((n) => side(n, l)));
   if (!alive()) return;
   const gone = names.filter((_, i) => !sides[i]);
@@ -269,7 +293,7 @@ export async function vsPage(el: HTMLElement, a: string, b: string, alive: Alive
       })
     : [];
   const met = (x.p?.recent || []).filter((m) => m.o === y.name).map((m) => m.me[0] > m.op[0]).concat(x.p ? [] : (y.p?.recent || []).filter((m) => m.o === x.name).map((m) => m.me[0] < m.op[0]));
-  out.innerHTML = `<section class="card"><div class="heads">${[x, y].map((s) => `<a href="#/u/${enc(s.name)}">${avatar({ i: s.i, u: s.name, av: s.p?.av }, "lg")}<b>${flag(s.c)}${esc(s.name)}</b>${rankBadge(s.rank)}</a>`).join("")}</div>
+  out.innerHTML = `<section class="card"><div class="heads">${[x, y].map((s) => `<a href="#/u/${enc(s.name)}">${avatar({ i: s.i, av: s.p?.av }, "lg")}<b>${flag(s.c)}${esc(s.name)}</b>${rankBadge(s.rank)}</a>`).join("")}</div>
       <div class="chance"><b>${(w * 100).toFixed(0)}%</b><span>예상 승률</span><b>${(100 - Number((w * 100).toFixed(0)))}%</b></div>
       <div class="split"><i style="width:${(w * 100).toFixed(1)}%;background:var(--p1)"></i><i style="flex:1;background:var(--p2)"></i></div>
       <p class="note">Glicko 레이팅(${num(x.gl)}±${Math.round(x.rd)}, ${num(y.gl)}±${Math.round(y.rd)})으로 계산한 한 경기 추정이에요. 공식 수치 아님.</p>

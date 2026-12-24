@@ -7,6 +7,7 @@
   "scripts": {
     "build": "node build.mjs",
     "test": "node test/verify_engine.mjs && node test/verify_analysis.mjs && node test/verify_channel.mjs",
+    "test:ui": "node test/ui.cjs",
     "typecheck": "tsc --noEmit",
     "sync": "node scripts/sync_directory.mjs",
     "sync:channel": "node scripts/sync_channel.mjs"
@@ -19,6 +20,7 @@
   "devDependencies": {
     "@fontsource/gidole": "^5.3.1",
     "esbuild": "^0.25.0",
+    "pretendard": "^1.3.9",
     "typescript": "^5.7.0"
   }
 }

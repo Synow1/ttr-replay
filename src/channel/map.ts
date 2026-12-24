@@ -1,0 +1,339 @@
+import { getRankStyle } from "../directory";
+import { stat, rowNumbers, type Ladder, type Stat } from "./data";
+
+// Every ranked player as one point, drawn on the GPU. The same points move between views, turn in depth on the
+// front page, and can be dragged, pinched and tapped on the map page.
+
+export interface Axis {
+  k: Stat;
+  log?: boolean;
+}
+export interface View {
+  label: string;
+  x: Axis;
+  y: Axis;
+}
+export const VIEWS: View[] = [
+  { label: "속도 × 공격", x: { k: "p", log: true }, y: { k: "a", log: true } },
+  { label: "TR × 효율", x: { k: "tr" }, y: { k: "app" } },
+  { label: "공격 × 수비", x: { k: "a", log: true }, y: { k: "dss" } },
+  { label: "레벨 × TR", x: { k: "lv", log: true }, y: { k: "tr" } }
+];
+
+const VERT = `#version 300 es
+in vec2 a; in vec2 b; in float z; in vec3 col; in float big; in float on;
+uniform float t, yaw, dim, dot; uniform vec2 zoom, mid; uniform vec2 px;
+out vec4 c;
+void main() {
+  vec2 p = (mix(a, b, t) - mid) * zoom;
+  float d = (z - .5) * 1.3;
+  float cs = cos(yaw), sn = sin(yaw);
+  float x = p.x * cs + d * sn, depth = -p.x * sn + d * cs;
+  float w = yaw == 0. ? 1. : 1. / (1.9 - depth * .75) * 1.9;
+  gl_Position = vec4(vec2(x, p.y) * w * 2. , 0., 1.);
+  gl_PointSize = on > .5 ? dot * (1. + big) * w : dot * .8;
+  c = vec4(col, on > .5 ? mix(.42, .95, min(big, 1.)) : dim);
+}`;
+const FRAG = `#version 300 es
+precision mediump float; in vec4 c; out vec4 o;
+void main() {
+  float r = length(gl_PointCoord - .5) * 2.;
+  float a = c.a * (1. - smoothstep(.55, 1., r));
+  o = vec4(c.rgb * a, a * mix(.6, 1., step(.7, c.a)));
+}`;
+
+const quantile = (v: Float64Array, q: number) => v[Math.min(v.length - 1, Math.floor(v.length * q))];
+
+interface Scale {
+  lo: number;
+  hi: number;
+  log: boolean;
+}
+interface Placed {
+  xy: Float32Array;
+  x: Scale;
+  y: Scale;
+}
+
+export class LadderMap {
+  readonly ok: boolean;
+  view = 0;
+  /** Center in 0..1 of the plot, and how far in. */
+  cx: number;
+  cy: number;
+  zoom = 1;
+  yaw = 0;
+  picked = -1;
+  onDraw: (() => void) | null = null;
+  #gl: WebGL2RenderingContext | null;
+  #u: Record<string, WebGLUniformLocation | null> = {};
+  #buf: Record<string, WebGLBuffer | null> = {};
+  #placed = new Map<number, Placed>();
+  #from: Placed;
+  #to: Placed;
+  #t = 1;
+  #on: Float32Array;
+  #frame = 0;
+  #last = 0;
+  #seen = true;
+
+  constructor(readonly canvas: HTMLCanvasElement, readonly l: Ladder, readonly spin = false, readonly rest: [number, number] = [0.5, 0.5]) {
+    [this.cx, this.cy] = rest;
+    const gl = (this.#gl = canvas.getContext("webgl2", { antialias: false, premultipliedAlpha: true, powerPreference: "low-power" }));
+    this.#from = this.#to = this.#place(0);
+    this.#on = new Float32Array(l.size).fill(1);
+    this.ok = Boolean(gl) && this.#setup();
+    if (!this.ok) return;
+    new ResizeObserver(() => this.draw()).observe(canvas);
+    new IntersectionObserver((e) => {
+      this.#seen = e[e.length - 1].isIntersecting;
+      if (this.#seen) this.draw();
+    }).observe(canvas);
+    canvas.addEventListener("webglcontextlost", (e) => {
+      e.preventDefault();
+      this.#gl = null;
+    });
+    canvas.addEventListener("webglcontextrestored", () => {
+      this.#gl = gl;
+      this.#setup();
+      this.draw();
+    });
+  }
+
+  #setup(): boolean {
+    const gl = this.#gl!;
+    const prog = gl.createProgram()!;
+    for (const [type, src] of [[gl.VERTEX_SHADER, VERT], [gl.FRAGMENT_SHADER, FRAG]] as const) {
+      const s = gl.createShader(type)!;
+      gl.shaderSource(s, src);
+      gl.compileShader(s);
+      gl.attachShader(prog, s);
+    }
+    gl.linkProgram(prog);
+    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
+      console.warn(gl.getProgramInfoLog(prog));
+      return false;
+    }
+    gl.useProgram(prog);
+    for (const n of ["t", "yaw", "dim", "dot", "zoom", "mid"]) this.#u[n] = gl.getUniformLocation(prog, n);
+    const l = this.l;
+    const col = new Float32Array(l.size * 3);
+    const big = new Float32Array(l.size);
+    const z = new Float32Array(l.size);
+    const colors = new Map<string, number[]>();
+    for (let i = 0; i < l.size; i++) {
+      let c = colors.get(l.r[i]);
+      if (!c) colors.set(l.r[i], (c = rgb(getRankStyle(l.r[i]).fg)));
+      col.set(c, i * 3);
+      big[i] = i < 100 ? 1.5 : i < 1000 ? 0.5 : 0;
+      z[i] = l.tr[i] / 25000;
+    }
+    const attr = (name: string, data: Float32Array, n: number) => {
+      const b = (this.#buf[name] = gl.createBuffer());
+      gl.bindBuffer(gl.ARRAY_BUFFER, b);
+      gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
+      const at = gl.getAttribLocation(prog, name);
+      gl.enableVertexAttribArray(at);
+      gl.vertexAttribPointer(at, n, gl.FLOAT, false, 0, 0);
+    };
+    attr("a", this.#from.xy, 2);
+    attr("b", this.#to.xy, 2);
+    attr("col", col, 3);
+    attr("big", big, 1);
+    attr("z", z, 1);
+    attr("on", this.#on, 1);
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    return true;
+  }
+
+  #place(v: number): Placed {
+    let p = this.#placed.get(v);
+    if (p) return p;
+    const { l } = this;
+    // The ladder file rounds its numbers; spreading points within that rounding keeps them from lining up in rows
+    const near = (i: number, k: Stat, salt: number) => ((((i * 0.6180339887 + salt) % 1) - 0.5) * (ROUNDED[k] ?? 0));
+    const scale = (a: Axis): [Scale, Float64Array] => {
+      const raw = Float64Array.from(l.u, (_, i) => stat(rowNumbers(l, i), a.k) + near(i * (a.k.length + a.k.charCodeAt(0)), a.k, 0.37));
+      const sorted = raw.slice().sort();
+      const f = (x: number) => (a.log ? Math.log(Math.max(x, 1e-3)) : x);
+      return [{ lo: f(quantile(sorted, 0.003)), hi: f(sorted[sorted.length - 1]), log: !!a.log }, raw];
+    };
+    const [x, xs] = scale(VIEWS[v].x);
+    const [y, ys] = scale(VIEWS[v].y);
+    const xy = new Float32Array(l.size * 2);
+    p = { xy, x, y };
+    for (let i = 0; i < l.size; i++) {
+      xy[i * 2] = unit(x, xs[i]);
+      xy[i * 2 + 1] = unit(y, ys[i]);
+    }
+    this.#placed.set(v, p);
+    return p;
+  }
+
+  get dotBase() {
+    return clamp((this.spin ? 1.7 : 1.9) * this.zoom ** 0.42, 1.7, 9);
+  }
+  /** Width of the largest points, in CSS pixels. */
+  get dot() {
+    return this.dotBase * 2.5;
+  }
+
+  setView(v: number) {
+    if (v === this.view) return;
+    this.#from = this.#to;
+    this.#to = this.#place(v);
+    this.view = v;
+    this.#t = matchMedia("(prefers-reduced-motion: reduce)").matches ? 1 : 0;
+    this.#upload("a", this.#from.xy);
+    this.#upload("b", this.#to.xy);
+    Object.assign(this, { cx: this.rest[0], cy: this.rest[1], zoom: 1 });
+    this.draw();
+  }
+
+  /** Dims everyone the test refuses. */
+  filter(test: ((row: number) => boolean) | null) {
+    for (let i = 0; i < this.#on.length; i++) this.#on[i] = !test || test(i) ? 1 : 0;
+    this.#upload("on", this.#on);
+    this.draw();
+  }
+  shown(i: number) {
+    return this.#on[i] > 0.5;
+  }
+
+  #upload(name: string, data: Float32Array) {
+    const gl = this.#gl;
+    if (!gl) return;
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.#buf[name]);
+    gl.bufferSubData(gl.ARRAY_BUFFER, 0, data);
+  }
+
+  /** Where a point is on the canvas, in CSS pixels. */
+  at(i: number): [number, number] {
+    const { clientWidth: w, clientHeight: h } = this.canvas;
+    const { xy } = this.#to;
+    return [((xy[i * 2] - this.cx) * this.zoom * FILL + 0.5) * w, (0.5 - (xy[i * 2 + 1] - this.cy) * this.zoom * FILL) * h];
+  }
+  toUnit(px: number, py: number): [number, number] {
+    const { clientWidth: w, clientHeight: h } = this.canvas;
+    return [(px / w - 0.5) / (this.zoom * FILL) + this.cx, (0.5 - py / h) / (this.zoom * FILL) + this.cy];
+  }
+  /** Round values along an axis that are in sight, with their pixel. */
+  ticks(axis: "x" | "y"): [number, number][] {
+    const s = this.#to[axis];
+    const len = axis === "x" ? this.canvas.clientWidth : this.canvas.clientHeight;
+    const c = axis === "x" ? this.cx : this.cy;
+    const half = 0.5 / (this.zoom * FILL);
+    const val = (k: number) => (s.log ? Math.exp(s.lo + k * (s.hi - s.lo)) : s.lo + k * (s.hi - s.lo));
+    const [lo, hi] = [Math.max(0, val(c - half)), val(c + half)];
+    const out: number[] = [];
+    if (s.log && hi / Math.max(lo, 1e-9) > 6) {
+      for (let p = 10 ** Math.floor(Math.log10(Math.max(lo, 1e-3))); p < hi; p *= 10) for (const m of [1, 2, 5]) out.push(p * m);
+    } else {
+      const raw = (hi - lo) / 5;
+      const p = 10 ** Math.floor(Math.log10(raw));
+      const step = [1, 2, 5, 10].map((m) => m * p).find((m) => m >= raw)!;
+      for (let v = Math.ceil(lo / step) * step; v < hi; v += step) out.push(v);
+    }
+    return out.filter((v) => v > lo && v < hi).map((v) => {
+      const k = (unit(s, v) - c) * this.zoom * FILL;
+      return [v, axis === "x" ? (k + 0.5) * len : (0.5 - k) * len];
+    });
+  }
+
+  move(dx: number, dy: number) {
+    const { clientWidth: w, clientHeight: h } = this.canvas;
+    this.cx = clamp(this.cx - dx / w / (this.zoom * FILL), 0, 1);
+    this.cy = clamp(this.cy + dy / h / (this.zoom * FILL), 0, 1);
+    this.draw();
+  }
+  zoomAt(factor: number, px: number, py: number) {
+    const [ux, uy] = this.toUnit(px, py);
+    this.zoom = clamp(this.zoom * factor, 1, 60);
+    const [vx, vy] = this.toUnit(px, py);
+    this.cx = clamp(this.cx + ux - vx, 0, 1);
+    this.cy = clamp(this.cy + uy - vy, 0, 1);
+    if (this.zoom === 1) [this.cx, this.cy] = this.rest;
+    this.draw();
+  }
+  /** Glides to one player. */
+  focus(i: number, zoom = 9) {
+    this.picked = i;
+    const { xy } = this.#to;
+    const from = [this.cx, this.cy, this.zoom];
+    const to = [xy[i * 2], xy[i * 2 + 1], zoom];
+    const start = performance.now();
+    const step = (now: number) => {
+      const k = matchMedia("(prefers-reduced-motion: reduce)").matches ? 1 : Math.min(1, (now - start) / 900);
+      const e = 1 - (1 - k) ** 4;
+      this.zoom = from[2] * (to[2] / from[2]) ** e;
+      this.cx = from[0] + (to[0] - from[0]) * e;
+      this.cy = from[1] + (to[1] - from[1]) * e;
+      this.draw();
+      if (k < 1 && this.canvas.isConnected) requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  }
+  nearest(px: number, py: number, reach = 26): number {
+    let best = -1;
+    let d = reach * reach;
+    for (let i = 0; i < this.l.size; i++) {
+      if (!this.shown(i)) continue;
+      const [x, y] = this.at(i);
+      const q = (x - px) ** 2 + (y - py) ** 2;
+      if (q < d) [best, d] = [i, q];
+    }
+    return best;
+  }
+
+  draw() {
+    this.#frame ||= requestAnimationFrame((now) => this.#paint(now));
+  }
+
+  #paint(now: number) {
+    this.#frame = 0;
+    const gl = this.#gl;
+    const { canvas } = this;
+    if (!gl || !canvas.isConnected || !this.#seen) {
+      this.#last = 0;
+      return;
+    }
+    const dt = this.#last ? Math.min(50, now - this.#last) : 16;
+    this.#last = now;
+    if (this.#t < 1) this.#t = Math.min(1, this.#t + dt / 1100);
+    const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (this.spin) this.yaw = still ? 0.5 : 0.62 * Math.sin(now / 5200) + 0.0001;
+    const dpr = Math.min(devicePixelRatio || 1, 2);
+    const w = Math.round(canvas.clientWidth * dpr);
+    const h = Math.round(canvas.clientHeight * dpr);
+    if (canvas.width !== w || canvas.height !== h) Object.assign(canvas, { width: w, height: h });
+    gl.viewport(0, 0, w, h);
+    gl.clearColor(0, 0, 0, 0);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    const e = this.#t < 0.5 ? 4 * this.#t ** 3 : 1 - (-2 * this.#t + 2) ** 3 / 2;
+    const u = this.#u;
+    gl.uniform1f(u.t, e);
+    gl.uniform1f(u.yaw, this.yaw);
+    gl.uniform1f(u.dim, 0.05);
+    gl.uniform1f(u.dot, this.dotBase * dpr);
+    gl.uniform2f(u.zoom, this.zoom * FILL, this.zoom * FILL);
+    gl.uniform2f(u.mid, this.cx, this.cy);
+    // Best players last, so they end up on top
+    const top = Math.min(1000, this.l.size);
+    gl.drawArrays(gl.POINTS, top, this.l.size - top);
+    gl.drawArrays(gl.POINTS, 0, top);
+    this.onDraw?.();
+    if (this.#t < 1 || (this.spin && !still && !document.hidden)) this.draw();
+    else this.#last = 0;
+  }
+}
+
+const ROUNDED: Partial<Record<Stat, number>> = { p: 0.01, a: 0.1, lv: 1 };
+const FILL = 0.86; // share of the canvas the points cover before zooming
+const unit = (s: Scale, v: number) => ((s.log ? Math.log(Math.max(v, 1e-3)) : v) - s.lo) / (s.hi - s.lo || 1);
+export const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+
+function rgb(css: string): number[] {
+  const m = css.match(/^#(\w\w)(\w\w)(\w\w)/);
+  return m ? m.slice(1, 4).map((x) => parseInt(x, 16) / 255) : [0.8, 0.8, 0.8];
+}

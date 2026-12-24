@@ -55,7 +55,7 @@ export function lineChart(el: HTMLElement, c: LineChart) {
     <svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="${esc(c.title)}">
       ${ticks.map((t) => `<line class="grid" x1="${L}" x2="${W - R}" y1="${Y(t)}" y2="${Y(t)}"/><text x="${L - 5}" y="${Y(t) + 3.5}" text-anchor="end">${esc(label(t))}</text>`).join("")}
       <text x="${L}" y="${H - 3}">${esc(axis(x0))}</text><text x="${W - R}" y="${H - 3}" text-anchor="end">${esc(axis(x1))}</text>
-      <path d="${d}"/><line class="cur" y1="${T}" y2="${H - B}"/><circle r="4.5"/>
+      ${c.step ? "" : `<path class="area" d="${d}L${X(x1).toFixed(1)} ${H - B}L${X(x0).toFixed(1)} ${H - B}Z"/>`}<path class="line" pathLength="1" d="${d}"/><line class="cur" y1="${T}" y2="${H - B}"/><circle r="4.5"/>
     </svg></figure>`;
   const read = el.querySelector(".read")!;
   const cur = el.querySelector(".cur")!;
@@ -79,6 +79,23 @@ export function lineChart(el: HTMLElement, c: LineChart) {
   svg.addEventListener("pointerdown", at);
   svg.addEventListener("pointermove", at);
   svg.addEventListener("pointerleave", () => place(last, false));
+}
+
+/** One player's shape over the average one's; 1 reaches the rim. */
+export function radar(el: HTMLElement, labels: string[], me: number[], avg: number[]) {
+  const n = labels.length;
+  const at = (i: number, r: number): [number, number] => {
+    const a = (i / n) * Math.PI * 2 - Math.PI / 2;
+    return [100 + Math.cos(a) * r * 68, 92 + Math.sin(a) * r * 68];
+  };
+  const shape = (v: number[]) => v.map((x, i) => at(i, Math.max(0.04, Math.min(1.12, x))).map((q) => q.toFixed(1)).join(",")).join(" ");
+  el.innerHTML = `<svg viewBox="0 0 200 178" role="img" aria-label="플레이 스타일">
+    ${[0.33, 0.66, 1].map((r) => `<polygon class="web" points="${shape(labels.map(() => r))}"/>`).join("")}
+    <polygon class="avg-shape" points="${shape(avg)}"/><polygon class="my-shape" points="${shape(me)}"/>
+    ${labels.map((t, i) => {
+      const [x, y] = at(i, 1.2);
+      return `<text x="${x.toFixed(1)}" y="${(y + 4).toFixed(1)}" text-anchor="${Math.abs(x - 100) < 8 ? "middle" : x > 100 ? "start" : "end"}">${esc(t)}</text>`;
+    }).join("")}</svg><p class="legend"><span><i class="me"></i>이 유저</span><span><i></i>랭크 평균</span></p>`;
 }
 
 export interface Bar {

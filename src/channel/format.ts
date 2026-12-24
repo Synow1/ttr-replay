@@ -39,6 +39,9 @@ export function day(ts: string | number): string {
   return `${d.getFullYear()}.${d.getMonth() + 1}.${d.getDate()}`;
 }
 
+/** Quiet bars where a page is about to be. */
+export const skeleton = (n: number) => `<div class="skel" role="status" aria-label="불러오는 중">${"<i></i>".repeat(n)}</div>`;
+
 export const flag = (c: string) => (c ? `<span class="flag" title="${esc(c)}">${countryToFlag(c) || esc(c)}</span>` : "");
 const regions = typeof Intl.DisplayNames === "function" ? new Intl.DisplayNames(["ko"], { type: "region" }) : null;
 export function countryName(c: string): string {
@@ -51,13 +54,14 @@ export function countryName(c: string): string {
 
 export function rankBadge(r: string, big = false): string {
   const st = getRankStyle(r);
-  return `<span class="rank ${big ? "big" : ""}" style="color:${st.fg};background:${st.bg};border-color:${st.border}">${st.label}</span>`;
+  const [, letter, sign] = st.label.match(/^(.+?)([+-]?)$/)!;
+  return `<span class="rank ${big ? "big" : ""}" style="--c:${st.fg};--d:${st.border}">${letter}${sign ? `<sup>${sign === "-" ? "−" : sign}</sup>` : ""}</span>`;
 }
 
-/** Initials, covered by the profile picture once it loads. */
-export function avatar(p: { i?: string; u: string; av?: number }, cls = ""): string {
-  const pic = p.i ? `<img src="${esc(getAvatarUrl({ id: p.i, av: p.av }))}" alt="" loading="lazy" data-pic />` : "";
-  return `<span class="ava ${cls}">${esc(p.u.slice(0, 2).toUpperCase())}${pic}</span>`;
+/** Profile picture. Without one a plain block mark stands in; while no pictures load at all, nothing is shown. */
+export function avatar(p: { i?: string; av?: number }, cls = ""): string {
+  const pic = p.i ? `<img src="${esc(getAvatarUrl({ id: p.i, av: p.av }))}" alt="" loading="lazy" decoding="async" data-pic />` : "";
+  return `<span class="ava ${cls}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h6v6h6v6H3v-6h6z"/></svg>${pic}</span>`;
 }
 
 const MODS: Record<string, string> = {
