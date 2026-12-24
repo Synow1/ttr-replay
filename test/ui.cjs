@@ -108,7 +108,33 @@ const PIXEL = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQ
     await v.waitForFunction(() => /watch\.html/.test(location.href) && /VS/i.test(document.querySelector("#matchTitle")?.textContent || ""), null, { timeout: 40000 }).catch(() => check(false, "old link did not play"));
   };
 
-  await Promise.all([look([320, 568]), look([390, 844]), look([1280, 800]), use()]);
+  // Inside the Android app: a stand-in for what the app hands to the page
+  const inApp = async () => {
+    const c = await context(390, 844);
+    await c.addInitScript(() => {
+      const log = (window.log = []);
+      window.TTRApp = { version: () => 1, play: () => log.push("play"), saveStart: (n, m) => !!log.push(`${n} ${m}`), savePart: (b) => !!log.push(atob(b).length), saveEnd: (g) => (log.push(g), g) };
+    });
+    const asked = [];
+    await c.route("**/live/api/**", (r) => (asked.push(r.request().url()), r.fulfill({ json: { success: false } })));
+    const p = await open(c, "app");
+    const check = (ok, what) => ok || bad.push(`app: ${what}`);
+    await p.goto(`${base}#/`);
+    await p.waitForSelector(".play-card");
+    await p.waitForTimeout(700);
+    await p.screenshot({ path: `${shots}/app_home.png` });
+    await p.tap(".play-card");
+    await p.tap(".tabbar button");
+    check((await p.evaluate(() => log.join())) === "play,play", "the play buttons did not reach the app");
+    await p.goto(`${base}#/search`);
+    await p.waitForSelector(".search");
+    check(!(await p.isVisible(".live")), "asks for a relay address it does not need");
+    await p.goto(`${base}#/u/no_such_user_y`);
+    await p.waitForTimeout(1500);
+    check(asked.some((u) => u.endsWith("/live/api/users/no_such_user_y")), "did not look the player up through the app");
+  };
+
+  await Promise.all([inApp(), look([320, 568]), look([390, 844]), look([1280, 800]), use()]);
   await browser.close();
   server.close();
   console.log(bad.length ? bad.join("\n") : `ui: ${PAGES.length} pages at 3 sizes, list, search, map and viewer OK (${shots})`);

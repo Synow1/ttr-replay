@@ -1,3 +1,4 @@
+import { APP, saveInApp } from "./app";
 import { BUNDLED } from "./presets";
 
 /** Saves a file made in the page. Resolves to a message for the user, or "" when nothing needs saying. */
@@ -13,6 +14,7 @@ export async function saveFile(name: string, data: Blob): Promise<string> {
       return err?.code === "declined" ? "" : "저장하지 못했어요";
     }
   }
+  if (APP) return (await saveInApp(APP, name, data)) ? "다운로드 폴더에 저장했어요" : "저장하지 못했어요";
   const a = document.createElement("a");
   a.href = URL.createObjectURL(data);
   a.download = name;

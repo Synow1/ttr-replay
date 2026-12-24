@@ -1,6 +1,7 @@
+import { APP } from "../app";
 import { getAvatarUrl } from "../directory";
 import { boardPage, BOARDS } from "./lists";
-import { achOnePage, achPage, homePage, leaguePage, searchPage, vsPage } from "./pages";
+import { achOnePage, achPage, homePage, leaguePage, PAD, searchPage, vsPage } from "./pages";
 import { mapPage } from "./mappage";
 import { userPage } from "./user";
 
@@ -180,6 +181,15 @@ const probe = new Image();
 probe.onload = () => pics(true);
 probe.onerror = () => pics(false);
 probe.src = getAvatarUrl({ id: "5e9d4eec530bc13f9fdcd2c0" });
+
+if (APP) {
+  // The app can also show TETR.IO itself, with buttons to play by touch
+  document.documentElement.classList.add("app");
+  const tab = document.createElement("button");
+  tab.innerHTML = `${PAD}플레이`;
+  tab.addEventListener("click", () => APP!.play());
+  document.querySelector(".tabbar")!.append(tab);
+}
 
 history.scrollRestoration = "manual";
 void go();

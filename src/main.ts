@@ -1,3 +1,4 @@
+import { APP } from "./app";
 import { archivedReplayText, loadArchive, type ArchivedReplay } from "./archive";
 import { analyzeRound, derived, type Highlight } from "./analysis";
 import { ReplayAudio } from "./audio";
@@ -1558,7 +1559,7 @@ class ReplayViewerApp {
   }
 
   #bindUI() {
-    if (BUNDLED) document.getElementById("proxyRow")!.style.display = "none";
+    if (BUNDLED || APP) document.getElementById("proxyRow")!.style.display = "none";
     document.getElementById("btnMissingFile")!.addEventListener("click", () => {
       document.getElementById("fileInput")!.click();
     });

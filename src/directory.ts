@@ -1,3 +1,4 @@
+import { APP } from "./app";
 import { gunzipSync, strFromU8 } from "fflate";
 import { DIRECTORY_GZ_B64 } from "./directory_data";
 import { BUNDLED } from "./presets";
@@ -119,6 +120,7 @@ const PROXY_KEY = "ttr_viewer_ch_proxy_v1";
 
 export function getChProxyUrl(): string {
   if (BUNDLED) return ""; // no outside requests there
+  if (APP) return new URL("live", location.href).href; // the app answers there itself
   try {
     return (localStorage.getItem(PROXY_KEY) || "").trim().replace(/\/+$/, "");
   } catch {

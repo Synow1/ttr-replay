@@ -1,0 +1,9 @@
+#!/bin/bash
+# Runs the app's tests on the connected phone or emulator; pictures go to shots/
+P=io.github.synow1.ttrmobile.debug
+./gradlew --console=plain -q installDebug installDebugAndroidTest || exit 1
+adb logcat -c
+adb shell am instrument -w $P.test/androidx.test.runner.AndroidJUnitRunner | tee out.txt
+adb logcat -d -s TTRTEST:I AndroidRuntime:E chromium:E | tail -60
+rm -rf shots && adb pull /sdcard/Android/data/$P/files shots
+grep -q "^OK (" out.txt

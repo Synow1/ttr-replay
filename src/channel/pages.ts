@@ -1,3 +1,4 @@
+import { APP } from "../app";
 import { getAvatarUrl, getChProxyUrl, setChProxyUrl } from "../directory";
 import { duelRows, namesRow } from "../duel";
 import { extractReplayId } from "../presets";
@@ -32,6 +33,7 @@ export async function homePage(el: HTMLElement, alive: Alive) {
   el.innerHTML = `<section class="lead"><canvas class="lead-gl" aria-hidden="true"></canvas>
       <div class="lead-text"><h1><span class="count">${num(s.rankedcount)}</span>명의 랭커</h1><p>점 하나가 한 명, 색은 랭크. 흰 점은 랭크가 ?인 유저.</p><a class="lead-link" href="#/map">지도 열기</a></div>
       <a class="search-link" href="#/search">${SEARCH}<span>닉네임이나 리플레이 링크</span></a></section>
+    ${APP ? `<button class="play-card"><span><b>테트리오 플레이</b><small>터치 버튼으로 바로 시작</small></span>${PAD}</button>` : ""}
     <section class="starred" ${mine.length ? "" : "hidden"}><h2 class="head">즐겨찾기</h2><ol class="rows"></ol></section>
     ${tops ? `<h2 class="head">지금 1위</h2><div class="tops scroll">${tops.list.map((t) => `<a class="top" href="#/lb/${t.m}">${t.i ? `<img class="glow" src="${esc(getAvatarUrl({ id: t.i, av: t.av }))}" alt="" data-pic />` : ""}<small>${MODE_NAME[t.m]}${t.m.startsWith("zenith") ? " · 주간" : ""}</small>${avatar(t, "lg")}<em>${t.m === "league" ? num(t.v) : result(t.m, t.v)}</em><b>${flag(t.c)}${esc(t.u)}</b></a>`).join("")}</div>` : ""}
     <div class="links"><a href="#/league"><b>랭크 커트라인과 분포</b><small>랭크별 평균, 나라별 랭커</small></a><a href="#/vs"><b>두 명 비교</b><small>스탯과 예상 승률</small></a></div>
@@ -39,6 +41,7 @@ export async function homePage(el: HTMLElement, alive: Alive) {
     <dl class="tiles">${tiles.map(([k, v, n]) => `<div><dt>${k}</dt><dd>${v}</dd><small>${n}</small></div>`).join("")}</dl>
     <h2 class="head">소식</h2><section class="block"><ul class="news">${h.news.slice(0, 40).map((n) => `<li><time>${ago(n[1])}</time>${newsText(n)}</li>`).join("")}</ul></section>
     <p class="note end-note">${esc(showable(h.at))} 기준 · 데이터는 TETRA CHANNEL API, 비공식 팬 사이트</p>`;
+  el.querySelector(".play-card")?.addEventListener("click", () => APP!.play());
   // One value every 30 seconds for two days, newest first
   const end = Date.parse(h.at.replace("Z", ":00Z"));
   const pts: [number, number][] = [];
@@ -57,6 +60,7 @@ export async function homePage(el: HTMLElement, alive: Alive) {
   el.querySelector(".starred ol")!.innerHTML = mine.map((u) => ladderRow(l, known, u)).join("");
 }
 
+export const PAD = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10a5 5 0 015 5v2.5a3 3 0 01-5.4 1.8L15.5 15h-7l-1.1 1.3A3 3 0 012 14.5V12a5 5 0 015-5zM7.5 9.5v3M6 11h3M15.5 11h.01M17.5 12.5h.01"/></svg>`;
 const SEARCH = `<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l5 5"/></svg>`;
 
 /** Runs a number up to its value once. */
@@ -104,7 +108,7 @@ const clean = (s: string) => s.trim().toLowerCase().replace(/[^a-z0-9_-]/g, "");
 
 export async function searchPage(el: HTMLElement, alive: Alive) {
   el.innerHTML = `<form class="search" role="search"><input type="search" placeholder="닉네임 또는 리플레이 링크" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" aria-label="닉네임 또는 리플레이 링크" /></form><div class="found"></div>
-    <details class="card live"><summary>모든 유저 실시간 조회 ${hasLive() ? "<b>켜짐</b>" : "(선택 설정)"}</summary>
+    <details class="card live" ${APP ? "hidden" : ""}><summary>모든 유저 실시간 조회 ${hasLive() ? "<b>켜짐</b>" : "(선택 설정)"}</summary>
       <p class="note">공식 API는 다른 사이트에서 바로 못 불러요. 개인 중계 서버(무료 Cloudflare Worker)를 만들어 주소를 넣으면 랭크 없는 유저까지 그 자리에서 조회돼요. 만드는 법은 <a href="https://github.com/Synow1/ttr-replay/blob/main/worker/ch-proxy.js" target="_blank" rel="noopener noreferrer">이 파일</a> 맨 위에 있어요.</p>
       <form class="proxy"><input type="url" placeholder="https://….workers.dev" value="${esc(getChProxyUrl())}" aria-label="중계 서버 주소" /><button class="btn">저장</button></form></details>`;
   const input = el.querySelector<HTMLInputElement>("input[type=search]")!;

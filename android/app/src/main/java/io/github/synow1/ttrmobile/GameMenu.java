@@ -1,0 +1,266 @@
+package io.github.synow1.ttrmobile;
+
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
+import android.content.res.ColorStateList;
+import android.view.Gravity;
+import android.view.View;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+
+/** The ≡ over the game: its menu, and the bar for arranging the buttons. */
+final class GameMenu {
+    private static final int TEXT = 0xFFFFFFFF, MUTED = 0xFFB3A697, ACCENT = 0xFFFF9A3C;
+    private final MainActivity app;
+    private final FrameLayout over;
+    private final float dp;
+    private final TextView handle;
+    private View shade; // behind the open menu
+    private LinearLayout bar; // while arranging
+    private PadView.Button picked;
+
+    GameMenu(MainActivity app, FrameLayout over) {
+        this.app = app;
+        this.over = over;
+        dp = app.getResources().getDisplayMetrics().density;
+        handle = text("≡", 22, TEXT);
+        handle.setGravity(Gravity.CENTER);
+        handle.setContentDescription("메뉴");
+        handle.setBackground(ripple(0x661C1712, 14));
+        handle.setAlpha(.6f);
+        handle.setOnClickListener(v -> open());
+        FrameLayout.LayoutParams p = new FrameLayout.LayoutParams(px(52), px(36), Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+        p.topMargin = px(4);
+        over.addView(handle, p);
+    }
+
+    // ---------------------------------------------------------------- menu
+
+    void open() {
+        if (shade != null) return;
+        app.pad.releaseAll();
+        LinearLayout list = new LinearLayout(app);
+        list.setOrientation(LinearLayout.VERTICAL);
+        list.setPadding(px(8), px(8), px(8), px(8));
+        list.setBackground(round(0xF51C1712, 24));
+        list.setClickable(true); // a miss between the rows does not close it
+        list.addView(row("사이트로 돌아가기", null, v -> app.leave()));
+        boolean on = app.pad.getVisibility() == View.VISIBLE;
+        list.addView(row("버튼 배치 바꾸기", null, v -> {
+            close();
+            app.showPad(true);
+            arrange();
+        }));
+        list.addView(row("터치 버튼", on ? "보임" : "숨김", v -> {
+            app.showPad(!on);
+            redo();
+        }));
+        list.addView(stepper("버튼 진하기", Math.round(app.pad.opacity * 100) + "%", d -> {
+            app.pad.opacity = Math.max(.15f, Math.min(1, app.pad.opacity + d * .1f));
+            app.pad.save();
+            redo();
+        }));
+        list.addView(stepper("게임 화면 크기", app.zoomPercent() + "%", d -> {
+            app.prefs.edit().putInt("zoom", Math.max(30, Math.min(120, app.zoomPercent() + d * 10))).apply();
+            app.zoom();
+            redo();
+        }));
+        boolean tall = app.prefs.getBoolean("tall", false);
+        list.addView(row("화면 방향", tall ? "세로" : "가로", v -> {
+            app.prefs.edit().putBoolean("tall", !tall).apply();
+            app.applyWindow();
+            redo();
+        }));
+        list.addView(row("진동", app.pad.haptics ? "켜짐" : "꺼짐", v -> {
+            app.pad.haptics = !app.pad.haptics;
+            app.pad.save();
+            redo();
+        }));
+        list.addView(row("테트리오 새로고침", null, v -> {
+            close();
+            app.game.reload();
+        }));
+
+        ScrollView scroll = new ScrollView(app);
+        scroll.setVerticalScrollBarEnabled(false);
+        scroll.addView(list);
+        FrameLayout back = new FrameLayout(app);
+        back.setBackgroundColor(0x99000000);
+        back.setOnClickListener(v -> close());
+        FrameLayout.LayoutParams p = new FrameLayout.LayoutParams(px(320), -2, Gravity.CENTER);
+        p.setMargins(px(12), px(12), px(12), px(12));
+        back.addView(scroll, p);
+        over.addView(back, new FrameLayout.LayoutParams(-1, -1));
+        shade = back;
+    }
+
+    /** Closes whatever is open; false if nothing was. */
+    boolean close() {
+        if (bar != null) {
+            app.pad.save();
+            app.pad.setEditing(false);
+            over.removeView(bar);
+            bar = null;
+            handle.setVisibility(View.VISIBLE);
+            return true;
+        }
+        if (shade == null) return false;
+        over.removeView(shade);
+        shade = null;
+        return true;
+    }
+
+    private void redo() {
+        over.removeView(shade);
+        shade = null;
+        open();
+    }
+
+    // ---------------------------------------------------------------- arranging the buttons
+
+    private void arrange() {
+        handle.setVisibility(View.GONE);
+        bar = new LinearLayout(app);
+        bar.setOrientation(LinearLayout.VERTICAL);
+        bar.setPadding(px(8), px(6), px(8), px(6));
+        bar.setBackground(round(0xF51C1712, 20));
+        bar.setClickable(true);
+        FrameLayout.LayoutParams p = new FrameLayout.LayoutParams(px(330), -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+        p.topMargin = px(8);
+        over.addView(bar, p);
+        app.pad.setEditing(true);
+        picked(null);
+    }
+
+    void picked(PadView.Button b) {
+        if (bar == null) return;
+        picked = b;
+        bar.removeAllViews();
+        if (b == null) {
+            TextView t = text("버튼을 끌어서 옮기고, 눌러서 고르세요", 14, MUTED);
+            t.setGravity(Gravity.CENTER);
+            t.setPadding(0, px(10), 0, px(10));
+            bar.addView(t);
+            bar.addView(actions(
+                chip("처음 배치로", v -> app.pad.reset()),
+                chip("완료", v -> close())));
+            return;
+        }
+        LinearLayout head = stepper(b.name + " 크기", String.valueOf(Math.round(b.size)), d -> {
+            b.size = Math.max(36, Math.min(130, b.size + d * 6));
+            changed();
+        });
+        bar.addView(head);
+        bar.addView(actions(
+            chip("키: " + b.key.label, v -> chooseKey(b)),
+            chip(b.on ? "숨기기" : "보이기", v -> {
+                b.on = !b.on;
+                changed();
+            }),
+            chip("완료", v -> close())));
+    }
+
+    private void changed() {
+        app.pad.save();
+        picked(picked);
+    }
+
+    private void chooseKey(PadView.Button b) {
+        Keys[] all = Keys.values();
+        String[] names = new String[all.length];
+        for (int i = 0; i < all.length; i++) names[i] = all[i].label;
+        new android.app.AlertDialog.Builder(app)
+            .setTitle(b.name + " 버튼이 누를 키")
+            .setSingleChoiceItems(names, b.key.ordinal(), (d, i) -> {
+                b.key = all[i];
+                d.dismiss();
+                changed();
+            })
+            .show();
+    }
+
+    // ---------------------------------------------------------------- pieces
+
+    private interface Step {
+        void by(int d);
+    }
+
+    private LinearLayout row(String name, String value, View.OnClickListener tap) {
+        LinearLayout l = new LinearLayout(app);
+        l.setGravity(Gravity.CENTER_VERTICAL);
+        l.setPadding(px(14), 0, px(14), 0);
+        l.setMinimumHeight(px(48));
+        l.addView(text(name, 15, TEXT), new LinearLayout.LayoutParams(0, -2, 1));
+        if (value != null) l.addView(text(value, 15, ACCENT));
+        if (tap != null) {
+            l.setBackground(ripple(0, 16));
+            l.setOnClickListener(tap);
+        }
+        return l;
+    }
+
+    private LinearLayout stepper(String name, String value, Step step) {
+        LinearLayout l = row(name, null, null);
+        l.setPadding(px(14), 0, px(4), 0);
+        TextView v = text(value, 15, ACCENT);
+        v.setGravity(Gravity.CENTER);
+        l.addView(small("−", x -> step.by(-1)));
+        l.addView(v, new LinearLayout.LayoutParams(px(52), -2));
+        l.addView(small("+", x -> step.by(1)));
+        return l;
+    }
+
+    private TextView small(String s, View.OnClickListener tap) {
+        TextView t = text(s, 20, TEXT);
+        t.setGravity(Gravity.CENTER);
+        t.setBackground(ripple(0x22FFECD6, 13));
+        t.setOnClickListener(tap);
+        t.setLayoutParams(new LinearLayout.LayoutParams(px(44), px(40)));
+        return t;
+    }
+
+    private TextView chip(String s, View.OnClickListener tap) {
+        TextView t = text(s, 14, TEXT);
+        t.setGravity(Gravity.CENTER);
+        t.setBackground(ripple(0x22FFECD6, 14));
+        t.setOnClickListener(tap);
+        return t;
+    }
+
+    private LinearLayout actions(View... all) {
+        LinearLayout l = new LinearLayout(app);
+        for (View v : all) {
+            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, px(42), 1);
+            p.setMargins(px(3), px(3), px(3), px(3));
+            l.addView(v, p);
+        }
+        return l;
+    }
+
+    private TextView text(String s, int sp, int color) {
+        TextView t = new TextView(app);
+        t.setText(s);
+        t.setTextSize(sp);
+        t.setTextColor(color);
+        t.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        return t;
+    }
+
+    private GradientDrawable round(int color, int r) {
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(color);
+        g.setCornerRadius(r * dp);
+        return g;
+    }
+
+    private RippleDrawable ripple(int color, int r) {
+        return new RippleDrawable(ColorStateList.valueOf(0x44FF9A3C), round(color, r), round(-1, r));
+    }
+
+    private int px(float v) {
+        return Math.round(v * dp);
+    }
+}

@@ -1,0 +1,258 @@
+package io.github.synow1.ttrmobile;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertTrue;
+
+import android.app.Instrumentation;
+import android.app.UiAutomation;
+import android.content.Intent;
+import android.database.Cursor;
+import android.graphics.Bitmap;
+import android.os.SystemClock;
+import android.provider.MediaStore;
+import android.util.Log;
+import android.view.InputDevice;
+import android.view.MotionEvent;
+import android.webkit.WebView;
+
+import androidx.test.ext.junit.runners.AndroidJUnit4;
+import androidx.test.platform.app.InstrumentationRegistry;
+
+import org.junit.After;
+import org.junit.Before;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+
+import java.io.File;
+import java.io.FileOutputStream;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
+
+/** The app as a player uses it, with real touches. TETR.IO itself is replaced by a page that writes down what it gets. */
+@RunWith(AndroidJUnit4.class)
+public class AppTest {
+    private static final String PAGE = "<!DOCTYPE html><meta name=viewport content='width=device-width,initial-scale=1,user-scalable=0,maximum-scale=1,minimum-scale=1'>"
+        + "<body style='margin:0;background:#123;color:#fff;font:20px monospace'><div id=o></div><script>log=[];"
+        + "for(const t of ['keydown','keyup'])addEventListener(t,e=>{e.preventDefault();log.push((t=='keydown'?'+':'-')+e.code+(e.isTrusted?'':'?')+(e.repeat?'r':''));show()});"
+        + "taps=0;addEventListener('pointerdown',()=>{taps++;show()});"
+        + "function show(){o.textContent=innerWidth+'x'+innerHeight+' taps '+taps+' '+log.join(' ')}show();addEventListener('resize',show)</script>";
+
+    private final Instrumentation in = InstrumentationRegistry.getInstrumentation();
+    private final UiAutomation ui = in.getUiAutomation();
+    private MainActivity app;
+
+    @Before
+    public void start() {
+        in.getTargetContext().getSharedPreferences("app", 0).edit().clear().putBoolean("told", true).commit();
+        MainActivity.testPage = PAGE;
+        app = (MainActivity) in.startActivitySync(new Intent(in.getTargetContext(), MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+    }
+
+    @After
+    public void stop() {
+        in.runOnMainSync(app::finish);
+        SystemClock.sleep(1000);
+    }
+
+    private String js(WebView w, String code) throws Exception {
+        AtomicReference<String> r = new AtomicReference<>();
+        CountDownLatch l = new CountDownLatch(1);
+        in.runOnMainSync(() -> w.evaluateJavascript(code, v -> {
+            r.set(v);
+            l.countDown();
+        }));
+        assertTrue("no answer to " + code, l.await(20, TimeUnit.SECONDS));
+        return r.get();
+    }
+
+    private void until(WebView w, String code, int seconds) throws Exception {
+        for (int i = 0; i < seconds * 2; i++) {
+            if ("true".equals(js(w, "!!(" + code + ")"))) return;
+            SystemClock.sleep(500);
+        }
+        throw new AssertionError("never true: " + code);
+    }
+
+    private void shot(String name) throws Exception {
+        SystemClock.sleep(700);
+        File f = new File(in.getTargetContext().getExternalFilesDir(null), name + ".png");
+        try (FileOutputStream o = new FileOutputStream(f)) {
+            ui.takeScreenshot().compress(Bitmap.CompressFormat.PNG, 90, o);
+        }
+    }
+
+    /** One touch event; fingers are given as x, y pairs. */
+    private long t0;
+
+    private void touch(int action, float... xy) {
+        long now = SystemClock.uptimeMillis();
+        if (action == MotionEvent.ACTION_DOWN) t0 = now;
+        int n = xy.length / 2;
+        MotionEvent.PointerProperties[] ids = new MotionEvent.PointerProperties[n];
+        MotionEvent.PointerCoords[] at = new MotionEvent.PointerCoords[n];
+        for (int i = 0; i < n; i++) {
+            ids[i] = new MotionEvent.PointerProperties();
+            ids[i].id = i;
+            ids[i].toolType = MotionEvent.TOOL_TYPE_FINGER;
+            at[i] = new MotionEvent.PointerCoords();
+            at[i].x = xy[i * 2];
+            at[i].y = xy[i * 2 + 1];
+            at[i].pressure = at[i].size = 1;
+        }
+        MotionEvent e = MotionEvent.obtain(t0, now, action, n, ids, at, 0, 0, 1, 1, 0, 0, InputDevice.SOURCE_TOUCHSCREEN, 0);
+        assertTrue(ui.injectInputEvent(e, true));
+        e.recycle();
+        SystemClock.sleep(60);
+    }
+
+    private float[] middle(String id) {
+        int[] o = new int[2];
+        app.pad.getLocationOnScreen(o);
+        for (PadView.Button b : app.pad.buttons())
+            if (b.id.equals(id)) return new float[]{o[0] + b.x * app.pad.getWidth(), o[1] + b.y * app.pad.getHeight()};
+        throw new AssertionError(id);
+    }
+
+    private void openPlay(boolean tall) throws Exception {
+        app.prefs.edit().putBoolean("tall", tall).commit();
+        in.runOnMainSync(() -> app.play(null));
+        SystemClock.sleep(3500);
+        until(app.game, "window.log", 20);
+        assertEquals(tall, app.pad.getHeight() > app.pad.getWidth());
+    }
+
+    private String log() throws Exception {
+        SystemClock.sleep(200);
+        return js(app.game, "log.splice(0).join(' ')").replace("\"", "");
+    }
+
+    @Test
+    public void buttons() throws Exception {
+        openPlay(false);
+        shot("play_wide");
+        // Every button, as the key TETR.IO expects by default
+        String[][] all = {{"left", "ArrowLeft"}, {"right", "ArrowRight"}, {"soft", "ArrowDown"}, {"hold", "KeyC"}, {"hard", "Space"},
+            {"cw", "ArrowUp"}, {"ccw", "KeyZ"}, {"flip", "KeyA"}, {"esc", "Escape"}, {"retry", "KeyR"}};
+        for (String[] b : all) {
+            float[] p = middle(b[0]);
+            touch(MotionEvent.ACTION_DOWN, p);
+            touch(MotionEvent.ACTION_UP, p);
+            assertEquals("+" + b[1] + " -" + b[1], log());
+        }
+        // Holding a move while turning and dropping
+        float[] l = middle("left"), r = middle("right"), cw = middle("cw");
+        int second = 1 << MotionEvent.ACTION_POINTER_INDEX_SHIFT;
+        touch(MotionEvent.ACTION_DOWN, l);
+        touch(MotionEvent.ACTION_POINTER_DOWN | second, l[0], l[1], cw[0], cw[1]);
+        touch(MotionEvent.ACTION_POINTER_UP | second, l[0], l[1], cw[0], cw[1]);
+        // and sliding over to the other side
+        touch(MotionEvent.ACTION_MOVE, r);
+        touch(MotionEvent.ACTION_UP, r);
+        assertEquals("+ArrowLeft +ArrowUp -ArrowUp -ArrowLeft +ArrowRight -ArrowRight", log());
+        // Beside the buttons the game gets the touch, even with a button pressed after it
+        float mx = app.pad.getWidth() / 2f, my = app.pad.getHeight() / 2f;
+        touch(MotionEvent.ACTION_DOWN, mx, my);
+        touch(MotionEvent.ACTION_POINTER_DOWN | second, mx, my, cw[0], cw[1]);
+        touch(MotionEvent.ACTION_POINTER_UP | second, mx, my, cw[0], cw[1]);
+        touch(MotionEvent.ACTION_UP, mx, my);
+        assertEquals("+ArrowUp -ArrowUp", log());
+        assertEquals("1", js(app.game, "taps"));
+        // Leaving lets go of what is held
+        touch(MotionEvent.ACTION_DOWN, l);
+        in.runOnMainSync(app::leave);
+        touch(MotionEvent.ACTION_UP, l);
+        in.runOnMainSync(() -> app.play(null));
+        SystemClock.sleep(2500);
+        assertEquals("+ArrowLeft -ArrowLeft", log());
+    }
+
+    @Test
+    public void sizes() throws Exception {
+        openPlay(false);
+        int full = Math.round(app.pad.getWidth() / app.getResources().getDisplayMetrics().density);
+        StringBuilder seen = new StringBuilder("css width of " + full + ":");
+        for (int z : new int[]{100, 60, 40}) {
+            app.prefs.edit().putInt("zoom", z).commit();
+            in.runOnMainSync(app::zoom);
+            SystemClock.sleep(1200);
+            seen.append(' ').append(z).append("%=").append(js(app.game, "innerWidth+'/'+visualViewport.scale+'/'+devicePixelRatio"));
+        }
+        Log.i("TTRTEST", seen.toString());
+        shot("play_40");
+        app.prefs.edit().putInt("zoom", 60).commit();
+        in.runOnMainSync(app::zoom);
+        SystemClock.sleep(1200);
+        double got = Double.parseDouble(js(app.game, "innerWidth"));
+        assertEquals("the game should get more room when shown smaller. " + seen, full / .6, got, 12);
+    }
+
+    @Test
+    public void menuAndUpright() throws Exception {
+        openPlay(true);
+        shot("play_tall");
+        in.runOnMainSync(app::back);
+        shot("menu");
+        in.runOnMainSync(app::back);
+        float[] l = middle("left");
+        touch(MotionEvent.ACTION_DOWN, l);
+        touch(MotionEvent.ACTION_UP, l);
+        assertEquals("+ArrowLeft -ArrowLeft", log());
+        // Dragging a button while arranging moves it and presses nothing
+        in.runOnMainSync(app::back);
+        SystemClock.sleep(500);
+        in.runOnMainSync(() -> tapText(app.play, "버튼 배치 바꾸기"));
+        SystemClock.sleep(500);
+        touch(MotionEvent.ACTION_DOWN, l);
+        touch(MotionEvent.ACTION_MOVE, l[0] + 60, l[1] + 90);
+        touch(MotionEvent.ACTION_UP, l[0] + 60, l[1] + 90);
+        shot("arrange");
+        in.runOnMainSync(app::back);
+        assertEquals("", log());
+        assertEquals(l[1] + 90, middle("left")[1], 3);
+        assertTrue(app.prefs.getString("pad_tall", "").contains("left"));
+        in.runOnMainSync(app::leave);
+        assertFalse(app.playing());
+    }
+
+    private boolean tapText(android.view.View v, String text) {
+        if (v instanceof android.widget.TextView && text.contentEquals(((android.widget.TextView) v).getText())) return ((android.view.View) v.getParent()).performClick();
+        if (v instanceof android.view.ViewGroup)
+            for (int i = 0; i < ((android.view.ViewGroup) v).getChildCount(); i++) if (tapText(((android.view.ViewGroup) v).getChildAt(i), text)) return true;
+        return false;
+    }
+
+    @Test
+    public void site() throws Exception {
+        until(app.site, "document.querySelector('.play-card')", 60);
+        SystemClock.sleep(3000);
+        shot("site_home");
+        // Any player, asked for by the app
+        js(app.site, "fetch('live/api/users/turtle').then(r=>r.json()).then(j=>window.got=j);0");
+        until(app.site, "window.got", 30);
+        assertEquals("\"turtle\"", js(app.site, "got.success&&got.data.username"));
+        js(app.site, "fetch('live/api/../../../etc').then(r=>r.text()).catch(()=>0);location.hash='#/lb/league';0");
+        until(app.site, "document.querySelector('ol.main .place')", 40);
+        shot("site_ranking");
+        // A file made in the page
+        String name = "ttr-test-" + System.currentTimeMillis() + ".csv";
+        assertEquals("true", js(app.site, "TTRApp.saveStart('" + name + "','text/csv')&&TTRApp.savePart(btoa('a,b'))&&TTRApp.savePart(btoa('c'))&&TTRApp.saveEnd(true)"));
+        try (Cursor c = app.getContentResolver().query(MediaStore.Downloads.EXTERNAL_CONTENT_URI, new String[]{MediaStore.Downloads.SIZE}, MediaStore.Downloads.DISPLAY_NAME + "=?", new String[]{name}, null)) {
+            assertNotNull(c);
+            assertTrue(c.moveToFirst());
+            assertEquals(4, c.getInt(0));
+        }
+        // The game's address opens the game, not a browser
+        js(app.site, "location.href='https://tetr.io/#R:abc';0");
+        SystemClock.sleep(2500);
+        assertTrue(app.playing());
+        in.runOnMainSync(app::leave);
+        // A match in the viewer
+        js(app.site, "location.href='watch.html';0");
+        until(app.site, "/VS/i.test(document.querySelector('#matchTitle')?.textContent||'')", 60);
+        SystemClock.sleep(3000);
+        shot("viewer");
+    }
+}

@@ -1,0 +1,43 @@
+plugins { id "com.android.application" }
+
+android {
+    namespace = "io.github.synow1.ttrmobile"
+    compileSdk = 36
+    defaultConfig {
+        applicationId = "io.github.synow1.ttrmobile"
+        minSdk = 29
+        targetSdk = 36
+        // Android only installs an update whose number is higher
+        versionCode = 1
+        versionName = "1.0"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
+    buildFeatures { buildConfig = true }
+    // The key is not in the repository; without it `assembleRelease` makes an unsigned file
+    signingConfigs {
+        release {
+            if (System.getenv("TTR_KEYSTORE")) {
+                storeFile = file(System.getenv("TTR_KEYSTORE"))
+                storePassword = System.getenv("TTR_KEY_PASS")
+                keyAlias = "ttr"
+                keyPassword = System.getenv("TTR_KEY_PASS")
+            }
+        }
+    }
+    buildTypes {
+        debug { applicationIdSuffix = ".debug" }
+        release {
+            minifyEnabled = false
+            if (System.getenv("TTR_KEYSTORE")) signingConfig = signingConfigs.release
+        }
+    }
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    androidTestImplementation "androidx.test:runner:1.7.0"
+    androidTestImplementation "androidx.test.ext:junit:1.3.0"
+}
