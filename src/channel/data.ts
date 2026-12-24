@@ -1,4 +1,4 @@
-import { estimatedPlace, getChProxyUrl, isHidden, type DirectoryPlayer } from "../directory";
+import { getChProxyUrl } from "../directory";
 import { shapeProfile, type News, type Profile, type Run } from "../shape.mjs";
 
 // Everything the pages read: files collected by scripts/sync_channel.mjs, plus live lookups when a proxy is set.
@@ -122,24 +122,64 @@ export interface Ladder {
   id(row: number): string;
 }
 
+function unpack(d: any): Ladder {
+  const u: string[] = d.u ? d.u.split(" ") : [];
+  return {
+    ...d,
+    size: u.length,
+    u,
+    c: u.map((_, i) => d.c.slice(i * 2, i * 2 + 2).replace("--", "")),
+    r: d.r.split(" "),
+    br: d.br.split(" "),
+    row: new Map(u.map((name, i) => [name, i])),
+    id: (i: number) => d.id.slice(i * 24, i * 24 + 24)
+  };
+}
+
 let ladder: Promise<Ladder> | null = null;
 export function loadLadder(): Promise<Ladder> {
-  ladder ??= file<any>("data/ladder.json").then((d) => {
-    const u: string[] = d.u.split(" ");
-    return {
-      ...d,
-      size: u.length,
-      u,
-      c: u.map((_, i) => d.c.slice(i * 2, i * 2 + 2).replace("--", "")),
-      r: d.r.split(" "),
-      br: d.br.split(" "),
-      row: new Map(u.map((name, i) => [name, i])),
-      id: (i: number) => d.id.slice(i * 24, i * 24 + 24)
-    };
-  });
+  ladder ??= file<any>("data/ladder.json").then(unpack);
   ladder.catch(() => (ladder = null));
   return ladder;
 }
+
+/** The ladder with the players shown as "?" slotted in by TR. */
+export interface Field extends Ladder {
+  ranked: number; // how many have an official place
+  place: number[]; // official place, or for a "?" the one their TR would give
+}
+let field: Promise<Field> | null = null;
+export function loadField(): Promise<Field> {
+  field ??= Promise.all([loadLadder(), file<any>("data/hidden.json").then(unpack).catch(() => null)]).then(([l, h]) => {
+    const order: [Ladder, number][] = [];
+    const place: number[] = [];
+    const extra = h ? h.u.map((_, i) => i).filter((i) => !l.row.has(h.u[i])) : []; // back on the ladder since
+    let e = 0;
+    const slot = (above: number) => {
+      order.push([h!, extra[e++]]);
+      place.push(above + 1);
+    };
+    for (let i = 0; i < l.size; i++) {
+      while (e < extra.length && h!.tr[extra[e]] > l.tr[i]) slot(i);
+      order.push([l, i]);
+      place.push(i + 1);
+    }
+    while (e < extra.length) slot(l.size);
+    const col = <T>(f: (x: Ladder) => T[]) => order.map(([x, i]) => f(x)[i]);
+    const u = col((x) => x.u);
+    return {
+      at: l.at, size: order.length, ranked: l.size, place, u, c: col((x) => x.c), r: col((x) => x.r), br: col((x) => x.br),
+      tr: col((x) => x.tr), a: col((x) => x.a), p: col((x) => x.p), vs: col((x) => x.vs), gx: col((x) => x.gx), gl: col((x) => x.gl),
+      rd: col((x) => x.rd), gp: col((x) => x.gp), gw: col((x) => x.gw), lv: col((x) => x.lv), ar: col((x) => x.ar),
+      row: new Map(u.map((name, i) => [name, i])),
+      id: (i: number) => order[i][0].id(order[i][1])
+    };
+  });
+  field.catch(() => (field = null));
+  return field;
+}
+/** "12", or "≈12" for someone without an official place. */
+export const placeText = (f: Field, i: number) => `${f.r[i] === "z" ? "≈" : ""}${f.place[i].toLocaleString("en-US")}`;
 
 export type Stat = "tr" | "a" | "p" | "vs" | "app" | "dss" | "gx" | "win" | "gp" | "lv" | "ar";
 export const STATS: Record<Stat, { label: string; hint: string; d: number; unit?: string }> = {
@@ -177,8 +217,10 @@ export function rowNumbers(l: Ladder, i: number): Numbers {
   return { tr: l.tr[i], a: l.a[i], p: l.p[i], vs: l.vs[i], gx: l.gx[i], gp: l.gp[i], gw: l.gw[i], lv: l.lv[i], ar: l.ar[i] };
 }
 
-const columns = new Map<Stat, Float64Array>();
+const cache = new WeakMap<Ladder, Map<Stat, Float64Array>>();
 export function column(l: Ladder, k: Stat): Float64Array {
+  let columns = cache.get(l);
+  if (!columns) cache.set(l, (columns = new Map()));
   let c = columns.get(k);
   if (!c) {
     c = Float64Array.from(l.u, (_, i) => stat(rowNumbers(l, i), k));
@@ -191,17 +233,6 @@ export function topShare(l: Ladder, k: Stat, v: number): number {
   let above = 0;
   for (const x of column(l, k)) if (x > v) above++;
   return ((above + 1) / (l.size + 1)) * 100;
-}
-
-// ---------------------------------------------------------------- hidden ranks
-
-export interface Hidden extends DirectoryPlayer {
-  place: number;
-}
-/** Players shown as "?" whose TR would put them in the top 100. */
-export async function loadHidden(): Promise<Hidden[]> {
-  const d = await file<{ players: DirectoryPlayer[] }>("directory.json").catch(() => ({ players: [] }));
-  return d.players.filter(isHidden).map((p) => ({ ...p, place: estimatedPlace(d.players, p) })).filter((p) => p.place).sort((a, b) => b.tr - a.tr);
 }
 
 // ---------------------------------------------------------------- profiles

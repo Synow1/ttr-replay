@@ -75,6 +75,15 @@ const PIXEL = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQ
     for (const t of ["games", "records", "ach", "info", "sum", "games"]) await p.tap(`[data-t=${t}]`);
     check(p.url().endsWith("#/u/vexsery"), "search did not open the player");
     const match = await p.$eval(".match a", (a) => a.getAttribute("href"));
+    // Map: the axis is clear of a tab bar pushed up by a phone's own bar, and hidden ranks are there
+    await p.goto(`${base}#/map?u=5han`);
+    await p.waitForSelector(".map-card:not([hidden])");
+    check(/≈/.test(await p.textContent(".map-card small")), "a hidden rank is missing from the map");
+    check((await p.locator(".map-nums b").allTextContents()).length === 2, "the picked player's two values are missing");
+    await p.tap("[data-v='2']");
+    check(/DS\/S/.test(await p.textContent(".map-nums")), "the values do not follow the view");
+    const clear = await p.evaluate(() => document.querySelector(".tabbar").getBoundingClientRect().top - document.querySelector(".map-card").getBoundingClientRect().bottom);
+    check(clear > 20, "the card covers the axis numbers");
     // Map: find, pinch, tap
     await p.goto(`${base}#/map`);
     await p.fill(".map-find input", "turtle");
@@ -82,10 +91,15 @@ const PIXEL = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQ
     await p.waitForTimeout(1300);
     const cdp = await c.newCDPSession(p);
     const touch = (type, pts) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: pts.map(([x, y], id) => ({ x, y, id })) });
-    await touch("touchStart", [[180, 400], [210, 430]]);
-    for (let i = 1; i < 8; i++) await touch("touchMove", [[180 - i * 8, 400 - i * 8], [210 + i * 8, 430 + i * 8]]);
+    // The found player sits in the middle of the free area; pinching around that spot keeps them there
+    const [mx, my] = await p.evaluate(() => {
+      const r = (s) => document.querySelector(s).getBoundingClientRect();
+      return [(40 + r(".map-side").left - 10) / 2, (r(".map-find").bottom + 26 + r(".tabbar").top - 34) / 2];
+    });
+    await touch("touchStart", [[mx - 15, my - 15], [mx + 15, my + 15]]);
+    for (let i = 1; i < 8; i++) await touch("touchMove", [[mx - 15 - i * 8, my - 15 - i * 8], [mx + 15 + i * 8, my + 15 + i * 8]]);
     await touch("touchEnd", []);
-    await p.touchscreen.tap(195, 422);
+    await p.touchscreen.tap(mx, my);
     await p.waitForTimeout(300);
     check((await p.textContent(".map-card")).includes("turtle"), "tapping the found player did not pick them");
     // An old link goes to the viewer, and a match plays there

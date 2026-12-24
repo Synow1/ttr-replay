@@ -4,8 +4,8 @@ import { extractReplayId } from "../presets";
 import type { Profile } from "../shape.mjs";
 import { columns, lineChart } from "./chart";
 import {
-  addRecent, hasLive, loadAch, loadAchTop, loadHome, loadKnown, loadLadder, loadProfile, loadTops, recents, rowNumbers, showable, stars, stat, STATS,
-  type AchMeta, type Known, type Ladder, type Numbers, type Stat
+  addRecent, hasLive, loadAch, loadAchTop, loadField, loadHome, loadKnown, loadLadder, loadProfile, loadTops, placeText, recents, rowNumbers, showable, stars, stat, STATS,
+  type AchMeta, type Field, type Known, type Ladder, type Numbers, type Stat
 } from "./data";
 import { achValue, ago, avatar, CATEGORIES, countryName, day, esc, flag, MEDALS, MODE_NAME, newsText, num, rankBadge, result, short, skeleton } from "./format";
 import { row } from "./lists";
@@ -30,7 +30,7 @@ export async function homePage(el: HTMLElement, alive: Alive) {
   ];
   const mine = stars();
   el.innerHTML = `<section class="lead"><canvas class="lead-gl" aria-hidden="true"></canvas>
-      <div class="lead-text"><h1><span class="count">${num(s.rankedcount)}</span>명의 랭커</h1><p>점 하나가 한 명. 위로 갈수록 공격이 세고, 색은 랭크.</p><a class="lead-link" href="#/map">지도 열기</a></div>
+      <div class="lead-text"><h1><span class="count">${num(s.rankedcount)}</span>명의 랭커</h1><p>점 하나가 한 명, 색은 랭크. 흰 점은 랭크가 ?인 유저.</p><a class="lead-link" href="#/map">지도 열기</a></div>
       <a class="search-link" href="#/search">${SEARCH}<span>닉네임이나 리플레이 링크</span></a></section>
     <section class="starred" ${mine.length ? "" : "hidden"}><h2 class="head">즐겨찾기</h2><ol class="rows"></ol></section>
     ${tops ? `<h2 class="head">지금 1위</h2><div class="tops scroll">${tops.list.map((t) => `<a class="top" href="#/lb/${t.m}">${t.i ? `<img class="glow" src="${esc(getAvatarUrl({ id: t.i, av: t.av }))}" alt="" data-pic />` : ""}<small>${MODE_NAME[t.m]}${t.m.startsWith("zenith") ? " · 주간" : ""}</small>${avatar(t, "lg")}<em>${t.m === "league" ? num(t.v) : result(t.m, t.v)}</em><b>${flag(t.c)}${esc(t.u)}</b></a>`).join("")}</div>` : ""}
@@ -46,7 +46,7 @@ export async function homePage(el: HTMLElement, alive: Alive) {
   const clock = (t: number) => new Date(t).toLocaleString("ko-KR", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false });
   lineChart(el.querySelector(".act")!, { title: "활동 중인 유저", sub: "최근 이틀", points: pts, zero: true, h: 120, fmt: (v) => `${num(v)}명`, tick: (v) => num(v), when: clock });
   countUp(el.querySelector(".count")!, s.rankedcount, num);
-  const [l, known] = await Promise.all([loadLadder(), loadKnown()]);
+  const [l, known] = await Promise.all([loadField(), loadKnown()]);
   const lead = el.querySelector<HTMLCanvasElement>(".lead-gl")!;
   const map = new LadderMap(lead, l, true);
   if (map.ok) {
@@ -73,13 +73,13 @@ export function countUp(el: HTMLElement, to: number, show: (v: number) => string
 }
 
 /** A player by name, whether or not they are on the ladder. */
-function ladderRow(l: Ladder, known: Map<string, Known>, u: string): string {
+function ladderRow(l: Field, known: Map<string, Known>, u: string): string {
   const i = l.row.get(u);
   const k = known.get(u);
   const abc = (a: number, p: number) => `${num(a, 1)} APM · ${p.toFixed(2)} PPS`;
   if (i === undefined && k?.tr && k.tr > 0) return row({ place: "–", pic: k, c: k.c, badge: rankBadge(k.r), sub: abc(k.a, k.p), value: num(k.tr), unit: "TR" });
   if (i === undefined) return row({ place: "–", pic: k || { u }, c: k?.c || "", sub: "리그 순위 없음", value: "" });
-  return row({ place: num(i + 1), pic: k || { i: l.id(i), u }, c: l.c[i], badge: rankBadge(l.r[i]), sub: abc(l.a[i], l.p[i]), value: num(l.tr[i]), unit: "TR" });
+  return row({ place: placeText(l, i), cls: l.r[i] === "z" ? "est" : "", pic: k || { i: l.id(i), u }, c: l.c[i], badge: rankBadge(l.r[i]), sub: abc(l.a[i], l.p[i]), value: num(l.tr[i]), unit: "TR" });
 }
 
 // ---------------------------------------------------------------- search
@@ -96,8 +96,8 @@ function find(l: Ladder, others: string[], q: string, max: number): string[] {
     }
   return [...new Set([...(starts.includes(q) ? [q] : []), ...starts, ...inside])].slice(0, max);
 }
-async function everyone(): Promise<[Ladder, string[], Map<string, Known>]> {
-  const [l, known] = await Promise.all([loadLadder(), loadKnown()]);
+async function everyone(): Promise<[Field, string[], Map<string, Known>]> {
+  const [l, known] = await Promise.all([loadField(), loadKnown()]);
   return [l, [...known.keys()].filter((u) => !l.row.has(u)), known];
 }
 const clean = (s: string) => s.trim().toLowerCase().replace(/[^a-z0-9_-]/g, "");
@@ -127,7 +127,7 @@ export async function searchPage(el: HTMLElement, alive: Alive) {
     const q = clean(raw);
     if (!q) {
       const block = (title: string, names: string[]) => (names.length ? `<h2 class="head">${title}</h2><ol class="rows">${names.map((u) => ladderRow(l, known, u)).join("")}</ol>` : "");
-      out.innerHTML = block("즐겨찾기", stars()) + block("최근 본 유저", recents()) || `<p class="note pad">랭크 있는 유저 ${num(l.size)}명 중에서 찾아요.</p>`;
+      out.innerHTML = block("즐겨찾기", stars()) + block("최근 본 유저", recents()) || `<p class="note pad">유저 ${num(l.size)}명 중에서 찾아요.</p>`;
       return;
     }
     const hits = find(l, others, q, 40);

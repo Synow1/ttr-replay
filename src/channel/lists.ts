@@ -1,8 +1,8 @@
 import { getAvatarUrl, getRankStyle } from "../directory";
 import { esc } from "../duel";
 import {
-  column, loadHidden, loadLadder, loadRecords, loadSeason1, loadUsers, rowNumbers, showable, stars, stat, STATS,
-  type Hidden, type Ladder, type RecordMode, type RecordRow, type Stat
+  column, loadField, loadRecords, loadSeason1, loadUsers, placeText, rowNumbers, showable, stars, stat, STATS,
+  type Field, type RecordMode, type RecordRow, type Stat
 } from "./data";
 import { avatar, countryName, flag, mods, num, playButton, rankBadge, result, runLine, short, showStat, skeleton } from "./format";
 
@@ -83,8 +83,9 @@ interface LeagueView {
   country: string;
   rank: string;
   low: boolean;
+  hidden: boolean;
 }
-const league: LeagueView = { sort: "tr", country: "", rank: "", low: false };
+const league: LeagueView = { sort: "tr", country: "", rank: "", low: false, hidden: true };
 
 export async function boardPage(el: HTMLElement, id: string, query: URLSearchParams, alive: () => boolean) {
   el.innerHTML = `<nav class="chips scroll" aria-label="순위 종류">${BOARDS.map(([k, label]) => `<a href="#/lb/${k}" class="${k === id ? "on" : ""}">${label}</a>`).join("")}</nav><div class="board">${skeleton(8)}</div>`;
@@ -94,8 +95,8 @@ export async function boardPage(el: HTMLElement, id: string, query: URLSearchPar
   if (id === "league") {
     if (query.has("rank")) Object.assign(league, { rank: query.get("rank"), country: "", sort: "tr", low: false });
     if (query.has("c")) Object.assign(league, { country: query.get("c"), rank: "", sort: "tr", low: false });
-    const [l, hidden] = await Promise.all([loadLadder(), loadHidden()]);
-    if (alive()) leagueBoard(box, l, hidden);
+    const f = await loadField();
+    if (alive()) leagueBoard(box, f);
   } else if (id === "xp" || id === "ar") {
     const d = await loadUsers(id);
     if (!alive()) return;
@@ -159,55 +160,51 @@ function regionBoard(box: HTMLElement, at: string, get: (kr: boolean) => [number
   draw();
 }
 
-const RANKS = ["x+", "x", "u", "ss", "s+", "s", "s-", "a+", "a", "a-", "b+", "b", "b-", "c+", "c", "c-", "d+", "d"];
+const RANKS = ["x+", "x", "u", "ss", "s+", "s", "s-", "a+", "a", "a-", "b+", "b", "b-", "c+", "c", "c-", "d+", "d", "z"];
 
-function leagueBoard(box: HTMLElement, l: Ladder, hidden: Hidden[]) {
+function leagueBoard(box: HTMLElement, f: Field) {
   const counts = new Map<string, number>();
-  for (const c of l.c) if (c) counts.set(c, (counts.get(c) || 0) + 1);
+  for (const c of f.c) if (c) counts.set(c, (counts.get(c) || 0) + 1);
   const countries = [...counts].sort((a, b) => b[1] - a[1]);
   const fav = new Set(stars());
 
   const draw = () => {
-    const values = column(l, league.sort);
-    let rows: number[] = [];
-    for (let i = 0; i < l.size; i++)
-      if ((!league.country || l.c[i] === league.country) && (!league.rank || l.r[i] === league.rank)) rows.push(i);
+    const values = column(f, league.sort);
+    const rows: number[] = [];
+    for (let i = 0; i < f.size; i++)
+      if ((!league.country || f.c[i] === league.country) && (!league.rank || f.r[i] === league.rank) && (league.hidden || league.rank === "z" || f.r[i] !== "z")) rows.push(i);
     if (league.sort !== "tr") rows.sort((a, b) => values[b] - values[a]);
+    // Places within what is listed. Those without an official one do not push the others down.
+    const whole = !league.country && !league.rank && league.sort === "tr";
+    let n = 0;
+    const nth = new Map<number, string>();
+    for (const i of rows) nth.set(i, whole ? placeText(f, i) : f.r[i] === "z" && league.rank !== "z" ? `≈${num(n + 1)}` : num(++n));
     if (league.low) rows.reverse();
-    // Hidden ranks have no official place; slot them in by TR
-    const plain = league.sort === "tr" && !league.rank && !league.low;
-    const list: (number | Hidden)[] = [];
-    if (plain) {
-      const wait = hidden.filter((h) => !league.country || h.c === league.country);
-      for (const i of rows) {
-        while (wait.length && wait[0].tr > l.tr[i]) list.push(wait.shift()!);
-        list.push(i);
-      }
-    } else list.push(...rows);
+    const open = rows.reduce((s, i) => s + (f.r[i] === "z" ? 1 : 0), 0);
 
     box.innerHTML = `<div class="filters">
         <select data-f="sort" aria-label="정렬">${(Object.keys(STATS) as Stat[]).map((k) => `<option value="${k}" ${k === league.sort ? "selected" : ""}>${STATS[k].label} 순</option>`).join("")}</select>
         <select data-f="country" aria-label="나라"><option value="">모든 나라</option>${countries.map(([c, n]) => `<option value="${esc(c)}" ${c === league.country ? "selected" : ""}>${esc(countryName(c))} (${num(n)})</option>`).join("")}</select>
-        <select data-f="rank" aria-label="랭크"><option value="">모든 랭크</option>${RANKS.map((r) => `<option value="${r}" ${r === league.rank ? "selected" : ""}>${r.toUpperCase()}</option>`).join("")}</select>
+        <select data-f="rank" aria-label="랭크"><option value="">모든 랭크</option>${RANKS.map((r) => `<option value="${r}" ${r === league.rank ? "selected" : ""}>${r === "z" ? "? (랭크 숨김)" : r.toUpperCase()}</option>`).join("")}</select>
         <button data-low class="${league.low ? "on" : ""}" title="거꾸로">${league.low ? "낮은 순" : "높은 순"}</button>
       </div>
-      <div class="bar"><small>${num(rows.length)}명 · ${esc(showable(l.at))} 기준</small><span><a href="#/map">지도</a><a href="#/league">분포</a></span></div>
-      ${plain && list.some((x) => typeof x !== "number") ? `<p class="note">≈는 랭크가 ?라서 공식 순위가 없는 선수. TR로 잡은 예상 순위예요.</p>` : ""}
+      <div class="bar"><small>${num(rows.length)}명 · ${esc(showable(f.at))} 기준</small><span><a href="#/map">지도</a><a href="#/league">분포</a></span></div>
+      ${league.rank && league.rank !== "z" ? "" : `<label class="toggle"><input type="checkbox" data-hidden ${league.hidden || league.rank === "z" ? "checked" : ""} ${league.rank === "z" ? "disabled" : ""} /><span>? 유저도 보기${open ? ` <b>${num(open)}명</b>` : ""}<small>공식 순위가 없어서 TR로 잡은 예상 순위 ≈</small></span></label>`}
       <ol class="rows"></ol>`;
-    const nth = new Map<number, number>();
-    if (league.country || league.rank || league.sort !== "tr") rows.forEach((i, k) => nth.set(i, k + 1));
     const item = (k: number): Item => {
-      const x = list[k];
-      if (typeof x !== "number")
-        return { place: `≈${x.place}`, cls: "est", pic: { i: x.id, u: x.u }, c: x.c, tint: x.pr, badge: rankBadge("z"), sub: abc(x.apm, x.pps, x.vs), value: num(x.tr), unit: "TR", star: fav.has(x.u) };
-      const me = rowNumbers(l, x);
-      const sub = nth.size ? `세계 #${num(x + 1)}<span class="wide"> · ${abc(me.a, me.p, me.vs)}</span>` : abc(me.a, me.p, me.vs);
-      const place = nth.get(x) ?? x + 1;
-      return { place: num(place), pic: { i: l.id(x), u: l.u[x] }, c: l.c[x], tint: l.r[x], badge: rankBadge(l.r[x]), sub, value: showStat(league.sort, stat(me, league.sort)), unit: STATS[league.sort].label, star: fav.has(l.u[x]) };
+      const x = rows[k];
+      const me = rowNumbers(f, x);
+      const est = f.r[x] === "z";
+      const sub = whole ? abc(me.a, me.p, me.vs) : `세계 ${est ? "" : "#"}${placeText(f, x)}<span class="wide"> · ${abc(me.a, me.p, me.vs)}</span>`;
+      return { place: nth.get(x)!, cls: est ? "est" : "", pic: { i: f.id(x), u: f.u[x] }, c: f.c[x], tint: est ? f.br[x] : f.r[x], badge: rankBadge(f.r[x]), sub, value: showStat(league.sort, stat(me, league.sort)), unit: STATS[league.sort].label, star: fav.has(f.u[x]) };
     };
     const ol = box.querySelector<HTMLElement>("ol.rows")!;
-    if (league.low) endless(ol, list.length, (k) => row(item(k)));
-    else ranked(ol, list.length, item);
+    if (league.low) endless(ol, rows.length, (k) => row(item(k)));
+    else ranked(ol, rows.length, item);
+    box.querySelector("[data-hidden]")?.addEventListener("change", () => {
+      league.hidden = !league.hidden;
+      draw();
+    });
     box.querySelectorAll<HTMLSelectElement>("[data-f]").forEach((s) =>
       s.addEventListener("change", () => {
         (league as any)[s.dataset.f!] = s.value;

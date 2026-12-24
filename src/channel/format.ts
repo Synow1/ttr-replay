@@ -8,6 +8,8 @@ export { esc };
 export const num = (v: number, d = 0) => v.toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d });
 export const showStat = (k: Stat, v: number) => (v ? `${num(v, STATS[k].d)}${STATS[k].unit ?? ""}` : "—");
 
+export const topText = (v: number) => `상위 ${v < 0.1 ? v.toFixed(3) : v < 10 ? v.toFixed(1) : Math.round(v)}%`;
+
 export function short(v: number): string {
   if (v >= 1e8) return `${num(v / 1e8, v >= 1e10 ? 0 : 1)}억`;
   if (v >= 1e4) return `${num(v / 1e4, v >= 1e6 ? 0 : 1)}만`;

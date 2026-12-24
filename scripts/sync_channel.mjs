@@ -147,6 +147,25 @@ await part("ladder", 20, async () => {
   });
 });
 
+// ---------------------------------------------------------------- players shown as "?"
+
+// Their rank and place are hidden while the rating is uncertain, so no list has them all. The players with the
+// most XP and achievement points include thousands of them. They hardly play, so once a week will do.
+await part("scan", 24 * 7, async () => {
+  const seen = new Map();
+  for (const by of ["xp", "ar"])
+    for (const u of await pages(`users/by/${by}`, by === "xp" ? 15000 : 10000)) {
+      const l = u.league;
+      if (l?.rank !== "z" || !(l.tr > 0) || !l.pps) continue;
+      seen.set(u.username, {
+        i: u._id, u: u.username, c: u.country || "", br: l.bestrank || "z", tr: n(l.tr, 1), a: n(l.apm, 1), p: n(l.pps, 2), vs: n(l.vs, 1),
+        gx: n(l.gxe, 2), gl: n(l.glicko), rd: n(l.rd), gp: l.gamesplayed, gw: l.gameswon, lv: level(u.xp), ar: u.ar || 0
+      });
+    }
+  if (!seen.size) throw new Error("nobody found");
+  write("scan.json", [...seen.values()]);
+});
+
 // ---------------------------------------------------------------- achievements
 
 const ACH = ["k", "category", "o", "rt", "vt", "art", "deci", "name", "object", "desc", "hidden", "nolb", "event", "event_past"];
@@ -241,6 +260,28 @@ for (const [name, t] of Object.entries(state.users))
     delete state.users[name];
   }
 write("state.json", state);
+// Everyone found with a "?" and a TR, best first, in the ladder's own shape. Profiles are fresher than the scan.
+{
+  const all = new Map((read("scan.json") || []).map((x) => [x.u, x]));
+  for (const f of fs.readdirSync(path.join(dir, "u"))) {
+    const { id, u, c, lv, ar, league: l } = read(`u/${f}`);
+    all.delete(u);
+    if (l.r === "z" && l.tr > 0 && l.p)
+      all.set(u, { i: id, u, c, br: l.br || "z", tr: n(l.tr, 1), a: n(l.a, 1), p: n(l.p, 2), vs: n(l.vs, 1), gx: n(l.gx, 2), gl: n(l.gl), rd: n(l.rd), gp: l.gp, gw: l.gw, lv, ar });
+  }
+  const list = [...all.values()].sort((a, b) => b.tr - a.tr);
+  const col = (k) => list.map((x) => x[k]);
+  write("hidden.json", {
+    at: now(),
+    u: col("u").join(" "),
+    c: list.map((x) => x.c || "--").join(""),
+    r: list.map(() => "z").join(" "),
+    br: col("br").join(" "),
+    ...Object.fromEntries(["tr", "a", "p", "vs", "gx", "gl", "rd", "gp", "gw", "lv", "ar"].map((k) => [k, col(k)])),
+    id: col("i").slice(0, 1000).join("")
+  });
+  console.log(`${list.length} players with a hidden rank`);
+}
 // Who has a full profile, with enough to list the ones that are not on the ladder
 const known = fs.readdirSync(path.join(dir, "u")).map((f) => {
   const p = read(`u/${f}`);

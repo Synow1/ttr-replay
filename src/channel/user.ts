@@ -3,11 +3,11 @@ import { esc } from "../duel";
 import type { Match, Mode, Profile, Run } from "../shape.mjs";
 import { lineChart, radar } from "./chart";
 import {
-  addRecent, column, hasLive, loadAch, loadHidden, loadHome, loadLadder, loadProfile, rowNumbers, showable, stars, stat, STATS, toggleStar, topShare,
+  addRecent, column, hasLive, loadAch, loadField, loadHome, loadLadder, loadProfile, rowNumbers, showable, stars, stat, STATS, toggleStar, topShare,
   type AchMeta, type Home, type Ladder, type Numbers, type RecordMode, type Stat
 } from "./data";
 import {
-  achValue, ago, avatar, CATEGORIES, countryName, day, duration, flag, MEDALS, minutes, MODE_NAME, mods, newsText, num, placeMark, playButton, rankBadge, replayLink, result, short, showStat, skeleton
+  achValue, ago, avatar, CATEGORIES, countryName, day, duration, flag, MEDALS, minutes, MODE_NAME, mods, newsText, num, placeMark, playButton, rankBadge, replayLink, result, short, showStat, skeleton, topText
 } from "./format";
 
 // One player: header, then tabs that fit a phone.
@@ -20,8 +20,10 @@ let lastUser = "";
 interface Ctx {
   name: string;
   p: Profile | null;
-  l: Ladder;
-  row: number; // place in the ladder - 1, or -1
+  l: Ladder; // everyone with a rank, to compare with
+  row: number; // where in the field, or -1
+  place: number; // official place, or 0
+  rd: number;
   me: Numbers | null;
   home: Home | null;
   rank: string;
@@ -34,7 +36,7 @@ export async function userPage(el: HTMLElement, raw: string, alive: () => boolea
   lastUser = name;
   // The name is there at once, so it can glide over from the list that was tapped
   el.innerHTML = `<header class="hero"><div class="hero-row">${avatar({}, "xl")}<div class="hero-name"><h1>${esc(name)}</h1><small>&nbsp;</small></div></div></header>${skeleton(4)}`;
-  const [l, home, hidden] = await Promise.all([loadLadder(), loadHome().catch(() => null), loadHidden()]);
+  const [l, home, f] = await Promise.all([loadLadder(), loadHome().catch(() => null), loadField()]);
   let p: Profile | null = null;
   try {
     p = await loadProfile(name);
@@ -42,10 +44,10 @@ export async function userPage(el: HTMLElement, raw: string, alive: () => boolea
     // the ladder row may still do
   }
   if (!alive()) return;
-  const row = l.row.get(name) ?? -1;
+  const row = f.row.get(name) ?? -1;
   if (!p && row < 0) {
     el.innerHTML = `<div class="empty"><b>${esc(name)}</b><p>${
-      hasLive() ? "이런 유저를 못 찾았어요. 닉네임을 확인해 주세요." : "미리 받아둔 목록에 없어요. 여기엔 리그 랭크가 있는 유저 전체와 각 부문 상위권이 들어 있어요."
+      hasLive() ? "이런 유저를 못 찾았어요. 닉네임을 확인해 주세요." : "미리 받아둔 목록에 없어요. 리그 랭크가 있는 유저는 전부 있지만, 랭크가 없으면 많이 플레이한 유저만 있어요."
     }</p><a class="btn" href="https://ch.tetr.io/u/${encodeURIComponent(name)}" target="_blank" rel="noopener noreferrer">공식 사이트에서 찾기 ↗</a><a class="btn" href="#/search">다시 검색</a></div>`;
     return;
   }
@@ -54,20 +56,26 @@ export async function userPage(el: HTMLElement, raw: string, alive: () => boolea
   const g = p?.league;
   const me: Numbers | null = g?.gp && g.tr > 0
     ? { tr: g.tr, a: g.a || 0, p: g.p || 0, vs: g.vs || 0, gx: g.gx, gp: g.gp, gw: g.gw, lv: p!.lv, ar: p!.ar }
-    : row >= 0 ? rowNumbers(l, row) : null;
-  const ctx: Ctx = { name, p, l, row, me, home, rank: g?.gp ? g.r : row >= 0 ? l.r[row] : "z", hiddenPlace: hidden.find((h) => h.u === name)?.place ?? 0 };
-  const c = p?.c || (row >= 0 ? l.c[row] : "");
+    : row >= 0 ? rowNumbers(f, row) : null;
+  const rank = g?.gp ? g.r : row >= 0 ? f.r[row] : "z";
+  const ctx: Ctx = {
+    name, p, l, row, me, home, rank,
+    place: g ? g.s : rank === "z" ? 0 : f.place[row],
+    rd: g?.rd || (row >= 0 ? f.rd[row] : 0),
+    hiddenPlace: rank === "z" && row >= 0 && f.r[row] === "z" ? f.place[row] : 0
+  };
+  const c = p?.c || (row >= 0 ? f.c[row] : "");
   const starred = stars().includes(name);
   const chips = [
-    `Lv ${num(p?.lv ?? l.lv[row])}`,
-    `AR ${num(p?.ar ?? l.ar[row])}`,
+    `Lv ${num(p?.lv ?? f.lv[row])}`,
+    `AR ${num(p?.ar ?? f.ar[row])}`,
     p && p.gt >= 0 ? `${short(Math.round(p.gt / 3600))}시간` : "",
     p && p.gp >= 0 ? `온라인 ${short(p.gp)}판` : ""
   ].filter(Boolean);
 
   el.innerHTML = `<header class="hero ${p?.bn ? "banner" : ""}">
       ${p?.bn ? `<img class="ban" src="https://tetr.io/user-content/banners/${esc(p.id)}.jpg?rv=${p.bn}" alt="" data-pic />` : ""}
-      <div class="hero-row">${avatar({ i: p?.id || (row >= 0 ? l.id(row) : ""), av: p?.av }, "xl")}
+      <div class="hero-row">${avatar({ i: p?.id || (row >= 0 ? f.id(row) : ""), av: p?.av }, "xl")}
         <div class="hero-name"><h1>${esc(name)}</h1><small>${flag(c)}${c ? esc(countryName(c)) : ""}${p?.sup ? ` · <i class="sup">서포터${"★".repeat(p.sup)}</i>` : ""}</small></div>
         <button class="star ${starred ? "on" : ""}" aria-pressed="${starred}" title="즐겨찾기">★</button></div>
       ${p?.title ? `<div class="title">${esc(titleText(p.title))}</div>` : ""}
@@ -116,20 +124,20 @@ function summary(el: HTMLElement, x: Ctx) {
   const { p, me, l, home } = x;
   const wide: Stat[] = ["a", "p", "vs", "app", "dss", "gx", "win", "gp"];
   const g = p?.league;
-  const place = g ? g.s : x.row + 1;
+  const { place } = x;
   const r = x.rank;
   const info = r !== "z" ? home?.ranks[r] : undefined;
   let league = `<section class="card"><h2>테트라 리그</h2><p class="note">이번 시즌 리그 기록이 없어요.</p></section>`;
   if (me) {
     const where = r === "z"
-      ? x.hiddenPlace ? `예상 세계 ≈${x.hiddenPlace}위 <small>공식 순위 없음</small>` : `<small>${(g?.gp ?? 0) < 10 ? `배치 ${g?.gp ?? 0}/10` : "공식 순위 없음"}</small>`
-      : `세계 <b>#${num(place)}</b>${g && g.sl > 0 ? ` · ${flag(p!.c)}<b>#${num(g.sl)}</b>` : ""} <small>상위 ${pct((place / l.size) * 100)}</small>`;
+      ? x.hiddenPlace ? `예상 세계 ≈${num(x.hiddenPlace)}위 <small>공식 순위 없음</small>` : `<small>${(g?.gp ?? 0) < 10 ? `배치 ${g?.gp ?? 0}/10` : "공식 순위 없음"}</small>`
+      : `세계 <b>#${num(place)}</b>${g && g.sl > 0 ? ` · ${flag(p!.c)}<b>#${num(g.sl)}</b>` : ""} <small>${topText((place / l.size) * 100)}</small>`;
     league = `<section class="card"><h2>테트라 리그 ${g?.dc ? `<i class="warn">오래 쉬어서 점수 하락 중</i>` : ""}</h2>
       <div class="league">${rankBadge(r, true)}<div><b class="tr">${num(me.tr, g ? 1 : 0)}</b><i class="unit">TR</i><div class="where">${where}</div></div></div>
-      ${r === "z" && (g?.gp ?? 0) >= 10 ? `<p class="note">랭크가 ?인 건 레이팅 오차(±${Math.round(g!.rd)})가 100보다 커서예요. 몇 판 하면 다시 나와요.</p>` : nextRank(x)}
+      ${r === "z" && me.gp >= 10 ? `<p class="note">랭크가 ?인 건 레이팅 오차(±${Math.round(x.rd)})가 100보다 커서예요. 몇 판 하면 다시 나와요.</p>` : nextRank(x)}
       <div class="stats">${wide.map((k) => {
         const v = stat(me, k);
-        return `<div><small>${STATS[k].label}</small><b>${showStat(k, v)}</b><em>${v ? `상위 ${pct(topShare(l, k, v))}` : ""}</em></div>`;
+        return `<div><small>${STATS[k].label}</small><b>${showStat(k, v)}</b><em>${v ? `${topText(topShare(l, k, v))}` : ""}</em></div>`;
       }).join("")}</div>
       ${g ? `<p class="note">Glicko ${num(g.gl)} ± ${Math.round(g.rd)}${g.br && g.br !== "z" ? ` · 최고 랭크 ${g.br.toUpperCase()}` : ""} · ${num(g.gp)}판 ${num(g.gw)}승</p>` : ""}
     </section>
@@ -153,8 +161,6 @@ function summary(el: HTMLElement, x: Ctx) {
   }
   void fillTop(el);
 }
-
-export const pct = (v: number) => `${v < 0.1 ? v.toFixed(3) : v < 10 ? v.toFixed(1) : Math.round(v)}%`;
 
 function nextRank(x: Ctx): string {
   const order = ["d", "d+", "c-", "c", "c+", "b-", "b", "b+", "a-", "a", "a+", "s-", "s", "s+", "ss", "u", "x", "x+"];
