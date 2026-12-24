@@ -1,3 +1,4 @@
+import { identicon } from "./identicon";
 import { APP } from "./app";
 import { gunzipSync, strFromU8 } from "fflate";
 import { DIRECTORY_GZ_B64 } from "./directory_data";
@@ -103,8 +104,10 @@ export function estimatedPlace(all: DirectoryPlayer[], p: DirectoryPlayer): numb
   return place;
 }
 
+/** `av` 0 means that the player has no picture; leave it out when that is not known. */
 export function getAvatarUrl(p: { id: string; av?: number }): string {
   if (!p.id) return "";
+  if (p.av === 0) return identicon(p.id);
   const base = `https://tetr.io/user-content/avatars/${encodeURIComponent(p.id)}.jpg`;
   return p.av ? `${base}?rv=${p.av}` : base;
 }

@@ -40,7 +40,7 @@ async function page(template, script, styles) {
   });
   return fs
     .readFileSync(path.join(root, template), "utf8")
-    .replace("__ICON__", () => `data:image/png;base64,${fs.readFileSync(path.join(root, "assets/icon-64.png")).toString("base64")}`)
+    .replace("__ICON__", () => `data:image/svg+xml;base64,${fs.readFileSync(path.join(root, "assets/icon.svg")).toString("base64")}`)
     .replace("<!--__INLINE_CSS__-->", () => `<style>${css.outputFiles[0].text}</style>`)
     .replace("<!--__INLINE_JS__-->", () => `<script>${js.outputFiles[0].text}</script>`);
 }

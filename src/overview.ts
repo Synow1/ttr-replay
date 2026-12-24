@@ -23,7 +23,7 @@ export const rankBadge = (rank: string) => {
   return `<span class="rank-badge num" style="color:${st.fg};background:${st.bg};border-color:${st.border}">${st.label}</span>`;
 };
 export const picture = (p: ReplayUser) =>
-  BUNDLED || p.id === "solo" ? "" : `<span class="face"><img src="${esc(getAvatarUrl(p))}" alt="" decoding="async" onerror="this.parentNode.remove()" /></span>`;
+  BUNDLED || p.id === "solo" ? "" : `<span class="face"><img src="${esc(getAvatarUrl(p))}" alt="" decoding="async" data-who="${esc(p.id)}" /></span>`;
 export const trText = (s: Standing) => Math.round(s.tr).toLocaleString();
 
 const time = (ms: number, digits = 0) => {

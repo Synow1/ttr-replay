@@ -52,9 +52,8 @@
 - 빌드: `cd android && ./gradlew assembleDebug`. 테스트: 기기나 에뮬레이터를 연결하고 `bash test-on-device.sh`(GitHub Actions의 `Android app`이 `android/`가 바뀔 때마다 돌린다).
 - 배포용은 `TTR_KEYSTORE`, `TTR_KEY_PASS`를 주고 `./gradlew assembleRelease`. 키가 바뀌면 덮어 설치가 안 되고, `versionCode`를 올려야 업데이트된다.
 
-- 리플레이는 테트리오 화면으로 열린다. 그동안 버튼은 숨고 뒤로 가기 한 번에 돌아온다.
+- 리플레이는 테트리오 화면으로 열린다(그게 이 앱의 재생 버튼 기본값). 그동안 버튼은 숨고 뒤로 가기 한 번에 돌아온다.
 - 새 버전이 나오면 홈에 업데이트 버튼이 뜬다. 설치 파일은 `app/ttr-mobile.apk`, 알림 내용은 `app/version.json`. 버전 번호가 올라가야 버튼이 뜬다.
-- 아이콘은 `node android/icon/make.cjs`로 그린다.
 
 ## 배포
 `main`에 푸시하거나 6시간마다 `.github/workflows/pages.yml`이 빌드해서 GitHub Pages에 올린다. 랭킹은 6시간마다 새로 받고, 푸시 때는 사이트에 올라가 있는 `directory.json`이 6시간 안쪽이면 그대로 쓴다. 랭킹을 못 받으면 레포에 들어 있는 `src/directory_data.ts`로 빌드한다.

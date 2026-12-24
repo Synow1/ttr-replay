@@ -47,7 +47,7 @@ const abc = (a: number, p: number, vs: number) => `${num(a, 1)} APM · ${p.toFix
 function podium(items: Item[]): string {
   return `<ol class="podium">${items
     .map(
-      (o, i) => `<li class="pod p${i + 1}" style="--c:${getRankStyle(o.tint || "z").fg}">${o.pic.i ? `<img class="glow" src="${esc(getAvatarUrl({ id: o.pic.i, av: o.pic.av }))}" alt="" data-pic />` : ""}
+      (o, i) => `<li class="pod p${i + 1}" style="--c:${getRankStyle(o.tint || "z").fg}">${o.pic.i ? `<img class="glow" src="${esc(getAvatarUrl({ id: o.pic.i, av: o.pic.av }))}" alt="" data-pic data-who="${esc(o.pic.i)}" />` : ""}
       <a href="${link(o.pic.u)}"><span class="place">${o.place}</span>${avatar(o.pic, "lg")}<b class="name">${flag(o.c)}${esc(o.pic.u)}${o.star ? `<i class="fav">★</i>` : ""}</b>
       <span class="val"><b>${o.value}</b>${o.unit ? `<small>${o.unit}</small>` : ""}</span><small class="sub">${o.sub}</small>${o.badge ?? ""}</a>${o.extra ?? ""}</li>`
     )

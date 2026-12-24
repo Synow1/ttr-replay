@@ -39,6 +39,7 @@ import {
   type PlayerCanvasSlot,
   type RenderSettings
 } from "./renderer";
+import { noPicture } from "./identicon";
 import { boardFumen } from "./fumen";
 import { duelRows, namesRow, type DuelRow } from "./duel";
 import { MatchIntro } from "./intro";
@@ -1134,12 +1135,16 @@ class ReplayViewerApp {
 
   /** Profile picture; nothing where pictures cannot be shown (see #probePictures). */
   #renderAvatarHtml(p: { id: string; av?: number }): string {
-    return BUNDLED || !p.id ? "" : `<div class="avatar-box"><img src="${escHtml(getAvatarUrl(p))}" alt="" loading="lazy" decoding="async" onerror="this.remove()" /></div>`;
+    return BUNDLED || !p.id ? "" : `<div class="avatar-box"><img src="${escHtml(getAvatarUrl({ id: p.id, av: p.av || undefined }))}" alt="" loading="lazy" decoding="async" data-who="${escHtml(p.id)}" /></div>`;
   }
 
   /** Pictures come from tetr.io; the lists make room for them only once one has loaded. */
   #probePictures() {
     if (BUNDLED) return;
+    window.addEventListener("error", (e) => {
+      const t = e.target;
+      if (t instanceof HTMLImageElement && "who" in t.dataset) noPicture(t);
+    }, true);
     const probe = new Image();
     probe.onload = () => document.documentElement.classList.add("pics");
     probe.src = getAvatarUrl({ id: "5e9d4eec530bc13f9fdcd2c0" });

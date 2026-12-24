@@ -62,7 +62,7 @@ export function rankBadge(r: string, big = false): string {
 
 /** Profile picture. Without one a plain block mark stands in; while no pictures load at all, nothing is shown. */
 export function avatar(p: { i?: string; av?: number }, cls = ""): string {
-  const pic = p.i ? `<img src="${esc(getAvatarUrl({ id: p.i, av: p.av }))}" alt="" loading="lazy" decoding="async" data-pic />` : "";
+  const pic = p.i ? `<img src="${esc(getAvatarUrl({ id: p.i, av: p.av }))}" alt="" loading="lazy" decoding="async" data-pic data-who="${esc(p.i)}" />` : "";
   return `<span class="ava ${cls}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h6v6h6v6H3v-6h6z"/></svg>${pic}</span>`;
 }
 

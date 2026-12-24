@@ -218,7 +218,7 @@ export function parseReplayJSON(raw: any): ParsedReplay {
           id: String(u.id),
           username: String(u.username || "unknown"),
           country: String(u.country || ""),
-          av: safeNum(u.avatar_revision) || undefined
+          av: "avatar_revision" in u ? safeNum(u.avatar_revision) : undefined
         });
       }
     }

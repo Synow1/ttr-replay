@@ -1,4 +1,5 @@
 import { APP } from "../app";
+import { noPicture } from "../identicon";
 import { getAvatarUrl } from "../directory";
 import { boardPage, BOARDS } from "./lists";
 import { achOnePage, achPage, homePage, leaguePage, PAD, searchPage, vsPage } from "./pages";
@@ -152,10 +153,11 @@ addEventListener("scroll", () => {
   const top = trail[trail.length - 1];
   if (top) top.y = scrollY;
 }, { passive: true });
-// Pictures that do not exist leave the initials behind them
+// Players without a picture get the pattern TETR.IO gives them; other pictures that do not exist go
 addEventListener("error", (e) => {
   const t = e.target;
   if (t instanceof HTMLImageElement && "pic" in t.dataset) {
+    if (noPicture(t)) return;
     if (t.className === "ban") // no banner after all
       t.parentElement?.classList.remove("banner");
     t.remove();
