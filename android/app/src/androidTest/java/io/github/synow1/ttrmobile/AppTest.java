@@ -490,7 +490,7 @@ public class AppTest {
         float[] z = middle("ccw");
         for (String who : new String[]{"page", "app"}) {
             tap(z[0], z[1], "KeyZ");
-            if (who.equals("page")) in.runOnMainSync(() -> app.game.evaluateJavascript(busy, null));
+            if (who.equals("page")) in.runOnMainSync(() -> app.game.evaluateJavascript("new Image().src='https://ads.example.com/a.png';new Image().src='https://tetr.io/b.png';" + busy, null));
             else in.runOnMainSync(() -> SystemClock.sleep(1500));
             SystemClock.sleep(3000);
             int found = 0;
@@ -498,6 +498,10 @@ public class AppTest {
                 android.util.Log.i("TTRTEST", "stall " + who + ": " + Stalls.line(o));
                 if (o.getLong("ms") < 1000) continue; // the emulator has small ones of its own
                 assertEquals(who, o.getString("who"));
+                if (who.equals("page")) {
+                    assertEquals(1, o.getInt("out")); // not the one from tetr.io
+                    assertEquals("ads.example.com", o.getString("host"));
+                }
                 found++;
             }
             assertEquals(1, found);

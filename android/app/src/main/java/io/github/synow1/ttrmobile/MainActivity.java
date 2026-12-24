@@ -346,6 +346,12 @@ public final class MainActivity extends Activity {
             }
 
             @Override
+            public WebResourceResponse shouldInterceptRequest(WebView w, WebResourceRequest r) {
+                stalls.fetching(r.getUrl().getHost());
+                return null; // everything loads as it would
+            }
+
+            @Override
             public void onReceivedError(WebView w, WebResourceRequest r, WebResourceError e) {
                 if (r.isForMainFrame()) offline(w, r.getUrl().toString());
             }
