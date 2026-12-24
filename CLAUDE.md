@@ -24,7 +24,7 @@ TETR.IO 순위·프로필(첫 화면)과 리플레이 뷰어. https://synow1.git
 
 ## 헷갈리기 쉬운 것
 - 앱은 배포된 사이트를 그대로 띄운다. 사이트를 고치면 앱도 바로 바뀌고, `window.TTRApp`의 모양을 바꾸면 이미 깔린 앱이 깨진다.
-- 서명 키는 레포에 없다. 사용자가 가지고 있다.
+- 서명 키는 이 레포에 없고, 넣지도 않는다(공개 레포).
 - `index.html`이 뷰어(`dist/watch.html`), `channel.html`이 첫 화면(`dist/index.html`)이다.
 - 봇이 `archive/`를 커밋하므로 푸시 전에 `git pull --rebase`.
 - `data/`, `directory.json`은 커밋하지 않는다. 로컬에 없으면 `PROFILE_BUDGET=60 npm run sync:channel`(8분쯤, 백그라운드로).
