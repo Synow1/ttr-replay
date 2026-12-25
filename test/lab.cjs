@@ -1,0 +1,148 @@
+// What the page tests (test/ui*.cjs) share: the built site on a server of its own, a phone or a PC to open it with,
+// pictures in place of tetr.io's (it refuses automated browsers), and a stand-in for the Android app.
+//
+//   const lab = await require("./lab.cjs")("ui_home");       serves dist/; a second argument is a site to test instead
+//   const { page, context, app } = await lab.open("u/newcomer", { app: true });
+//   lab.check(await page.isVisible(".tabs"), "no tabs");      goes on after a failure and reports it at the end
+//   await lab.shot(page, "newcomer");                         <temp>/ttr-ui/ui_home_newcomer.png
+//   await lab.done("home at two sizes");                      prints the result and ends the process
+//
+// open(route, options): size [w, h] (default a Galaxy S24, 384x780; PHONE, PC), app (inside the Android app),
+//   context (more options for the browser), before (async (context) => …, to set up routes before the page opens).
+//   A page error or console.error counts as a failure, unless `quiet` is given.
+// app.answers: path of the API -> data, change it to have the player play on; app.fail: a pattern of paths that get no
+//   answer, as without a connection; app.calls: what was asked for; app.log(): calls to window.TTRApp.
+const { chromium } = require("playwright");
+const http = require("http");
+const fs = require("fs");
+const os = require("os");
+const path = require("path");
+const dist = path.join(__dirname, "../dist");
+const PHONE = [384, 780];
+const PC = [1280, 800];
+const TYPES = { ".html": "text/html", ".json": "application/json", ".css": "text/css", ".woff2": "font/woff2", ".png": "image/png" };
+
+module.exports = async (name, url) => {
+  const shots = path.join(os.tmpdir(), "ttr-ui");
+  fs.mkdirSync(shots, { recursive: true });
+  const server = http.createServer((q, r) => {
+    const f = path.join(dist, decodeURIComponent(q.url.split("?")[0]).replace(/\/$/, "/index.html"));
+    if (!f.startsWith(dist) || !fs.existsSync(f)) return r.writeHead(404).end();
+    r.writeHead(200, { "Content-Type": TYPES[path.extname(f)] || "application/octet-stream" });
+    fs.createReadStream(f).pipe(r);
+  });
+  if (!url) await new Promise((ok) => server.listen(0, "127.0.0.1", ok));
+  const base = url || `http://127.0.0.1:${server.address().port}/`;
+  const proxy = process.env.HTTPS_PROXY ? { server: process.env.HTTPS_PROXY, bypass: "127.0.0.1" } : undefined;
+  const browser = await chromium.launch({ proxy });
+  const bad = [];
+
+  const lab = {
+    base,
+    browser,
+    check: (ok, what) => void (ok || bad.push(what)),
+    shot: (page, what) => page.screenshot({ path: path.join(shots, `${name}_${what}.png`) }),
+    async open(route, { size = PHONE, app: inApp = false, context: more = {}, before, quiet = false } = {}) {
+      const small = size[0] < 700;
+      const context = await browser.newContext({
+        viewport: { width: size[0], height: size[1] }, hasTouch: small, isMobile: small, locale: "ko-KR", timezoneId: "Asia/Seoul",
+        ...(inApp ? { userAgent: "Mozilla/5.0 (Linux; Android 16) Chrome/143.0.0.0 Mobile Safari/537.36 TTRMobile/1.13" } : {}), ...more
+      });
+      await context.route("https://tetr.io/**", (r) => r.fulfill({ contentType: "image/svg+xml", body: picture(r.request().url()) }));
+      const app = inApp ? await asApp(context) : null;
+      await before?.(context);
+      const page = await context.newPage();
+      if (!quiet) {
+        page.on("pageerror", (e) => bad.push(`${route || "home"}: ${e.message}`));
+        page.on("console", (m) => m.type() === "error" && !/Failed to load/.test(m.text()) && bad.push(`${route || "home"}: ${m.text()}`));
+      }
+      if (app) app.log = () => page.evaluate(() => window.appLog);
+      if (route !== undefined) await page.goto(`${base}#/${route}`);
+      return { page, context, app };
+    },
+    async done(what) {
+      await browser.close();
+      server.close();
+      console.log(bad.length ? bad.map((x) => `${name}: ${x}`).join("\n") : `${name}: ${what} OK (${shots})`);
+      process.exit(bad.length ? 1 : 0);
+    }
+  };
+  return lab;
+};
+Object.assign(module.exports, { PHONE, PC });
+
+/** A plain figure, in a colour of its own for every player. */
+function picture(url) {
+  let n = 0;
+  for (const c of url.split("?")[0]) n = (n * 31 + c.charCodeAt(0)) >>> 0;
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256"><rect width="256" height="256" fill="hsl(${n % 360} 45% 45%)"/><circle cx="128" cy="100" r="46" fill="#ddd"/><rect x="48" y="160" width="160" height="110" rx="50" fill="#ddd"/></svg>`;
+}
+
+/** As inside the Android app: window.TTRApp, and live lookups that answer one a second. */
+async function asApp(context) {
+  await context.addInitScript(() => {
+    const log = (window.appLog = []);
+    window.TTRApp = {
+      version: () => 14, play: (...a) => log.push(["play", ...a]), update: () => log.push(["update"]),
+      saveStart: (n, m) => !!log.push(["save", n, m]), savePart: () => true, saveEnd: (good) => good
+    };
+  });
+  const app = { answers: players(), fail: null, calls: [] };
+  let line = Promise.resolve();
+  await context.route("**/live/api/**", (r) => {
+    const p = r.request().url().split("/live/api/")[1];
+    app.calls.push(p);
+    line = line.then(() => new Promise((ok) => setTimeout(ok, 1000))).then(() => {
+      if (app.fail?.test(p)) return r.fulfill({ json: { success: false } }); // what the app says without a connection
+      if (p in app.answers) return r.fulfill({ json: { success: true, data: app.answers[p] } });
+      return r.fulfill({ json: { success: false, error: { msg: "No such user!" } } });
+    }).catch(() => {}); // the page has closed
+  });
+  return app;
+}
+
+/** Two invented players: `newcomer` in the placement games (6/10), `veteran` with a rank. Neither is on the ladder. */
+function players() {
+  const HOUR = 3600000;
+  const now = Date.now();
+  const ts = (hours) => new Date(now - hours * HOUR).toISOString();
+  const out = {};
+  const add = ({ id, username, country, league, best, flow, matches, runs }) => {
+    const solo = (ms, i, hours) => ({
+      replayid: `${id.slice(-4)}40a${String(i).padStart(5, "0")}`, stub: hours > 24 * 20, ts: ts(hours),
+      results: { stats: { finaltime: ms, piecesplaced: 102, inputs: 320 + i, finesse: { perfectpieces: 90 - (i % 9) } }, aggregatestats: { pps: 102000 / ms } }
+    });
+    const times = Array.from({ length: runs }, (_, i) => [best + ((i * 7919) % 6000) * (i === 3 ? 0 : 1), 2 + i * 5]); // [ms, hours ago]
+    out[`users/${username}`] = { _id: id, username, country, role: "user", ts: ts(24 * 200), xp: 250000, avatar_revision: 7, ar: 31, gamesplayed: 70, gameswon: 41, gametime: 7200 * 9 };
+    out[`users/${id}/summaries`] = { league, "40l": { rank: 6910, rank_local: 500, record: solo(best, 3, 17) }, blitz: { rank: -1, rank_local: -1, record: null }, achievements: [] };
+    out[`users/${id}/summaries/league`] = league;
+    out[`labs/leagueflow/${id}`] = { startTime: now - 40 * 24 * HOUR, points: flow.map((tr, i) => [i * 24 * HOUR, 1, tr, tr]) };
+    // As TETR.IO sends it: not in order of time, and hardly any marked as a best
+    out[`labs/scoreflow/${id}/40l`] = { startTime: now - 60 * 24 * HOUR, points: times.map(([ms, h], i) => [60 * 24 * HOUR - h * HOUR, i === 3 ? 1 : 0, -ms]) };
+    out[`users/${id}/records/40l/recent?limit=25`] = { entries: times.slice(0, 25).map(([ms, h], i) => solo(ms, i, h)) };
+    out[`news/user_${id}?limit=15`] = { news: [{ type: "personalbest", ts: ts(17), data: { username, gametype: "40l", result: best, replayid: "" } }] };
+    out[`users/${id}/records/league/recent?limit=25`] = {
+      entries: Array.from({ length: matches }, (_, i) => {
+        const won = i % 3 !== 1;
+        const foe = { id: `f0e0000000000000000000${String(i % 5).padStart(2, "0")}`, username: `rival_${i % 5}` };
+        const side = (who, wins, k) => ({ ...who, wins, stats: { apm: 40 * k + i, pps: 1.6 * k, vsscore: 85 * k + i } });
+        const at = (tr, rank) => ({ glicko: 1500, rd: 80, tr, rank, placement: null });
+        const mine = league.tr > 0 ? [at(league.tr - 30, league.rank), at(league.tr, league.rank)] : [at(-1, "z"), at(-1, "z")];
+        return {
+          replayid: `${id.slice(-4)}1ea${String(i).padStart(5, "0")}`, stub: i > 15, ts: ts(3 + i * 20),
+          results: { leaderboard: [side({ id, username }, won ? 5 : i % 5, 1), side(foe, won ? i % 5 : 5, 1.1)] },
+          extras: { result: won ? "victory" : "defeat", league: { [id]: mine, [foe.id]: i % 5 === 4 ? [null, null] : [at(9000 + i * 400, "b+"), at(8980 + i * 400, "b+")] } }
+        };
+      })
+    };
+  };
+  add({
+    id: "5e9d4eec530bc13f9fdcd2c1", username: "newcomer", country: "KR", best: 32467, runs: 60, matches: 6, flow: [],
+    league: { gamesplayed: 6, gameswon: 4, tr: -1, gxe: -1, glicko: -1, rd: -1, rank: "z", bestrank: "z", standing: -1, standing_local: -1, apm: 40.44, pps: 1.62, vs: 86.6, past: {} }
+  });
+  add({
+    id: "5e9d4eec530bc13f9fdcd2c2", username: "veteran", country: "GB-ENG", best: 24210, runs: 400, matches: 25, flow: Array.from({ length: 40 }, (_, i) => 12500 + i * 10 + (i % 4) * 60),
+    league: { gamesplayed: 412, gameswon: 215, tr: 13010.4, gxe: 61.2, glicko: 1712, rd: 64, rank: "a+", bestrank: "s-", standing: 9120, standing_local: 88, apm: 52.1, pps: 1.94, vs: 109.3, percentile_rank: "a+", next_rank: "s-", next_at: 8000, prev_rank: "a", prev_at: 9900, past: {} }
+  });
+  return out;
+}

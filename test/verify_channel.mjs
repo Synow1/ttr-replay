@@ -24,6 +24,27 @@ const p = shapeProfile(
 );
 const d0 = Math.floor(start / 86400000);
 assert.deepEqual(p.flow, [[d0, 95], [d0 + 1, 130]], "one TR a day, after its last match");
+// Days are Korean ones: five to midnight and five past it, there
+const night = Date.UTC(2026, 0, 1, 14, 55);
+const solos = { startTime: night, points: [[0, 0, -31000], [600000, 0, -29000], [700000, 0, -30000], [-86400000, 1, -33000]] }; // as it comes: in no order, hardly any marked
+const match = (mine, theirs, result) => ({
+  replayid: "r", ts: "2026-01-01T00:00:00Z", results: { leaderboard: [{ id: "o", username: "foe", wins: 3, stats: {} }, { id: "x", username: "5han", wins: 5, stats: {} }] },
+  extras: { result, league: { x: mine, o: theirs } }
+});
+const at = (tr, rank) => ({ tr, rank });
+const q = shapeProfile(
+  {
+    u, s, news: null, score: solos, flow: { startTime: night, points: [[0, 1, 100, 90], [600000, 1, 120, 90]] },
+    recent: { entries: [match([at(900.04, "a"), at(950, "a")], [at(1200, "s"), at(1150, "s")], "victory"), match([at(-1, "z"), at(16000, "s")], [null, null], "victory"), { ...match(), extras: {} }] }
+  },
+  "2026-01-02T00:00Z"
+);
+assert.deepEqual(q.runs, [[night - 86400000, 33000], [night, 31000], [night + 600000, 29000], [night + 700000, 30000]], "every run, in order");
+assert.deepEqual(q.pbs, [[d0 - 1, 33000], [d0, 31000], [d0 + 1, 29000]], "each time the best got better");
+assert.deepEqual(q.flow, [[d0, 100], [d0 + 1, 120]]);
+assert.deepEqual(q.recent.map((m) => [m.tr, m.ot]), [[[900, 950], [1200, "s"]], [[null, 16000], null], [null, null]], "no TR during placement games");
+assert.equal(shapeProfile({ u, s, flow: null, recent: null, news: null, score: { startTime: 0, points: Array.from({ length: 1200 }, (_, i) => [i, 0, -40000]) } }, "").runs.length, 1000);
+
 assert.equal(p.modes.zenith.cur, null);
 assert.ok(p.modes.zenith.best.v > 0);
 assert.equal(p.league.tr, Number(s.league.tr.toFixed(2)));
@@ -37,7 +58,7 @@ for (let x = 0, l = 0; x < 1e9; x = x * 1.5 + 100) assert.ok(level(x) >= l && (l
 globalThis.window = globalThis;
 globalThis.document ??= {};
 const out = await esbuild.build({
-  stdin: { contents: 'export * from "./src/channel/format"; export { topShare, stat } from "./src/channel/data"; export { winChance } from "./src/channel/pages"; export { estimatedPlace } from "./src/directory";', resolveDir: root },
+  stdin: { contents: 'export * from "./src/channel/format"; export { topShare, stat, loadRuns, loadProfile } from "./src/channel/data"; export { winChance } from "./src/channel/pages"; export { estimatedPlace } from "./src/directory";', resolveDir: root },
   bundle: true, format: "esm", write: false, logLevel: "error"
 });
 const m = await import(`data:text/javascript;base64,${Buffer.from(out.outputFiles[0].text).toString("base64")}`);
@@ -46,6 +67,8 @@ assert.equal(m.duration(62345), "1:02.345");
 assert.equal(m.duration(65000, 0), "1:05");
 assert.equal(m.short(12345), "1.2만");
 assert.equal(m.result("blitz", 1833417), "1,833,417점");
+const how = (res, a, b) => m.outcome({ res, me: [a], op: [b] });
+assert.deepEqual([how("victory", 5, 3), how("dqdefeat", 2, 0), how("nocontest", 1, 0), how("", 1, 1), how("", 3, 5)], ["win", "loss", "none", "none", "loss"]);
 assert.equal(m.achValue({ vt: 3, name: "" }, -13760, null), "13.760");
 assert.ok(!m.newsText(["leaderboard", "", { username: "<b>", gametype: "40l", rank: 1, result: 1 }]).includes("<b><"), "names are escaped");
 const [a, b] = [{ gl: 2000, rd: 60 }, { gl: 1800, rd: 60 }];
@@ -60,4 +83,28 @@ const who = (id, tr, s = 0) => ({ id, tr, s, r: s ? "x" : "z" });
 const all = [who("a", 99), who("b", 98), who("p1", 90, 1), who("p2", 80, 2), who("c", 75), who("e", 74), who("p3", 70, 3), who("d", 65), who("p4", 60, 4), who("low", 10)];
 assert.deepEqual(["a", "b", "c", "e", "d", "low", "p1"].map((id) => m.estimatedPlace(all, all.find((x) => x.id === id))), [1, 2, 3, 4, 5, 0, 0]);
 assert.deepEqual([who("x", 95), who("y", 95)].map((p, _, two) => m.estimatedPlace([...two, who("p1", 90, 1)], p)), [1, 2], "a tie still gives two places");
-console.log("channel: records, profiles, levels, formats, win chance, estimated places OK");
+
+// Live lookups: what TETR.IO does not have is not the same as what could not be asked
+globalThis.localStorage = { getItem: (k) => (k === "ttr_viewer_ch_proxy_v1" ? "https://relay" : null), setItem() {} };
+let answer;
+globalThis.fetch = async (url) => {
+  if (!url.startsWith("https://relay/")) throw new Error("offline");
+  return Response.json(answer(url.split("/api/")[1]));
+};
+answer = (p) => (p === "users/x/records/40l/recent?limit=25" ? { success: true, data: { entries: [s["40l"].record, { ...s["40l"].record, stub: true }] } } : { success: false });
+const runs = await m.loadRuns("x");
+assert.deepEqual([runs.length, runs[0].v, runs[1].r], [2, solo.v, ""]);
+await assert.rejects(m.loadRuns("y"), "no answer");
+const look = () => m.loadProfile("someone", () => true);
+await assert.rejects(look(), "no answer");
+answer = () => ({ success: false, error: { msg: "Too many requests" } });
+await assert.rejects(look(), "too busy");
+answer = () => ({ success: false, error: { msg: "No such user! Either you mistyped something, or the account no longer exists." } });
+assert.equal(await look(), null);
+// The matches do not come, and nothing older is there: said so, and the rest is still there
+answer = (p) => (p === "users/someone" ? { success: true, data: { ...u, username: "someone" } } : /recent/.test(p) ? { success: false } : { success: true, data: /summaries/.test(p) ? s : null });
+const stages = [];
+const got = await m.loadProfile("someone", (x) => stages.push([...x.missing].join()));
+assert.deepEqual([[...got.failed], got.lost, got.busy, got.p.league.tr], [["recent"], true, false, p.league.tr]);
+assert.deepEqual(stages, ["sum,recent,flow,pbs,news", "recent,flow,pbs,news", "flow,pbs,news", "pbs,news", "news"]);
+console.log("channel: records, profiles, levels, formats, win chance, estimated places, lookups OK");
