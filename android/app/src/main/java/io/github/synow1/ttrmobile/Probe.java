@@ -149,15 +149,15 @@ final class Probe {
             else if (key.equals("ts")) t.from = (long) r.nextDouble();
             else if (key.equals("dur")) took = (long) r.nextDouble();
             else if (key.equals("tdur")) t.cpu = (long) r.nextDouble();
-            else if (key.equals("args") && "thread_name".equals(t.name) && r.peek() == JsonToken.BEGIN_OBJECT) {
+            else if (key.equals("args") && r.peek() == JsonToken.BEGIN_OBJECT) { // comes before the entry's own name
                 r.beginObject();
-                while (r.hasNext()) if (r.nextName().equals("name")) called = r.nextString(); else r.skipValue();
+                while (r.hasNext()) if (r.nextName().equals("name") && r.peek() == JsonToken.STRING) called = r.nextString(); else r.skipValue();
                 r.endObject();
             } else r.skipValue();
         }
         r.endObject();
         String thread = pid + "/" + tid;
-        if (called != null) names.put(thread, called);
+        if (called != null && "thread_name".equals(t.name)) names.put(thread, called);
         if (kind.equals("M")) return;
         t.to = t.from + took;
         newest[0] = Math.max(newest[0], t.to);
