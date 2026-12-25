@@ -24,6 +24,13 @@ export async function mapPage(el: HTMLElement, query: URLSearchParams, alive: ()
       <form class="map-find"><input type="search" placeholder="닉네임으로 찾기" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="지도에서 닉네임 찾기" /></form></div>
     <div class="map-side">${GROUPS.map(([g], i) => `<button data-g="${i}" style="--c:${g === "?" ? UNRANKED : getRankStyle(g.toLowerCase()).fg}" aria-pressed="false">${g}</button>`).join("")}</div>
     <div class="map-card" hidden></div><p class="map-hint">벌려서 확대,<br />점을 눌러서 보기</p></div>`;
+  // Enter may come before the players do; it then counts once they are there
+  let sent = false;
+  let search = () => void (sent = true);
+  el.querySelector(".map-find")!.addEventListener("submit", (e) => {
+    e.preventDefault();
+    search();
+  });
   const [l, ranked] = await Promise.all([loadField(), loadLadder()]);
   if (!alive()) return;
   const gl = el.querySelector<HTMLCanvasElement>(".map-gl")!;
@@ -160,6 +167,7 @@ export async function mapPage(el: HTMLElement, query: URLSearchParams, alive: ()
       // the pointer is already gone
     }
     if (!down.size) moved = 0;
+    map.hold();
     down.set(e.pointerId, spot(e));
   });
   ink.addEventListener("pointermove", (e) => {
@@ -222,15 +230,15 @@ export async function mapPage(el: HTMLElement, query: URLSearchParams, alive: ()
     return true;
   };
   const input = el.querySelector<HTMLInputElement>(".map-find input")!;
-  el.querySelector(".map-find")!.addEventListener("submit", (e) => {
-    e.preventDefault();
+  search = () => {
     const q = input.value.trim().toLowerCase();
     if (!q) return;
     input.blur();
     if (find(q)) return;
     hint.hidden = false;
     hint.textContent = `${q}: 랭크 있는 유저 중에 없어요`;
-  });
+  };
   const u = query.get("u");
-  if (u) find(u);
+  if (sent) search();
+  else if (u) find(u);
 }

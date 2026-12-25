@@ -86,8 +86,10 @@ const PIXEL = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQ
     check(clear > 20, "the card covers the axis numbers");
     // Map: find, pinch, tap
     await p.goto(`${base}#/map`);
+    await p.waitForSelector(".map-card", { state: "hidden" }); // the page before it has gone
     await p.fill(".map-find input", "turtle");
     await p.keyboard.press("Enter");
+    await p.waitForFunction(() => document.querySelector(".map-card").textContent.includes("turtle")).catch(() => check(false, "the map did not find turtle"));
     await p.waitForTimeout(1300);
     const cdp = await c.newCDPSession(p);
     const touch = (type, pts) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: pts.map(([x, y], id) => ({ x, y, id })) });
@@ -101,7 +103,8 @@ const PIXEL = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQ
     await touch("touchEnd", []);
     await p.touchscreen.tap(mx, my);
     await p.waitForTimeout(300);
-    check((await p.textContent(".map-card")).includes("turtle"), "tapping the found player did not pick them");
+    const tapped = await p.textContent(".map-card");
+    check(tapped.includes("turtle"), `tapping the found player picked "${tapped.slice(0, 40)}"`);
     // An old link goes to the viewer, and a match plays there
     const v = await open(c, "viewer");
     await v.goto(`${base}#R:${match.split(":")[1]}`);
@@ -212,6 +215,11 @@ const PIXEL = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQ
     await p.fill("input[type=search]", "vexs");
     await p.keyboard.press("Enter");
     await p.waitForURL(/#\/u\/vexsery$/, { timeout: 15000 }).catch(() => bad.push(`slow: Enter while loading led to ${p.url()}`));
+    await p.goto("about:blank");
+    await p.goto(`${base}#/map`);
+    await p.fill(".map-find input", "turtle");
+    await p.keyboard.press("Enter");
+    await p.waitForFunction(() => document.querySelector(".map-card")?.textContent.includes("turtle"), null, { timeout: 15000 }).catch(() => bad.push(`slow: Enter on the loading map led to ${p.url()}`));
   };
 
   await Promise.all([inApp(), slow(), look([320, 568]), look([390, 844]), look([1280, 800]), use()]);

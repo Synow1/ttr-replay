@@ -264,6 +264,11 @@ export class LadderMap {
     if (this.zoom === 1) this.cx = this.cy = 0.5;
     this.draw();
   }
+  /** Stops a glide: a finger is on the map. */
+  hold() {
+    this.#glide++;
+  }
+  #glide = 0;
   /** Glides to one player. */
   focus(i: number, zoom = 9) {
     this.picked = i;
@@ -271,7 +276,9 @@ export class LadderMap {
     const from = [this.cx, this.cy, this.zoom];
     const to = [xy[i * 2], xy[i * 2 + 1], zoom];
     const start = performance.now();
+    const mine = ++this.#glide;
     const step = (now: number) => {
+      if (mine !== this.#glide) return;
       const k = matchMedia("(prefers-reduced-motion: reduce)").matches ? 1 : Math.min(1, (now - start) / 900);
       const e = 1 - (1 - k) ** 4;
       this.zoom = from[2] * (to[2] / from[2]) ** e;
