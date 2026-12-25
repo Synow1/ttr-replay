@@ -1,11 +1,13 @@
 // Turns API answers into the small objects the pages use. Shared by the collector (Node) and the live lookup (browser).
 
 /** Raised when the shape of a profile changes: collected and kept ones are then made anew. */
-export const SHAPE = 1;
+export const SHAPE = 2;
 
 export const n = (v, d = 0) => (v == null ? 0 : Number(Number(v).toFixed(d)));
 export const level = (xp) => Math.floor((xp / 500) ** 0.6 + xp / (5000 + Math.max(0, xp - 4e6) / 5000) + 1);
 export const newsItem = (e) => [e.type, e.ts, e.data];
+/** The day in Korea, counted from 1970: times this many milliseconds, it is nine in the morning there. */
+const kday = (ms) => Math.floor((ms + 9 * 3600000) / 86400000);
 const RECORDS = ["40l", "blitz", "zenith", "zenithex"];
 
 /** One record as shown in lists: what was reached, how, and the replay. */
@@ -40,7 +42,11 @@ export function run(e, mode) {
 /** u: user info, s: all summaries, the rest: leagueflow, 40L scoreflow, recent league records, news (each may be null). */
 export function shapeProfile({ u, s, flow, score, recent, news }, at) {
   const days = new Map(); // day number -> TR after the last match that day
-  for (const [t, , tr] of flow?.points || []) days.set(Math.floor((flow.startTime + t) / 86400000), tr);
+  for (const [t, , tr] of flow?.points || []) days.set(kday(flow.startTime + t), tr);
+  // The answer is not in order of time, and marks only some of the bests
+  const runs = (score?.points || []).map(([t, , v]) => [score.startTime + t, -v]).sort((a, b) => a[0] - b[0]);
+  const pbs = [];
+  for (const [t, ms] of runs) if (!pbs.length || ms < pbs[pbs.length - 1][1]) pbs.push([kday(t), ms]);
   const modes = {};
   for (const m of RECORDS) {
     const x = s[m];
@@ -81,13 +87,18 @@ export function shapeProfile({ u, s, flow, score, recent, news }, at) {
     zen: s.zen || null,
     ach: (s.achievements || []).filter((a) => a.v !== undefined).map((a) => [a.k, a.v, a.a ?? null, a.pos ?? -1, a.total ?? 0, a.rank ?? 0]),
     flow: [...days],
-    pbs: (score?.points || []).filter((p) => p[1]).map(([t, , v]) => [Math.floor((score.startTime + t) / 86400000), -v]),
+    pbs,
+    runs: runs.slice(-1000),
     recent: (recent?.entries || []).filter((e) => e.results?.leaderboard?.length === 2).map((e) => {
       const lb = e.results.leaderboard;
       const me = lb.find((x) => x.id === u._id) || lb[0];
       const op = lb.find((x) => x !== me);
+      // [before, after]; no TR during the placement games
+      const league = (x) => e.extras?.league?.[x.id] || [];
+      const tr = (q) => (q?.tr > 0 ? n(q.tr, 1) : null);
+      const was = league(op)[0];
       const st = (x) => [x.wins ?? 0, n(x.stats?.apm, 1), n(x.stats?.pps, 2), n(x.stats?.vsscore, 1)];
-      return { r: e.stub ? "" : e.replayid, t: e.ts, o: op.username, me: st(me), op: st(op), tr: e.extras?.league?.[u._id]?.map((q) => (q ? n(q.tr, 1) : null)) || null, res: e.extras?.result || "" };
+      return { r: e.stub ? "" : e.replayid, t: e.ts, o: op.username, me: st(me), op: st(op), tr: league(me).length ? league(me).map(tr) : null, ot: tr(was) && [tr(was), was.rank || "z"], res: e.extras?.result || "" };
     }),
     news: (news?.news || []).map(newsItem)
   };

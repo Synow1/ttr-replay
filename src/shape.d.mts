@@ -33,7 +33,8 @@ export interface Match {
   o: string;
   me: Side;
   op: Side;
-  tr: (number | null)[] | null;
+  tr: (number | null)[] | null; // before and after; null while there was none
+  ot?: [tr: number, rank: string] | null; // the opponent's before the match, from SHAPE 2
   res: string;
 }
 export interface Profile {
@@ -68,6 +69,7 @@ export interface Profile {
   ach: [k: number, v: number, a: number | null, pos: number, total: number, rank: number][];
   flow: [day: number, tr: number][];
   pbs: [day: number, ms: number][];
+  runs?: [time: number, ms: number][]; // every 40L run, oldest first, the last 1000; from SHAPE 2
   recent: Match[];
   news: News[];
 }

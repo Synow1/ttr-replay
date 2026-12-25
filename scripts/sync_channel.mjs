@@ -21,8 +21,16 @@ const read = (f, or = null) => {
   }
 };
 const write = (f, o) => fs.writeFileSync(path.join(dir, f), JSON.stringify(o));
-let state = read("state.json", {});
-if (state.v !== VERSION) state = { v: VERSION, at: {}, users: {} };
+const state = read("state.json", { v: VERSION, at: {}, users: {} });
+const collected = () => fs.readdirSync(path.join(dir, "u")).map((f) => f.slice(0, -5));
+// A profile this file knows nothing of has its own time in it, so that it is renewed or removed like the others
+for (const name of collected()) state.users[name] ??= Date.parse(read(`u/${name}.json`)?.at) || 1;
+if (state.v !== VERSION) {
+  // Records and profiles have a new shape. They are all due now, oldest first; until then the old ones still serve
+  state.v = VERSION;
+  for (const key of Object.keys(state.at)) if (key.startsWith("b/")) delete state.at[key];
+  for (const [name, t] of Object.entries(state.users)) state.users[name] = Math.min(t, Date.now() - 5 * H);
+}
 const due = (key, hours) => Date.now() - (state.at[key] || 0) > hours * H;
 const done = (key) => {
   state.at[key] = Date.now();
@@ -111,7 +119,7 @@ for (const mode of RECORDS)
 for (const key of ["xp", "ar"])
   await part(`b/${key}`, 11, async () => {
     const pack = (list) =>
-      list.map((u) => ({ ...who(u), v: key === "xp" ? Math.floor(u.xp) : u.ar, lv: level(u.xp), g: u.gamesplayed, h: n(u.gametime / 3600), n: u.ar_counts, s: u.ts }));
+      list.map((u) => ({ ...who(u), v: key === "xp" ? Math.floor(u.xp) : u.ar, lv: level(u.xp), g: u.gamesplayed, h: u.gametime >= 0 ? n(u.gametime / 3600) : -1, n: u.ar_counts, s: u.ts }));
     write(`b/${key}.json`, { at: now(), all: pack(await pages(`users/by/${key}`, 300)), kr: pack(await pages(`users/by/${key}?country=KR`, 100)) });
   });
 await part("b/s1", 24 * 30, async () => {
@@ -263,8 +271,8 @@ write("state.json", state);
 // Everyone found with a "?" and a TR, best first, in the ladder's own shape. Profiles are fresher than the scan.
 {
   const all = new Map((read("scan.json") || []).map((x) => [x.u, x]));
-  for (const f of fs.readdirSync(path.join(dir, "u"))) {
-    const { id, u, c, lv, ar, league: l } = read(`u/${f}`);
+  for (const name of collected()) {
+    const { id, u, c, lv, ar, league: l } = read(`u/${name}.json`);
     all.delete(u);
     if (l.r === "z" && l.tr > 0 && l.p)
       all.set(u, { i: id, u, c, br: l.br || "z", tr: n(l.tr, 1), a: n(l.a, 1), p: n(l.p, 2), vs: n(l.vs, 1), gx: n(l.gx, 2), gl: n(l.gl), rd: n(l.rd), gp: l.gp, gw: l.gw, lv, ar });
@@ -283,10 +291,13 @@ write("state.json", state);
   console.log(`${list.length} players with a hidden rank`);
 }
 // Who has a full profile, with enough to list the ones that are not on the ladder
-const known = fs.readdirSync(path.join(dir, "u")).map((f) => {
-  const p = read(`u/${f}`);
-  return { u: f.slice(0, -5), i: p.id, av: p.av, c: p.c, r: p.league.r, tr: n(p.league.tr), a: n(p.league.a, 1), p: n(p.league.p, 2) };
+const known = collected().map((u) => {
+  const p = read(`u/${u}.json`);
+  return { u, i: p.id, av: p.av, c: p.c, r: p.league.r, tr: n(p.league.tr), a: n(p.league.a, 1), p: n(p.league.p, 2), gp: p.league.gp };
 });
 write("index.json", { v: VERSION, at: now(), users: known });
+// Pages keep the ladder on the device; this tells them whether there is a newer one without fetching it
+const home = read("home.json");
+if (home) write("home.json", { ...home, ladder: read("ladder.json")?.at });
 console.log(`${requests} requests, ${made} profiles updated, ${names.size} wanted${failed.length ? `, FAILED: ${failed.join(", ")}` : ""}`);
 if (failed.length) process.exitCode = 1;
