@@ -46,7 +46,9 @@ export const skeleton = (n: number) => `<div class="skel" role="status" aria-lab
 
 export const flag = (c: string) => (c ? `<span class="flag" title="${esc(c)}">${countryToFlag(c) || esc(c)}</span>` : "");
 const regions = typeof Intl.DisplayNames === "function" ? new Intl.DisplayNames(["ko"], { type: "region" }) : null;
+const PARTS: Record<string, string> = { "GB-ENG": "잉글랜드", "GB-SCT": "스코틀랜드", "GB-WLS": "웨일스", "GB-NIR": "북아일랜드" };
 export function countryName(c: string): string {
+  if (PARTS[c]) return PARTS[c];
   try {
     return regions?.of(c) || c;
   } catch {

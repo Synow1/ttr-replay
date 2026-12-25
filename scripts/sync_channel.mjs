@@ -3,11 +3,11 @@
 // so a run only fetches what is due, and at most PROFILE_BUDGET requests go to player profiles, oldest first.
 import fs from "fs";
 import path from "path";
-import { level, n, newsItem, run, shapeProfile } from "../src/shape.mjs";
+import { level, n, newsItem, run, SHAPE, shapeProfile } from "../src/shape.mjs";
 
 const root = path.resolve(import.meta.dirname, "..");
 const dir = path.join(root, "data");
-const VERSION = 1;
+const VERSION = SHAPE;
 const budget = Number(process.env.PROFILE_BUDGET ?? 1100);
 const PER_PROFILE = 6;
 const H = 3600000;
@@ -195,7 +195,7 @@ await part("ach", 20, async () => {
 {
   const list = [];
   const l = read("ladder.json");
-  if (l) list.push({ m: "league", i: l.id.slice(0, 24), u: l.u.split(" ", 1)[0], c: l.c.slice(0, 2).replace("--", ""), v: l.tr[0] });
+  if (l) list.push({ m: "league", i: l.id.slice(0, 24), u: l.u.split(" ", 1)[0], c: /^([A-Z]{2}(-[A-Z]{3})?)?/.exec(l.c)[0], v: l.tr[0] });
   for (const m of RECORDS) {
     const p = read(`b/${m}.json`)?.all[0];
     if (p) list.push({ m, i: p.i, u: p.u, c: p.c, av: p.av, v: p.v });

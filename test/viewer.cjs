@@ -110,6 +110,7 @@ const [, , url, shots = path.join(os.tmpdir(), "ttr-viewer")] = process.argv;
     check((await p.locator(".ov-round").count()) === m.w + m.l, "the overview misses rounds");
     check((await p.locator("#timeReadout").innerText()) === "", "the match started behind its overview");
     await p.waitForFunction(() => document.querySelectorAll(".ov-stand .rank-badge").length === 2).catch(() => check(false, "no rank and TR in the overview"));
+    check((await p.locator(".ov-now b").allInnerTexts()).filter((t) => Number(t) > 0).length === 6, "the overview does not say how the two play");
     await shot("overview");
     await p.locator(".ov-round").nth(1).click();
     await p.waitForSelector(".intro.on");
@@ -131,7 +132,28 @@ const [, , url, shots = path.join(os.tmpdir(), "ttr-viewer")] = process.argv;
     await c.close();
   };
 
-  await Promise.all([["phone", 390, 844, true], ["pc", 1360, 800, false]].map((v) => use(v).catch((e) => bad.push(`${v[0]}: ${e.message.split("\n")[0]}`))));
+  // In the app someone still in placement games has no TR yet; how they play is shown all the same
+  const placing = async () => {
+    const c = await browser.newContext({ viewport: { width: 320, height: 640 }, hasTouch: true, isMobile: true });
+    await c.addInitScript(() => (window.TTRApp = { version: () => 99, play() {}, update() {} }));
+    await c.route(/\/data\/|directory\.json/, (r) => r.abort());
+    await c.route("**/live/api/users/**", (r) => {
+      const u = r.request().url();
+      const data = u.endsWith("/summaries/league") ? { gamesplayed: 6, tr: -1, rank: "z", standing: -1, apm: 54.44, pps: 1.66, vs: 110.64 } : u.includes("/records/") ? { entries: [] } : { _id: "x", username: "x" };
+      return r.fulfill({ json: { success: true, data } });
+    });
+    const p = await c.newPage();
+    p.on("pageerror", (e) => bad.push(`placing: ${e.message}`));
+    const kept = JSON.parse(fs.readFileSync(path.join(__dirname, "../archive/index.json"))).replays;
+    await p.goto(`${page}#R:${kept.find((r) => r.m === "league").id}`);
+    await p.waitForFunction(() => document.querySelectorAll(".ov-now b").length === 6, null, { timeout: 20000 });
+    const said = await p.locator(".ov-vs").innerText();
+    if (!/배치 중 6판/.test(said) || !said.includes("54.4") || /-1/.test(said)) bad.push(`placing: ${said}`);
+    await p.screenshot({ path: `${shots}/placing.png` });
+    await c.close();
+  };
+
+  await Promise.all([placing().catch((e) => bad.push(`placing: ${e.message.split("\n")[0]}`)), ...[["phone", 390, 844, true], ["pc", 1360, 800, false]].map((v) => use(v).catch((e) => bad.push(`${v[0]}: ${e.message.split("\n")[0]}`)))]);
   await browser.close();
   server.close();
   console.log(bad.length ? bad.join("\n") : `viewer: ranking, analysis, CSV, fumen, loop, clip, screenshot, overview, entrance OK on phone and PC (${shots})`);

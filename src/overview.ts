@@ -47,7 +47,7 @@ function player(p: ReplayUser, i: number, link: boolean): string {
   const name = `${countryToFlag(p.country)} ${esc(p.username)}`;
   return `<div class="ov-player p${i + 1}" data-id="${esc(p.id)}">${picture(p)}
     ${link && p.id !== "solo" ? `<a href="./#/u/${encodeURIComponent(p.username)}">${name}</a>` : `<strong>${name}</strong>`}
-    <span class="ov-stand num"></span></div>`;
+    <span class="ov-stand num"></span><span class="ov-now num"></span></div>`;
 }
 
 export function overviewHtml(r: ParsedReplay, slots: number[], link: boolean): string {
@@ -88,7 +88,7 @@ export function overviewHtml(r: ParsedReplay, slots: number[], link: boolean): s
   return `${head(r)}
     <div class="ov-vs">${player(who[0], 0, link)}
       <div class="ov-score num"><b class="${w1 >= w2 ? "" : "less"}">${w1}</b><i>:</i><b class="${w2 >= w1 ? "" : "less"}">${w2}</b></div>
-      ${player(who[1], 1, link)}<small>랭크와 TR은 지금 기준</small></div>
+      ${player(who[1], 1, link)}<small>위 스탯은 지금 리그 평균, 아래는 이 경기 기록</small></div>
     <section>${duelRows([
       row("APM", 1, (i) => all[i]?.apm),
       row("PPS", 2, (i) => all[i]?.pps),
@@ -99,14 +99,17 @@ export function overviewHtml(r: ParsedReplay, slots: number[], link: boolean): s
     <div><div class="section-label">라운드 <small>누르면 거기부터 봐요 · PPS, APM · VS</small></div><div class="ov-rounds">${rounds}</div></div>`;
 }
 
-/** Rank and TR come from elsewhere, so they are filled in when they are there. */
+/** Rank, TR and how they play in the league come from elsewhere, so they are filled in when they are there. */
 export function fillStandings(box: HTMLElement, r: ParsedReplay, slots: number[]) {
   for (const i of slots) {
     const p = r.players[i];
     const at = box.querySelector(`[data-id="${CSS.escape(p.id)}"] .ov-stand`);
     if (!at || p.id === "solo") continue;
     void standingOf(p.id, p.username).then((s) => {
-      if (s && at.isConnected) at.innerHTML = `${rankBadge(s.rank)}<b>${trText(s)}</b><small>TR${s.place ? ` · ${s.place}` : ""}</small>`;
+      if (!s || !at.isConnected) return;
+      const games = s.games && s.games < 10 ? `배치 중 ${s.games}판` : "TR 없음";
+      at.innerHTML = rankBadge(s.rank) + (s.tr ? `<b>${trText(s)}</b><small>TR${s.place ? ` · ${s.place}` : ""}</small>` : `<small>${games}</small>`);
+      if (s.pps) at.nextElementSibling!.innerHTML = [["APM", s.apm.toFixed(1)], ["PPS", s.pps.toFixed(2)], ["VS", s.vs.toFixed(1)]].map(([k, v]) => `<span><b>${v}</b><small>${k}</small></span>`).join("");
     });
   }
 }

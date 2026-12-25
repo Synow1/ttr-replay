@@ -1,5 +1,8 @@
 // Turns API answers into the small objects the pages use. Shared by the collector (Node) and the live lookup (browser).
 
+/** Raised when the shape of a profile changes: collected and kept ones are then made anew. */
+export const SHAPE = 1;
+
 export const n = (v, d = 0) => (v == null ? 0 : Number(Number(v).toFixed(d)));
 export const level = (xp) => Math.floor((xp / 500) ** 0.6 + xp / (5000 + Math.max(0, xp - 4e6) / 5000) + 1);
 export const newsItem = (e) => [e.type, e.ts, e.data];

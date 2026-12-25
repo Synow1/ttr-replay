@@ -71,6 +71,7 @@ export interface Profile {
   recent: Match[];
   news: News[];
 }
+export const SHAPE: number;
 export function n(v: number | null | undefined, d?: number): number;
 export function level(xp: number): number;
 export function newsItem(e: any): News;

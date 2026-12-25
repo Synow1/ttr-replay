@@ -41,7 +41,7 @@ export class MatchIntro {
     this.skip();
     const who = slots.slice(0, r.isMultiplayer ? 2 : 1).map((i) => r.players[i]);
     const wait = new Promise<null>((ok) => setTimeout(() => ok(null), 900));
-    const stands = await Promise.all(who.map((p) => (p.id === "solo" ? null : Promise.race([standingOf(p.id, p.username), wait]))));
+    const stands = await Promise.all(who.map((p) => (p.id === "solo" ? null : Promise.race([standingOf(p.id, p.username).then((s) => (s?.tr ? s : null)), wait]))));
 
     const ft = firstTo(r);
     this.#box.innerHTML = `${who.map((p, i) => side(p, stands[i], i)).join("")}

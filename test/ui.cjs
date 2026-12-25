@@ -152,6 +152,55 @@ const PIXEL = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQ
     await p.goto(`${base}#/u/no_such_user_y`);
     await p.waitForTimeout(1500);
     check(asked.some((u) => u.endsWith("/live/api/users/no_such_user_y")), "did not look the player up through the app");
+    // Someone on no list. The app lets one request through every second: what is there is shown before the rest,
+    // and all of it at once the next time. The picture then also stands in the lists.
+    const answers = [
+      [/users\/newcomer$/, { _id: "5e9d4eec530bc13f9fdcd2c1", username: "newcomer", country: "GB-ENG", xp: 5000, avatar_revision: 7, ar: 3, gamesplayed: 7, gameswon: 5, gametime: 7200 }],
+      [/summaries$/, { league: { gamesplayed: 6, gameswon: 5, tr: -1, rank: "z", standing: -1, apm: 54.44, pps: 1.66, vs: 110.64 }, "40l": { rank: 6910, rank_local: 500, record: null }, achievements: [] }],
+      [/league\/recent/, { entries: [{ replayid: "abc", ts: "2026-12-25T01:52:00Z", results: { leaderboard: [{ id: "5e9d4eec530bc13f9fdcd2c1", username: "newcomer", wins: 0, stats: { apm: 30, pps: 1.5, vsscore: 63 } }, { id: "x", username: "someone", wins: 5, stats: { apm: 74, pps: 2, vsscore: 134 } }] } }] }]
+    ];
+    let line = Promise.resolve();
+    const calls = [];
+    await c.unroute("**/live/api/**");
+    await c.route("**/live/api/**", (r) => {
+      const url = r.request().url();
+      calls.push(url);
+      line = line.then(() => new Promise((ok) => setTimeout(ok, 1000))).then(() => r.fulfill({ json: { success: true, data: answers.find(([k]) => k.test(url))?.[1] ?? null } })).catch(() => {});
+    });
+    const page = async (how) => {
+      const t0 = Date.now();
+      await how();
+      const at = {};
+      for (const [k, sel] of [["name", ".hero .tags"], ["numbers", ".modes"]]) at[k] = (await p.waitForSelector(sel), Date.now() - t0);
+      return at;
+    };
+    const first = await page(() => p.goto(`${base}#/u/newcomer`));
+    check(first.name < 2000 && first.numbers < 3200, `a new player took ${JSON.stringify(first)} ms`);
+    check(/배치 6\/10/.test(await p.textContent(".tab-body")), "placement games are not shown");
+    await p.screenshot({ path: `${shots}/app_newcomer.png` });
+    await p.tap("[data-t=games]");
+    check(await p.isVisible(".tab-body .skel"), "says there are no matches while they are on their way");
+    await p.waitForSelector(".matches li");
+    await p.waitForTimeout(4500); // the rest, so that it is kept
+    check(calls.length === 6, `asked ${calls.length} times for one player`);
+    await p.goto(`${base}#/search`);
+    await p.waitForSelector('.found a[href="#/u/newcomer"] img');
+    check(/avatars\/5e9d4eec530bc13f9fdcd2c1\.jpg\?rv=7/.test(await p.getAttribute('.found a[href="#/u/newcomer"] img', "src")) && /배치 6\/10/.test(await p.textContent(".found")), "the player looked up has no picture in the list");
+    await p.screenshot({ path: `${shots}/app_recent.png` });
+    // Seen before this was kept: looked up from the list itself
+    await p.evaluate(() => localStorage.removeItem("ttr_ch_met"));
+    await p.reload();
+    await p.waitForSelector('.found a[href="#/u/newcomer"] img', { timeout: 6000 }).catch(() => check(false, "the list does not look up who it does not know"));
+    await p.goto("about:blank");
+    const again = await page(() => p.goto(`${base}#/u/newcomer`));
+    check(again.numbers < 1500, `a player seen before took ${JSON.stringify(again)} ms`);
+    // Ten minutes on, with more games played: the old numbers at once, then the new ones
+    await c.addInitScript(() => { const now = Date.now; Date.now = () => now() + 600000; });
+    answers[1][1].league = { ...answers[1][1].league, gamesplayed: 8 };
+    await p.goto("about:blank");
+    const later = await page(() => p.goto(`${base}#/u/newcomer`));
+    check(later.numbers < 1500 && /배치 6\/10/.test(await p.textContent(".tab-body")), `a player seen a while ago took ${JSON.stringify(later)} ms`);
+    await p.waitForFunction(() => /배치 8\/10/.test(document.querySelector(".tab-body").textContent), null, { timeout: 4000 }).catch(() => check(false, "the old numbers stayed"));
   };
 
   await Promise.all([inApp(), look([320, 568]), look([390, 844]), look([1280, 800]), use()]);

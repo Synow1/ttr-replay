@@ -5,7 +5,7 @@ import { extractReplayId } from "../presets";
 import type { Profile } from "../shape.mjs";
 import { columns, lineChart } from "./chart";
 import {
-  addRecent, hasLive, loadAch, loadAchTop, loadField, loadHome, loadKnown, loadLadder, loadProfile, loadTops, placeText, recents, rowNumbers, showable, stars, stat, STATS,
+  addRecent, hasLive, loadAch, loadAchTop, loadField, loadHome, loadKnown, loadLadder, loadProfile, loadTops, meetMissing, placeText, recents, rowNumbers, showable, stars, stat, STATS,
   type AchMeta, type Field, type Known, type Ladder, type Numbers, type Stat
 } from "./data";
 import { achValue, ago, avatar, CATEGORIES, countryName, day, esc, flag, MEDALS, MODE_NAME, newsText, num, rankBadge, result, short, skeleton } from "./format";
@@ -58,7 +58,9 @@ export async function homePage(el: HTMLElement, alive: Alive) {
     lead.classList.add("ready");
     document.addEventListener("visibilitychange", () => map.draw());
   }
-  el.querySelector(".starred ol")!.innerHTML = mine.map((u) => ladderRow(l, known, u)).join("");
+  const mineList = el.querySelector<HTMLElement>(".starred ol")!;
+  mineList.innerHTML = mine.map((u) => ladderRow(l, known, u)).join("");
+  void meetMissing(mine, alive, (u, k) => redraw(mineList, l, k, u));
 }
 
 export const PAD = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10a5 5 0 015 5v2.5a3 3 0 01-5.4 1.8L15.5 15h-7l-1.1 1.3A3 3 0 012 14.5V12a5 5 0 015-5zM7.5 9.5v3M6 11h3M15.5 11h.01M17.5 12.5h.01"/></svg>`;
@@ -83,8 +85,13 @@ function ladderRow(l: Field, known: Map<string, Known>, u: string): string {
   const k = known.get(u);
   const abc = (a: number, p: number) => `${num(a, 1)} APM · ${p.toFixed(2)} PPS`;
   if (i === undefined && k?.tr && k.tr > 0) return row({ place: "–", pic: k, c: k.c, badge: rankBadge(k.r), sub: abc(k.a, k.p), value: num(k.tr), unit: "TR" });
-  if (i === undefined) return row({ place: "–", pic: k || { u }, c: k?.c || "", sub: "리그 순위 없음", value: "" });
-  return row({ place: placeText(l, i), cls: l.r[i] === "z" ? "est" : "", pic: k || { i: l.id(i), u }, c: l.c[i], badge: rankBadge(l.r[i]), sub: abc(l.a[i], l.p[i]), value: num(l.tr[i]), unit: "TR" });
+  if (i === undefined) return row({ place: "–", pic: k || { u }, c: k?.c || "", sub: k?.gp && k.gp < 10 ? `배치 ${k.gp}/10 · ${abc(k.a, k.p)}` : "리그 순위 없음", value: "" });
+  return row({ place: placeText(l, i), cls: l.r[i] === "z" ? "est" : "", pic: k || { i: l.id(i), u }, c: k?.c || l.c[i], badge: rankBadge(l.r[i]), sub: abc(l.a[i], l.p[i]), value: num(l.tr[i]), unit: "TR" });
+}
+
+/** Someone just looked up gets their picture where they already stand. */
+function redraw(box: HTMLElement, l: Field, known: Map<string, Known>, u: string) {
+  box.querySelectorAll(`a[href="#/u/${enc(u)}"]`).forEach((a) => ((a.closest("li") as HTMLElement).outerHTML = ladderRow(l, known, u)));
 }
 
 // ---------------------------------------------------------------- search
@@ -120,8 +127,9 @@ export async function searchPage(el: HTMLElement, alive: Alive) {
     setChProxyUrl(el.querySelector<HTMLInputElement>(".proxy input")!.value);
     el.querySelector(".live summary")!.innerHTML = `모든 유저 실시간 조회 ${hasLive() ? "<b>켜짐</b>" : "(선택 설정)"}`;
   });
-  const [l, others, known] = await everyone();
+  const [l, others, before] = await everyone();
   if (!alive()) return;
+  let known = before;
   const draw = () => {
     const raw = input.value.trim();
     const id = /R:|[?&]r=/i.test(raw) ? extractReplayId(raw) : null;
@@ -145,6 +153,7 @@ export async function searchPage(el: HTMLElement, alive: Alive) {
     if (input.value.trim() && first) location.href = first.href;
   });
   draw();
+  void meetMissing([...stars(), ...recents()], alive, (u, k) => ((known = k), redraw(out, l, k, u)));
 }
 
 // ---------------------------------------------------------------- league overview

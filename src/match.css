@@ -24,6 +24,10 @@
 #overviewBody .num { font-family: var(--tetr); font-variant-numeric: tabular-nums; }
 .ov-stand { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 3px 5px; min-height: 20px; font-size: 13px; }
 .ov-stand small { color: var(--muted); font-size: 11px; }
+.ov-now { display: flex; justify-content: center; gap: 4px 10px; min-height: 30px; }
+.ov-now span { display: grid; justify-items: center; line-height: 1.2; }
+.ov-now b { font-size: 13px; }
+.ov-now small { color: var(--muted); font-size: 10px; }
 .ov-vs > small { grid-column: 1 / -1; color: var(--muted); font-size: 11px; text-align: center; }
 .ov-score { height: 60px; display: flex; align-items: center; gap: 6px; font-family: var(--tetr); font-size: 44px; line-height: 1; }
 .ov-score b { -webkit-text-stroke: 0.03em; }

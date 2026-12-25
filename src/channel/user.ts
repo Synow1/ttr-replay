@@ -3,8 +3,8 @@ import { esc } from "../duel";
 import type { Match, Mode, Profile, Run } from "../shape.mjs";
 import { lineChart, radar } from "./chart";
 import {
-  addRecent, column, hasLive, loadAch, loadField, loadHome, loadLadder, loadProfile, rowNumbers, showable, stars, stat, STATS, toggleStar, topShare,
-  type AchMeta, type Home, type Ladder, type Numbers, type RecordMode, type Stat
+  addRecent, column, hasLive, loadAch, loadField, loadHome, loadLadder, loadProfile, met, rowNumbers, showable, stars, stat, STATS, toggleStar, topShare,
+  type AchMeta, type Home, type Ladder, type Numbers, type Piece, type RecordMode, type Stat
 } from "./data";
 import {
   achValue, ago, avatar, CATEGORIES, countryName, day, duration, flag, MEDALS, minutes, MODE_NAME, mods, newsText, num, placeMark, playButton, rankBadge, replayLink, result, short, showStat, skeleton, topText
@@ -20,6 +20,7 @@ let lastUser = "";
 interface Ctx {
   name: string;
   p: Profile | null;
+  missing: ReadonlySet<Piece>; // still on its way
   l: Ladder; // everyone with a rank, to compare with
   row: number; // where in the field, or -1
   place: number; // official place, or 0
@@ -35,81 +36,110 @@ export async function userPage(el: HTMLElement, raw: string, alive: () => boolea
   if (name !== lastUser) lastTab = "sum";
   lastUser = name;
   // The name is there at once, so it can glide over from the list that was tapped
-  el.innerHTML = `<header class="hero"><div class="hero-row">${avatar({}, "xl")}<div class="hero-name"><h1>${esc(name)}</h1><small>&nbsp;</small></div></div></header>${skeleton(4)}`;
+  el.innerHTML = `<header class="hero"><div class="hero-row">${avatar(met().get(name) || {}, "xl")}<div class="hero-name"><h1>${esc(name)}</h1><small>&nbsp;</small></div></div></header>${skeleton(4)}`;
   const [l, home, f] = await Promise.all([loadLadder(), loadHome().catch(() => null), loadField()]);
+  if (!alive()) return;
+  const row = f.row.get(name) ?? -1;
+  let ctx!: Ctx;
+  let head = "";
+  let shown = "";
+
+  const show = (t: Tab) => {
+    const body = el.querySelector<HTMLElement>(".tab-body")!;
+    lastTab = t;
+    shown = part(t, ctx);
+    el.querySelectorAll<HTMLElement>("[data-t]").forEach((b) => b.classList.toggle("on", b.dataset.t === t));
+    if (ctx.missing.has(t === "games" ? "recent" : "sum") && t !== "sum") body.innerHTML = skeleton(4);
+    else if (t === "sum") summary(body, ctx);
+    else if (t === "games") void games(body, ctx, alive);
+    else if (t === "records") records(body, ctx);
+    else if (t === "ach") void achievements(body, ctx, alive);
+    else info(body, ctx);
+  };
+
+  /** Called again as more of the profile comes in; only what changed is drawn anew. */
+  const draw = (p: Profile | null, missing: ReadonlySet<Piece>) => {
+    // The profile is usually newer than the nightly ladder
+    const g = missing.has("sum") ? undefined : p?.league;
+    const me: Numbers | null = g?.gp && g.tr > 0
+      ? { tr: g.tr, a: g.a || 0, p: g.p || 0, vs: g.vs || 0, gx: g.gx, gp: g.gp, gw: g.gw, lv: p!.lv, ar: p!.ar }
+      : row >= 0 ? rowNumbers(f, row) : null;
+    const rank = g?.gp ? g.r : row >= 0 ? f.r[row] : "z";
+    ctx = {
+      name, p, missing, l, row, me, home, rank,
+      place: g ? g.s : rank === "z" ? 0 : f.place[row],
+      rd: g?.rd || (row >= 0 ? f.rd[row] : 0),
+      hiddenPlace: rank === "z" && row >= 0 && f.r[row] === "z" ? f.place[row] : 0
+    };
+    const c = p?.c || (row >= 0 ? f.c[row] : "");
+    const starred = stars().includes(name);
+    const chips = [
+      `Lv ${num(p?.lv ?? f.lv[row])}`,
+      `AR ${num(p?.ar ?? f.ar[row])}`,
+      p && p.gt >= 0 ? `${short(Math.round(p.gt / 3600))}시간` : "",
+      p && p.gp >= 0 ? `온라인 ${short(p.gp)}판` : ""
+    ].filter(Boolean);
+    const html = `<header class="hero ${p?.bn ? "banner" : ""}">
+        ${p?.bn ? `<img class="ban" src="https://tetr.io/user-content/banners/${esc(p.id)}.jpg?rv=${p.bn}" alt="" data-pic />` : ""}
+        <div class="hero-row">${avatar({ i: p?.id || (row >= 0 ? f.id(row) : ""), av: p?.av }, "xl")}
+          <div class="hero-name"><h1>${esc(name)}</h1><small>${flag(c)}${c ? esc(countryName(c)) : ""}${p?.sup ? ` · <i class="sup">서포터${"★".repeat(p.sup)}</i>` : ""}</small></div>
+          <button class="star ${starred ? "on" : ""}" aria-pressed="${starred}" title="즐겨찾기">★</button></div>
+        ${p?.title ? `<div class="title">${esc(titleText(p.title))}</div>` : ""}
+        <div class="tags">${chips.map((x) => `<span>${x}</span>`).join("")}</div>
+        ${p?.bio ? `<p class="bio">${esc(p.bio)}</p>` : ""}
+        ${p?.badges.length ? `<div class="badges scroll">${p.badges.map((b) => `<img src="https://tetr.io/res/badges/${esc(b.id)}.png" alt="${esc(b.label)}" title="${esc(b.label)}" loading="lazy" data-badge data-pic />`).join("")}</div><p class="note badge-name" hidden></p>` : ""}
+      </header>
+      ${p ? `<nav class="tabs">${TABS.map(([k, t]) => `<button data-t="${k}">${t}</button>`).join("")}</nav>` : ""}
+      <div class="tab-body"></div>`;
+    if (!head) addRecent(name);
+    if (html === head) {
+      const t = p ? lastTab : "sum";
+      if (part(t, ctx) !== shown) show(t);
+      return;
+    }
+    head = html;
+    el.innerHTML = html;
+    el.querySelector(".star")!.addEventListener("click", (e) => {
+      const b = e.currentTarget as HTMLElement;
+      const on = toggleStar(name);
+      b.classList.toggle("on", on);
+      b.setAttribute("aria-pressed", String(on));
+    });
+    el.querySelectorAll<HTMLElement>("[data-badge]").forEach((b) =>
+      b.addEventListener("click", () => {
+        const t = el.querySelector<HTMLElement>(".badge-name")!;
+        t.hidden = false;
+        t.textContent = b.title;
+      })
+    );
+    el.querySelectorAll<HTMLElement>("[data-t]").forEach((b) => b.addEventListener("click", () => show(b.dataset.t as Tab)));
+    show(p ? lastTab : "sum");
+  };
+
   let p: Profile | null = null;
   try {
-    p = await loadProfile(name);
+    p = await loadProfile(name, (so, missing) => {
+      if (alive()) draw(so, new Set(missing));
+      return alive();
+    });
   } catch {
     // the ladder row may still do
   }
   if (!alive()) return;
-  const row = f.row.get(name) ?? -1;
   if (!p && row < 0) {
     el.innerHTML = `<div class="empty"><b>${esc(name)}</b><p>${
       hasLive() ? "이런 유저를 못 찾았어요. 닉네임을 확인해 주세요." : "미리 받아둔 목록에 없어요. 리그 랭크가 있는 유저는 전부 있지만, 랭크가 없으면 많이 플레이한 유저만 있어요."
     }</p><a class="btn" href="https://ch.tetr.io/u/${encodeURIComponent(name)}" target="_blank" rel="noopener noreferrer">공식 사이트에서 찾기 ↗</a><a class="btn" href="#/search">다시 검색</a></div>`;
     return;
   }
-  addRecent(name);
-  // The profile is usually newer than the nightly ladder
-  const g = p?.league;
-  const me: Numbers | null = g?.gp && g.tr > 0
-    ? { tr: g.tr, a: g.a || 0, p: g.p || 0, vs: g.vs || 0, gx: g.gx, gp: g.gp, gw: g.gw, lv: p!.lv, ar: p!.ar }
-    : row >= 0 ? rowNumbers(f, row) : null;
-  const rank = g?.gp ? g.r : row >= 0 ? f.r[row] : "z";
-  const ctx: Ctx = {
-    name, p, l, row, me, home, rank,
-    place: g ? g.s : rank === "z" ? 0 : f.place[row],
-    rd: g?.rd || (row >= 0 ? f.rd[row] : 0),
-    hiddenPlace: rank === "z" && row >= 0 && f.r[row] === "z" ? f.place[row] : 0
-  };
-  const c = p?.c || (row >= 0 ? f.c[row] : "");
-  const starred = stars().includes(name);
-  const chips = [
-    `Lv ${num(p?.lv ?? f.lv[row])}`,
-    `AR ${num(p?.ar ?? f.ar[row])}`,
-    p && p.gt >= 0 ? `${short(Math.round(p.gt / 3600))}시간` : "",
-    p && p.gp >= 0 ? `온라인 ${short(p.gp)}판` : ""
-  ].filter(Boolean);
+  draw(p, new Set());
+}
 
-  el.innerHTML = `<header class="hero ${p?.bn ? "banner" : ""}">
-      ${p?.bn ? `<img class="ban" src="https://tetr.io/user-content/banners/${esc(p.id)}.jpg?rv=${p.bn}" alt="" data-pic />` : ""}
-      <div class="hero-row">${avatar({ i: p?.id || (row >= 0 ? f.id(row) : ""), av: p?.av }, "xl")}
-        <div class="hero-name"><h1>${esc(name)}</h1><small>${flag(c)}${c ? esc(countryName(c)) : ""}${p?.sup ? ` · <i class="sup">서포터${"★".repeat(p.sup)}</i>` : ""}</small></div>
-        <button class="star ${starred ? "on" : ""}" aria-pressed="${starred}" title="즐겨찾기">★</button></div>
-      ${p?.title ? `<div class="title">${esc(titleText(p.title))}</div>` : ""}
-      <div class="tags">${chips.map((x) => `<span>${x}</span>`).join("")}</div>
-      ${p?.bio ? `<p class="bio">${esc(p.bio)}</p>` : ""}
-      ${p?.badges.length ? `<div class="badges scroll">${p.badges.map((b) => `<img src="https://tetr.io/res/badges/${esc(b.id)}.png" alt="${esc(b.label)}" title="${esc(b.label)}" loading="lazy" data-badge data-pic />`).join("")}</div><p class="note badge-name" hidden></p>` : ""}
-    </header>
-    ${p ? `<nav class="tabs">${TABS.map(([k, t]) => `<button data-t="${k}">${t}</button>`).join("")}</nav>` : ""}
-    <div class="tab-body"></div>`;
-  el.querySelector(".star")!.addEventListener("click", (e) => {
-    const b = e.currentTarget as HTMLElement;
-    const on = toggleStar(name);
-    b.classList.toggle("on", on);
-    b.setAttribute("aria-pressed", String(on));
-  });
-  el.querySelectorAll<HTMLElement>("[data-badge]").forEach((b) =>
-    b.addEventListener("click", () => {
-      const t = el.querySelector<HTMLElement>(".badge-name")!;
-      t.hidden = false;
-      t.textContent = b.title;
-    })
-  );
-  const body = el.querySelector<HTMLElement>(".tab-body")!;
-  const show = (t: Tab) => {
-    lastTab = t;
-    el.querySelectorAll<HTMLElement>("[data-t]").forEach((b) => b.classList.toggle("on", b.dataset.t === t));
-    if (t === "sum") summary(body, ctx);
-    else if (t === "games") void games(body, ctx, alive);
-    else if (t === "records") records(body, ctx);
-    else if (t === "ach") void achievements(body, ctx, alive);
-    else info(body, ctx);
-  };
-  el.querySelectorAll<HTMLElement>("[data-t]").forEach((b) => b.addEventListener("click", () => show(b.dataset.t as Tab)));
-  show(p ? lastTab : "sum");
+/** What a tab shows, to tell whether it has changed. */
+function part(t: Tab, x: Ctx): string {
+  const p = x.p;
+  const what = !p ? null : t === "sum" ? [p.league, p.modes, p.ach, p.flow] : t === "games" ? p.recent : t === "records" ? [p.modes, p.pbs, p.zen] : t === "ach" ? p.ach : { ...p, at: "" };
+  return JSON.stringify([t, x.missing.has(t === "games" ? "recent" : "sum"), what]);
 }
 
 function titleText(t: NonNullable<Profile["title"]>): string {
@@ -123,11 +153,15 @@ function titleText(t: NonNullable<Profile["title"]>): string {
 function summary(el: HTMLElement, x: Ctx) {
   const { p, me, l, home } = x;
   const wide: Stat[] = ["a", "p", "vs", "app", "dss", "gx", "win", "gp"];
-  const g = p?.league;
+  const g = x.missing.has("sum") ? undefined : p?.league;
   const { place } = x;
   const r = x.rank;
   const info = r !== "z" ? home?.ranks[r] : undefined;
   let league = `<section class="card"><h2>테트라 리그</h2><p class="note">이번 시즌 리그 기록이 없어요.</p></section>`;
+  if (!me && g?.gp)
+    league = `<section class="card"><h2>테트라 리그 <small>배치 ${Math.min(10, g.gp)}/10</small></h2>
+      <div class="stats">${([["APM", num(g.a || 0, 1)], ["PPS", (g.p || 0).toFixed(2)], ["VS", num(g.vs || 0, 1)], ["승률", `${Math.round((g.gw / g.gp) * 100)}%`]]).map(([k, v]) => `<div><small>${k}</small><b>${v}</b></div>`).join("")}</div>
+      <p class="note">배치 10판을 다 하면 TR과 랭크가 나와요.</p></section>`;
   if (me) {
     const where = r === "z"
       ? x.hiddenPlace ? `예상 세계 ≈${num(x.hiddenPlace)}위 <small>공식 순위 없음</small>` : `<small>${(g?.gp ?? 0) < 10 ? `배치 ${g?.gp ?? 0}/10` : "공식 순위 없음"}</small>`
@@ -143,6 +177,11 @@ function summary(el: HTMLElement, x: Ctx) {
     </section>
     <section class="card"><div class="flow"></div></section>
     ${info ? `<section class="card"><h2>플레이 스타일 <small>${r.toUpperCase()} 랭크 평균과 비교</small></h2><div class="style"><div class="radar"></div>${versusAverage(me, info)}</div></section>` : ""}`;
+  }
+  if (x.missing.has("sum")) {
+    el.innerHTML = `${me ? league : ""}${skeleton(4)}`;
+    for (const later of [".flow", ".radar"]) el.querySelector(later)?.closest(".card")?.remove();
+    return;
   }
   el.innerHTML = `${league}
     ${p ? `<div class="modes">${(["40l", "blitz", "zenith", "zenithex"] as RecordMode[]).map((m) => modeCard(m, p.modes[m])).join("")}</div>` : ""}

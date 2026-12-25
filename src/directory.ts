@@ -113,6 +113,10 @@ export function getAvatarUrl(p: { id: string; av?: number }): string {
 }
 
 export function countryToFlag(code: string): string {
+  // England, Scotland and Wales have flags of their own
+  const part = /^GB-(ENG|SCT|WLS)$/i.exec(code);
+  if (part) return String.fromCodePoint(0x1f3f4, ...[...`gb${part[1].toLowerCase()}`].map((x) => 0xe0000 + x.charCodeAt(0)), 0xe007f);
+  if (/^GB-/i.test(code)) return countryToFlag("GB");
   if (!code || code.length !== 2) return "";
   const up = code.toUpperCase();
   if (!/^[A-Z]{2}$/.test(up) || up === "XM" || up === "XX") return "";
@@ -275,6 +279,7 @@ export async function fetchLiveUserViaProxy(rawUsername: string): Promise<Direct
     apm: Math.round((lg.apm || 0) * 10) / 10,
     pps: Math.round((lg.pps || 0) * 100) / 100,
     vs: Math.round((lg.vs || 0) * 10) / 10,
+    gp: lg.gamesplayed || 0,
     av: u.avatar_revision || 0,
     tl,
     s40

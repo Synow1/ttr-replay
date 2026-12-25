@@ -1,5 +1,6 @@
 import { getChProxyUrl } from "../directory";
-import { shapeProfile, type News, type Profile, type Run } from "../shape.mjs";
+import { loadLocal, saveLocal } from "../localstore";
+import { SHAPE, shapeProfile, type News, type Profile, type Run } from "../shape.mjs";
 
 // Everything the pages read: files collected by scripts/sync_channel.mjs, plus live lookups when a proxy is set.
 
@@ -124,11 +125,13 @@ export interface Ladder {
 
 function unpack(d: any): Ladder {
   const u: string[] = d.u ? d.u.split(" ") : [];
+  // Two letters each, except the parts of the United Kingdom: GB-ENG
+  const c = (d.c.match(/[A-Z]{2}-[A-Z]{3}|../g) || []).map((x: string) => (x === "--" ? "" : x));
   return {
     ...d,
     size: u.length,
     u,
-    c: u.map((_, i) => d.c.slice(i * 2, i * 2 + 2).replace("--", "")),
+    c,
     r: d.r.split(" "),
     br: d.br.split(" "),
     row: new Map(u.map((name, i) => [name, i])),
@@ -255,31 +258,141 @@ export interface Known {
   tr: number;
   a: number;
   p: number;
+  gp?: number; // league games this season
 }
 /** Players whose full profile was collected. */
-export async function loadKnown(): Promise<Map<string, Known>> {
+async function loadCollected(): Promise<Map<string, Known>> {
   const d = await file<{ users: Known[] }>("data/index.json").catch(() => ({ users: [] as Known[] }));
   return new Map(d.users.map((x) => [x.u, x]));
 }
+/** Those, and everyone this device has looked up. */
+export async function loadKnown(): Promise<Map<string, Known>> {
+  const all = await loadCollected();
+  for (const [u, m] of met()) {
+    const k = all.get(u);
+    if (!k) all.set(u, m);
+    else if (m.av > k.av) all.set(u, { ...k, av: m.av });
+  }
+  return all;
+}
 
-const live = new Map<string, Profile>();
+const MET = "ttr_ch_met";
+const MET_MOST = 80;
+/** Players looked up on this device: the lists have pictures of the first thousand only. */
+export function met(): Map<string, Known> {
+  try {
+    const v = JSON.parse(localStorage.getItem(MET) || "[]");
+    return new Map((Array.isArray(v) ? v : []).filter((x) => x?.u && x.i).map((x: Known) => [x.u, x]));
+  } catch {
+    return new Map();
+  }
+}
+function meet(x: Known) {
+  const all = met();
+  all.delete(x.u);
+  try {
+    localStorage.setItem(MET, JSON.stringify([x, ...all.values()].slice(0, MET_MOST)));
+  } catch {
+    // private mode: they are looked up again
+  }
+}
+const asked = new Set<string>();
+/** Looks up those in the list nothing is known of, one request a second, and says when each is there. */
+export async function meetMissing(names: string[], alive: () => boolean, there: (name: string, known: Map<string, Known>) => void) {
+  if (!hasLive()) return;
+  const [known, f] = await Promise.all([loadKnown(), loadField()]);
+  const rest = () => new Promise((ok) => setTimeout(ok, 1000));
+  for (const name of new Set(names)) {
+    const row = f.row.get(name) ?? -1;
+    if (asked.has(name) || known.get(name)?.i || (row >= 0 && f.id(row))) continue;
+    if (!alive()) return;
+    asked.add(name);
+    const u = await api(`users/${encodeURIComponent(name)}`).catch(() => null);
+    await rest();
+    if (!u) continue;
+    const lg = row < 0 && alive() ? await api(`users/${u._id}/summaries/league`).catch(() => null) : null;
+    meet({ u: name, i: u._id, av: u.avatar_revision || 0, c: u.country || "", r: lg?.rank || "z", tr: lg?.tr ?? 0, a: lg?.apm || 0, p: lg?.pps || 0, gp: lg?.gamesplayed || 0 });
+    if (alive()) there(name, await loadKnown());
+    if (lg) await rest();
+  }
+}
+
+/** What a profile is put together from, in the order it is asked for. */
+export type Piece = "sum" | "recent" | "flow" | "pbs" | "news";
+const NONE: ReadonlySet<Piece> = new Set();
+/** Shows a profile as far as it is there; false when nobody is looking any more. */
+export type Step = (p: Profile, missing: ReadonlySet<Piece>) => boolean;
+
 /** The full profile, or null when only the ladder row is known. */
-export async function loadProfile(name: string, fresh = false): Promise<Profile | null> {
-  if (live.has(name) && !fresh) return live.get(name)!;
-  if (!fresh && (await loadKnown()).has(name)) return file<Profile>(`data/u/${name}.json`).catch(() => null);
-  if (!hasLive()) return null;
-  const u = await api(`users/${encodeURIComponent(name)}`);
-  if (!u) return null;
-  const [s, flow, score, recent, news] = await Promise.all([
-    api(`users/${u._id}/summaries`),
-    api(`labs/leagueflow/${u._id}`),
-    api(`labs/scoreflow/${u._id}/40l`),
-    api(`users/${u._id}/records/league/recent?limit=25`),
-    api(`news/user_${u._id}?limit=15`)
-  ]);
-  if (!s) return null;
-  const p = shapeProfile({ u, s, flow, score, recent, news }, new Date().toISOString().slice(0, 16) + "Z");
-  live.set(name, p);
+export async function loadProfile(name: string, step?: Step): Promise<Profile | null> {
+  if ((await loadCollected()).has(name)) return file<Profile>(`data/u/${name}.json`).catch(() => null);
+  return hasLive() ? lookUp(name, step) : null;
+}
+
+interface Kept {
+  name: string;
+  got: number;
+  p: Profile;
+}
+const KEPT = "profiles";
+const KEPT_MOST = 30;
+const FRESH = 120_000; // the API's answers are good for a few minutes
+let looked: Promise<Map<string, Kept>> | null = null;
+/** Profiles looked up before, on this device, most recent first. */
+const lookedUp = () =>
+  (looked ??= loadLocal<{ v: number; list: Kept[] }>(KEPT)
+    .catch(() => undefined)
+    .then((d) => new Map((d?.v === SHAPE ? d.list : []).map((x) => [x.name, x]))));
+async function keep(x: Kept) {
+  const all = await lookedUp();
+  all.delete(x.name);
+  const list = [x, ...all.values()].slice(0, KEPT_MOST);
+  looked = Promise.resolve(new Map(list.map((k) => [k.name, k])));
+  await saveLocal(KEPT, { v: SHAPE, list }).catch(() => {}); // private mode: until the page closes
+}
+
+/**
+ * The API takes one request a second and a profile needs six. So what was seen last time is shown at once, and
+ * otherwise each part as it comes: who it is, then the numbers, then matches and graphs.
+ */
+async function lookUp(name: string, step?: Step): Promise<Profile | null> {
+  const old = (await lookedUp()).get(name);
+  if (old && Date.now() - old.got < FRESH) return old.p;
+  if (old && step && !step(old.p, NONE)) return old.p;
+  const u = await api(`users/${encodeURIComponent(name)}`).catch(() => null);
+  if (!u) return old?.p ?? null;
+  const raw = { u, s: null as any, flow: null as any, score: null as any, recent: null as any, news: null as any };
+  const missing = new Set<Piece>(old ? [] : ["sum", "recent", "flow", "pbs", "news"]);
+  const build = (): Profile => {
+    const p = shapeProfile({ ...raw, s: raw.s || {} }, new Date().toISOString().slice(0, 16) + "Z");
+    if (!old) return p;
+    const o = old.p;
+    if (!raw.s) Object.assign(p, { at: o.at, league: o.league, modes: o.modes, zen: o.zen, ach: o.ach });
+    if (!raw.recent) p.recent = o.recent;
+    if (!raw.flow) p.flow = o.flow;
+    if (!raw.score) p.pbs = o.pbs;
+    if (!raw.news) p.news = o.news;
+    return p;
+  };
+  const asks: [Piece, keyof typeof raw, string][] = [
+    ["sum", "s", `users/${u._id}/summaries`],
+    ["recent", "recent", `users/${u._id}/records/league/recent?limit=25`],
+    ["flow", "flow", `labs/leagueflow/${u._id}`],
+    ["pbs", "score", `labs/scoreflow/${u._id}/40l`],
+    ["news", "news", `news/user_${u._id}?limit=15`]
+  ];
+  for (const [piece, key, path] of asks) {
+    if (step && !step(build(), missing)) return build();
+    if (!step && piece === "flow") return build(); // two players side by side need no graphs
+    raw[key] = await api(path).catch(() => null);
+    missing.delete(piece);
+    if (piece !== "sum") continue;
+    if (!raw.s) return old?.p ?? null;
+    const g = raw.s.league;
+    meet({ u: name, i: u._id, av: u.avatar_revision || 0, c: u.country || "", r: g?.rank || "z", tr: g?.tr ?? 0, a: g?.apm || 0, p: g?.pps || 0, gp: g?.gamesplayed || 0 });
+  }
+  const p = build();
+  await keep({ name, got: Date.now(), p });
   return p;
 }
 

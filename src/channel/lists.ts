@@ -1,6 +1,6 @@
 import { esc } from "../duel";
 import {
-  column, loadField, loadRecords, loadSeason1, loadUsers, placeText, rowNumbers, showable, stars, stat, STATS,
+  column, loadField, loadRecords, loadSeason1, loadUsers, placeText, met, rowNumbers, showable, stars, stat, STATS,
   type Field, type RecordMode, type RecordRow, type Stat
 } from "./data";
 import { avatar, countryName, flag, mods, num, playButton, rankBadge, result, runLine, short, showStat, skeleton } from "./format";
@@ -148,6 +148,7 @@ function leagueBoard(box: HTMLElement, f: Field) {
   for (const c of f.c) if (c) counts.set(c, (counts.get(c) || 0) + 1);
   const countries = [...counts].sort((a, b) => b[1] - a[1]);
   const fav = new Set(stars());
+  const seen = met();
 
   const draw = () => {
     const values = column(f, league.sort);
@@ -178,7 +179,7 @@ function leagueBoard(box: HTMLElement, f: Field) {
       const me = rowNumbers(f, x);
       const est = f.r[x] === "z";
       const sub = whole ? abc(me.a, me.p, me.vs) : `세계 ${est ? "" : "#"}${placeText(f, x)}<span class="wide"> · ${abc(me.a, me.p, me.vs)}</span>`;
-      return { place: nth.get(x)!, cls: est ? "est" : "", pic: { i: f.id(x), u: f.u[x] }, c: f.c[x], badge: rankBadge(f.r[x]), sub, value: showStat(league.sort, stat(me, league.sort)), unit: STATS[league.sort].label, star: fav.has(f.u[x]) };
+      return { place: nth.get(x)!, cls: est ? "est" : "", pic: seen.get(f.u[x]) || { i: f.id(x), u: f.u[x] }, c: f.c[x], badge: rankBadge(f.r[x]), sub, value: showStat(league.sort, stat(me, league.sort)), unit: STATS[league.sort].label, star: fav.has(f.u[x]) };
     };
     endless(box.querySelector<HTMLElement>("ol.rows")!, rows.length, (k) => item(rows[k]));
     box.querySelector("[data-hidden]")?.addEventListener("change", () => {
