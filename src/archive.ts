@@ -28,9 +28,13 @@ let index: Promise<ArchiveIndex | null> | null = null;
 
 export function loadArchive(): Promise<ArchiveIndex | null> {
   if (BUNDLED || !location.protocol.startsWith("http")) return Promise.resolve(null);
-  index ??= fetch("archive/index.json", { cache: "no-cache" })
+  // The page asked for it before its script was even there (index.html); after a failure it is asked again
+  const early: Promise<Response> | undefined = (window as any).ttrArchive;
+  delete (window as any).ttrArchive;
+  index ??= (early ?? fetch("archive/index.json", { cache: "no-cache" }))
     .then((r) => (r.ok ? r.json() : null))
-    .catch(() => null);
+    .catch(() => null)
+    .then((all) => all ?? (index = null));
   return index;
 }
 

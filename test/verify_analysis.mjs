@@ -51,6 +51,29 @@ for (const id of ids) {
 }
 console.log(`PASS analysis: ${rounds} rounds match the official attack, piece, APM, PPS and VS numbers (slowest round ${slowest.toFixed(0)} ms)`);
 
+// Solo runs: the four parts add up to the official time, and the faults to the official count
+const solo = JSON.parse(fs.readFileSync("archive/index.json", "utf8"))
+  .replays.filter((r) => r.m === "40l")
+  .map((r) => ({ ...r, rp: parseReplayJSON(JSON.parse(zlib.gunzipSync(fs.readFileSync(`archive/${r.id}.json.gz`)).toString())) }));
+const timed = (r) => r.rp.rounds[0].players[0].stats.finaltime > 0;
+const runs = solo.filter(timed).slice(0, 8);
+for (const { id, rp } of runs) {
+  const { finaltime, piecesplaced, finesse } = rp.rounds[0].players[0].stats;
+  const { pace } = await analyzeRound(rp, 0);
+  assert.ok(Math.abs(pace.parts.reduce((a, p) => a + p.sec, 0) * 1000 - finaltime) < 1, `${id}: parts`);
+  assert.equal(pace.parts[3].to, piecesplaced, `${id}: pieces`);
+  assert.equal(pace.faults.reduce((a, x) => a + x.extra, 0), finesse.faults, `${id}: faults`);
+  assert.ok(pace.stop.sec * 1000 < finaltime && pace.stop.piece <= piecesplaced, `${id}: longest stop`);
+}
+// Files of old runs lack that time: the frames of the run stand in for it
+const old = solo.filter((r) => !timed(r)).slice(0, 3);
+for (const { id, rp, sec } of old) {
+  const { pace } = await analyzeRound(rp, 0);
+  assert.ok(pace.parts.every((p) => p.sec > 0) && Math.abs(pace.parts.reduce((a, p) => a + p.sec, 0) - sec) < 0.05, `${id}: parts without an official time`);
+  assert.ok(pace.slowest >= 0, `${id}: slowest part`);
+}
+console.log(`PASS pace: ${runs.length} runs of 40 LINES match the official time and finesse faults, ${old.length} old ones without that time work too`);
+
 const off = seen.filter(([ours, official]) => ours !== official);
 // One is off by a line: two attacks almost exactly 60 frames apart
 assert.ok(off.length <= 1 && off.every(([ours, official]) => Math.abs(ours - official) <= 1), `spikes: ${JSON.stringify(off)}`);

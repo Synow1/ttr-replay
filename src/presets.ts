@@ -1,47 +1,42 @@
 import { gunzipSync, strFromU8 } from "fflate";
 import { archivedReplayText } from "./archive";
 import { DEMO_REPLAY_GZ_B64 } from "./demo_replay";
+import { loadLocal, saveLocal } from "./localstore";
 import { DEFAULT_RENDER_SETTINGS, type RenderSettings } from "./renderer";
 
 export interface FeaturedReplay {
   id: string;
   title: string;
   meta: string;
-  tag: string;
-  offline?: boolean;
 }
+
+export const DEMO = "__offline_demo__"; // part of the page itself
 
 export const FEATURED_REPLAYS: FeaturedReplay[] = [
   {
     id: "27fe56e1a65f",
     title: "5han vs 3jolly",
-    meta: "7 - 5 · 12R · 2026-12-20",
-    tag: "TL #1"
+    meta: "7 - 5 · 12R · 2026-12-20"
   },
   {
     id: "e58d0bbb5d6f",
     title: "turtle vs naraa0327",
-    meta: "7 - 4 · 11R · 2026-12-21",
-    tag: "KR #1"
+    meta: "7 - 4 · 11R · 2026-12-21"
   },
   {
     id: "8b1e19880727",
     title: "caboozled_pie vs vincehd",
-    meta: "7 - 5 · 12R · 2026-12-05",
-    tag: "TL"
+    meta: "7 - 5 · 12R · 2026-12-05"
   },
   {
     id: "856c08e648b0",
     title: "5han · 40L 15.93s",
-    meta: "6.34 PPS · 101P",
-    tag: "40L"
+    meta: "6.34 PPS · 101P"
   },
   {
-    id: "__offline_demo__",
+    id: DEMO,
     title: "caboozled_pie vs vincehd (샘플 2R)",
-    meta: "내장 오프라인 · 즉시 재생",
-    tag: "DEMO",
-    offline: true
+    meta: "내장 오프라인 · 즉시 재생"
   }
 ];
 
@@ -51,6 +46,7 @@ export interface RecentReplayItem {
   score: string;
   date: string;
   ts: number;
+  keep?: boolean; // the person wants this one kept on the device
 }
 
 const RECENT_KEY = "ttr_viewer_recent_v1";
@@ -68,6 +64,9 @@ export function extractReplayId(input: string): string | null {
   return null;
 }
 
+/** Whether TETR.IO knows a replay by this id; files can come without one. */
+export const realId = (id: string) => /^[\w-]{8,64}$/.test(id) && !id.startsWith("__") && !id.endsWith("-demo");
+
 /**
  * Set by `build.mjs --bundle`: replay id -> number of the p/<n>.json file beside the page that holds it.
  * null in the normal build, which downloads any replay. Bundled pages cannot reach other hosts.
@@ -75,7 +74,7 @@ export function extractReplayId(input: string): string | null {
 const packs = (window as any).__TTR_BUNDLE__ as Record<string, number> | undefined;
 export const BUNDLED: ReadonlyMap<string, number> | null = packs ? new Map(Object.entries(packs)) : null;
 
-export const canPlay = (id: string) => !BUNDLED || BUNDLED.has(id);
+export const canPlay = (id: string) => !BUNDLED || BUNDLED.has(id) || id === DEMO;
 
 function gunzipJson(b64: string): any {
   const bin = atob(b64);
@@ -84,40 +83,69 @@ function gunzipJson(b64: string): any {
   return JSON.parse(strFromU8(gunzipSync(bytes)));
 }
 
-export async function fetchReplayById(replayId: string): Promise<any> {
-  if (replayId === "__offline_demo__") {
-    return loadOfflineDemoReplay();
+/** `gone`: asking again is no use. */
+export class LoadError extends Error {
+  constructor(message: string, readonly gone = false) {
+    super(message);
   }
+}
+
+export interface FetchedReplay {
+  raw: any;
+  text: string; // to keep on the device; "" for what is part of the page
+  copy: boolean; // from the device or this site's archive, so TETR.IO itself may no longer have it
+}
+
+export async function fetchReplayById(replayId: string, stop: AbortSignal): Promise<FetchedReplay> {
+  if (replayId === DEMO) return { raw: await loadOfflineDemoReplay(), text: "", copy: true };
   if (BUNDLED) {
     const r = await fetch(`p/${BUNDLED.get(replayId)}.json`).catch(() => null);
-    if (!r?.ok) throw new Error("경기 파일을 불러오지 못했어요. 잠시 후 다시 시도해 주세요.");
-    return gunzipJson((await r.json())[replayId]);
+    if (!r?.ok) throw new LoadError("경기 파일을 못 받아 왔어요. 다시 눌러 주세요.");
+    return { raw: gunzipJson((await r.json())[replayId]), text: "", copy: true };
   }
-  const kept = await archivedReplayText(replayId);
-  if (kept) return JSON.parse(kept);
-  const url = `https://inoue.szy.lol/api/replay/${encodeURIComponent(replayId)}`;
-  let resp: Response;
+  const near = (await savedReplay(replayId)) ?? (await archivedReplayText(replayId));
+  const text = near ?? (await download(replayId, stop));
+  let raw: any;
   try {
-    resp = await fetch(url, { mode: "cors" });
+    raw = JSON.parse(text);
   } catch {
-    throw new Error(
-      "외부 리플레이 서버 접속이 차단되었거나 오프라인 상태입니다. (채팅 내 미리보기 샌드박스에서는 외부 다운로드가 제한될 수 있어 일반 모바일 브라우저(Chrome/Safari)나 웹 URL로 열어주세요.)"
-    );
+    throw new LoadError(NO_ANSWER);
   }
-  if (resp.status === 404) {
-    throw new Error(`리플레이(${replayId})를 찾을 수 없습니다. TETR.IO 서버에서 만료되었거나 ID가 잘못되었습니다.`);
-  }
-  if (resp.status === 429) {
-    throw new Error("요청이 너무 많습니다(429). 잠시 후 다시 시도해주세요.");
-  }
-  if (!resp.ok) {
-    throw new Error(`리플레이 서버 오류 (HTTP ${resp.status})`);
-  }
-  const text = await resp.text();
+  if (raw?.success === false) throw new LoadError(GONE, true);
+  return { raw, text, copy: near != null };
+}
+
+const GONE = "이 리플레이는 이제 없어요. 테트리오에서 지워졌거나 주소가 틀렸어요.";
+const NO_ANSWER = "리플레이 서버가 답이 없어요. 잠깐 뒤에 다시 눌러 주세요.";
+const SILENCE = 15000; // ms without a single byte; a slow download that still moves may go on
+
+async function download(id: string, stop: AbortSignal): Promise<string> {
+  const quit = new AbortController();
+  stop.addEventListener("abort", () => quit.abort());
+  let timer = 0;
+  const wait = () => {
+    clearTimeout(timer);
+    timer = window.setTimeout(() => quit.abort(), SILENCE);
+  };
   try {
-    return JSON.parse(text);
-  } catch {
-    throw new Error("다운로드된 리플레이 파일이 올바른 JSON 형식이 아닙니다.");
+    wait();
+    const r = await fetch(`https://inoue.szy.lol/api/replay/${encodeURIComponent(id)}`, { signal: quit.signal });
+    if (r.status === 404) throw new LoadError(GONE, true);
+    if (r.status === 429) throw new LoadError("요청이 몰렸어요. 잠깐 뒤에 다시 눌러 주세요.");
+    if (!r.ok) throw new LoadError(NO_ANSWER);
+    const parts: Uint8Array<ArrayBuffer>[] = [];
+    const body = r.body!.getReader();
+    for (;;) {
+      wait();
+      const { done, value } = await body.read();
+      if (done) return await new Blob(parts).text();
+      parts.push(value);
+    }
+  } catch (err) {
+    if (err instanceof LoadError) throw err;
+    throw new LoadError(quit.signal.aborted ? NO_ANSWER : "리플레이를 못 받아 왔어요. 인터넷 연결을 확인하고 다시 눌러 주세요.");
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -125,26 +153,59 @@ export async function loadOfflineDemoReplay(): Promise<any> {
   return gunzipJson(DEMO_REPLAY_GZ_B64);
 }
 
+// ---------------------------------------------------------------- replays on this device
+
+// The last matches opened stay here as files, because TETR.IO deletes them after a week or more.
+export const RECENT_MAX = 50;
+const fileKey = (id: string) => `replay:${id}`;
+const squeeze = (data: Blob, how: CompressionStream | DecompressionStream) => new Response(data.stream().pipeThrough(how));
+let saving: Promise<unknown> = Promise.resolve();
+
+async function savedReplay(id: string): Promise<string | null> {
+  try {
+    const gz = await loadLocal<ArrayBuffer>(fileKey(id));
+    return gz ? await squeeze(new Blob([gz]), new DecompressionStream("gzip")).text() : null;
+  } catch {
+    return null; // private mode, or a browser without it: from the server then
+  }
+}
+
 export function loadRecentReplays(): RecentReplayItem[] {
   try {
-    const raw = localStorage.getItem(RECENT_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed.slice(0, 12) : [];
+    const list = JSON.parse(localStorage.getItem(RECENT_KEY) || "[]");
+    return Array.isArray(list) ? list : [];
   } catch {
     return [];
   }
 }
 
-export function saveRecentReplay(item: RecentReplayItem) {
-  if (!item.id || item.id.startsWith("__") || item.id === "local" || item.id.endsWith("-demo")) return;
+function storeRecent(list: RecentReplayItem[]) {
   try {
-    const list = loadRecentReplays().filter((x) => x.id !== item.id);
-    list.unshift(item);
-    localStorage.setItem(RECENT_KEY, JSON.stringify(list.slice(0, 12)));
+    localStorage.setItem(RECENT_KEY, JSON.stringify(list));
   } catch {
     // ignore quota / privacy mode errors
   }
+}
+
+/** Puts a match on top of the list, and its file on the device while playback already goes on. */
+export function saveRecentReplay(item: RecentReplayItem, text: string) {
+  const old = loadRecentReplays();
+  const list = [{ ...item, keep: old.find((x) => x.id === item.id)?.keep }, ...old.filter((x) => x.id !== item.id)];
+  let room = RECENT_MAX;
+  const stay = list.filter((x) => x.keep || room-- > 0);
+  storeRecent(stay);
+  saving = (async () => {
+    for (const x of list) if (!stay.includes(x)) await saveLocal(fileKey(x.id), null);
+    if (text && !(await loadLocal(fileKey(item.id)))) await saveLocal(fileKey(item.id), await squeeze(new Blob([text]), new CompressionStream("gzip")).arrayBuffer());
+  })().catch(() => {});
+}
+
+/** Kept matches never make room for newer ones. False when the file could not be stored. */
+export async function keepReplay(id: string, keep: boolean): Promise<boolean> {
+  await saving;
+  if (keep && !(await loadLocal(fileKey(id)).catch(() => null))) return false;
+  storeRecent(loadRecentReplays().map((x) => (x.id === id ? { ...x, keep } : x)));
+  return true;
 }
 
 export function loadRenderSettings(): RenderSettings {

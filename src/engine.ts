@@ -201,10 +201,17 @@ function safeNum(v: unknown, fallback = 0): number {
   return Number.isFinite(n) ? n : fallback;
 }
 
+/** m:ss and .mmm of a time in seconds, rounded as in TETR.IO's own results. */
+export function clock(sec: number): [string, string] {
+  const ms = Math.round(sec * 1000);
+  const s = Math.floor(ms / 1000);
+  return [`${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`, `.${String(ms % 1000).padStart(3, "0")}`];
+}
+
+export const NOT_A_REPLAY = "리플레이 파일이 아니에요. .ttrm이나 .ttr 파일을 골라 주세요.";
+
 export function parseReplayJSON(raw: any): ParsedReplay {
-  if (!raw || typeof raw !== "object" || !raw.replay) {
-    throw new Error("유효한 TETR.IO 리플레이(.ttrm / .ttr) 형식이 아닙니다.");
-  }
+  if (!raw || typeof raw !== "object" || !raw.replay) throw new Error(NOT_A_REPLAY);
 
   const id = String(raw.id || "local");
   const gamemode = String(raw.gamemode || "custom");
@@ -301,7 +308,7 @@ export function parseReplayJSON(raw: any): ParsedReplay {
   // Multiplayer (.ttrm)
   const rawRounds: any[][] = raw.replay.rounds;
   if (!rawRounds.length) {
-    throw new Error("리플레이에 라운드 데이터가 없습니다.");
+    throw new Error("라운드가 하나도 없는 리플레이예요.");
   }
 
   // Establish consistent player order across all rounds!
@@ -876,6 +883,13 @@ export class PlayerSimulator {
       this.currentFrame = clamped;
       this.finished = true;
     }
+  }
+
+  /** Time played so far. A finished solo run gets its official time, which is finer than whole frames. */
+  get seconds(): number {
+    const sec = Math.min(this.currentFrame, this.data.stopFrame) / 60;
+    const official = this.data.stats.finaltime / 1000;
+    return !this.attacks && this.finished && Math.abs(official - sec) < 0.05 ? official : sec;
   }
 
   getLiveStats() {

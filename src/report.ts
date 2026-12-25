@@ -1,10 +1,13 @@
-import { analyzeRound, derived, numbersFor, rate, SAMPLE, type Highlight, type PlayerNumbers, type RoundAnalysis } from "./analysis";
+import { analyzeRound, derived, MEANING, numbersFor, rate, SAMPLE, type Highlight, type PlayerNumbers, type RoundAnalysis } from "./analysis";
 import { COLORS, dot, duelRows, esc, namesRow, type DuelRow } from "./duel";
 import type { ParsedReplay } from "./engine";
+import { paceHtml } from "./pace";
 
 // The match report: graphs over time, numbers side by side, big moments, round table.
 
-export type ReportTab = "graph" | "stats" | "moments" | "rounds";
+export type ReportTab = "graph" | "pace" | "stats" | "moments" | "rounds";
+/** A solo run has no rounds and no attacks to show; what matters there is where time was lost. */
+export const reportTabs = (r: ParsedReplay): ReportTab[] => (r.isMultiplayer ? ["graph", "stats", "moments", "rounds"] : ["graph", "pace", "stats"]);
 
 export interface ReportHost {
   replay: ParsedReplay;
@@ -17,6 +20,7 @@ export interface ReportHost {
 }
 
 const clock = (f: number) => `${Math.floor(f / 3600)}:${String(Math.floor(f / 60) % 60).padStart(2, "0")}`;
+const named = (label: string) => ({ label, hint: MEANING[label] });
 const CLEARS: [string, string][] = [
   ["singles", "싱글"],
   ["doubles", "더블"],
@@ -47,7 +51,7 @@ export class MatchReport {
   open(host: ReportHost) {
     this.#host = host;
     this.#round = host.round;
-    this.show(this.tab);
+    this.show(reportTabs(host.replay).includes(this.tab) ? this.tab : "graph");
   }
 
   show(tab: ReportTab) {
@@ -55,6 +59,7 @@ export class MatchReport {
     this.#job++;
     this.#body.scrollTop = 0;
     if (tab === "graph") void this.#graph();
+    else if (tab === "pace") void this.#pace();
     else if (tab === "stats") this.#stats();
     else if (tab === "moments") void this.#moments();
     else this.#rounds();
@@ -155,6 +160,24 @@ export class MatchReport {
     go.addEventListener("click", () => this.#host.jump(this.#round, cur));
   }
 
+  // ---------------------------------------------------------------- pace of a solo run
+
+  async #pace() {
+    const job = this.#job;
+    this.#body.innerHTML = `<div class="hint">계산 중…</div>`;
+    const pace = (await analyzeRound(this.#host.replay, 0).catch(() => null))?.pace;
+    if (job !== this.#job) return;
+    if (!pace) return void (this.#body.innerHTML = `<div class="hint">이 판은 분석하지 못했어요.</div>`);
+    this.#body.innerHTML = `<div class="pace-box">${paceHtml(pace)}</div>${
+      pace.faults.length
+        ? `<div><div class="section-label">피네스 실수 <small>누르면 1초 전부터 봐요</small></div><div class="faults">${pace.faults
+            .map((x) => `<button class="filter-pill" data-at="${x.f - 60}">${x.mino.toUpperCase()} +${x.extra} <small class="num">${clock(x.f)}</small></button>`)
+            .join("")}</div></div>`
+        : ""
+    }`;
+    this.#body.querySelectorAll<HTMLElement>("[data-at]").forEach((b) => b.addEventListener("click", () => this.#host.jump(0, Number(b.dataset.at))));
+  }
+
   // ---------------------------------------------------------------- numbers
 
   #stats() {
@@ -167,22 +190,22 @@ export class MatchReport {
     const per = (a: number, b: number) => (b ? a / b : 0);
     const vs = replay.isMultiplayer;
     const main: DuelRow[] = [
-      ...(vs ? [{ label: "APM", hint: "분당 공격", v: v((x) => x.apm), d: 1 }] : []),
-      { label: "PPS", hint: "초당 블록", v: v((x) => x.pps), d: 2 },
+      ...(vs ? [{ ...named("APM"), v: v((x) => x.apm), d: 1 }] : []),
+      { ...named("PPS"), v: v((x) => x.pps), d: 2 },
       ...(vs
         ? [
-            { label: "VS", hint: "공격 + 쓰레기 처리", v: v((x) => x.vs), d: 1 },
-            { label: "APP", hint: "블록당 공격", v: e("app"), d: 3 },
-            { label: "DS/S", hint: "초당 지운 쓰레기 줄", v: e("dss"), d: 3 },
-            { label: "DS/P", hint: "블록당 지운 쓰레기 줄", v: e("dsp"), d: 3 },
-            { label: "VS/APM", hint: "높을수록 처리 위주", v: e("vsapm"), d: 3, flat: true }
+            { ...named("VS"), v: v((x) => x.vs), d: 1 },
+            { ...named("APP"), v: e("app"), d: 3 },
+            { ...named("DS/S"), v: e("dss"), d: 3 },
+            { ...named("DS/P"), v: e("dsp"), d: 3 },
+            { ...named("VS/APM"), v: e("vsapm"), d: 3, flat: true }
           ]
         : [])
     ];
     const hands: DuelRow[] = [
-      { label: "KPP", hint: "블록당 키 입력", v: v((x) => per(x.inputs, x.pieces)), d: 2, low: true },
-      { label: "KPS", hint: "초당 키 입력", v: v((x) => per(x.inputs, x.sec)), d: 2 },
-      { label: "피네스", hint: "최소 입력으로 놓은 비율", v: v((x) => per(x.perfect, x.pieces) * 100), d: 1, unit: "%" },
+      { ...named("KPP"), v: v((x) => per(x.inputs, x.pieces)), d: 2, low: true },
+      { ...named("KPS"), v: v((x) => per(x.inputs, x.sec)), d: 2 },
+      { ...named("피네스"), v: v((x) => per(x.perfect, x.pieces) * 100), d: 1, unit: "%" },
       { label: "피네스 실수", v: v((x) => x.faults), low: true },
       { label: "홀드", hint: "블록당", v: v((x) => per(x.holds, x.pieces) * 100), d: 1, unit: "%", flat: true }
     ];
@@ -263,7 +286,7 @@ export class MatchReport {
           const p = rounds[h.round].players[h.p];
           const slot = this.#players.findIndex((q) => q.id === p.userId);
           return `<button class="match-row" data-h="${i}"><div class="match-info"><div class="match-opp">${esc(h.label)}</div>
-            <div class="match-meta">${slot >= 0 && this.#players.length > 1 ? dot(slot) : ""}${esc(p.username)}</div></div>
+            <div class="match-meta">${slot >= 0 ? dot(slot) : ""}${esc(p.username)}</div></div>
             <div class="match-score num">${rounds.length > 1 ? `R${h.round + 1} · ` : ""}${clock(h.f)} <span class="play-chevron">▶</span></div></button>`;
         })
         .join("")}</div>`;
@@ -287,22 +310,21 @@ export class MatchReport {
   #rounds() {
     const { replay } = this.#host;
     const ps = this.#players;
-    const line = (x: { apm: number; pps: number; vs: number } | null | undefined) =>
-      x ? (replay.isMultiplayer ? `${x.apm.toFixed(0)}/${x.pps.toFixed(2)}/${x.vs.toFixed(0)}` : x.pps.toFixed(2)) : "-";
+    const line = (x: { apm: number; pps: number; vs: number } | null | undefined) => (x ? `${x.apm.toFixed(0)}/${x.pps.toFixed(2)}/${x.vs.toFixed(0)}` : "-");
     this.#body.innerHTML = `<div style="overflow-x:auto"><table class="summary-table rounds">
-      <thead><tr><th>R</th><th>승자</th><th>시간</th>${ps.map((p, i) => `<th>${ps.length > 1 ? dot(i) : ""}${esc(p.username.slice(0, 9))}</th>`).join("")}</tr></thead>
+      <thead><tr><th>R</th><th>승자</th><th>시간</th>${ps.map((p, i) => `<th>${dot(i)}${esc(p.username.slice(0, 9))}</th>`).join("")}</tr></thead>
       <tbody>${replay.rounds
         .map((rd, i) => {
           const w = replay.players.find((p) => p.id === rd.winnerUserId);
           const slot = ps.findIndex((p) => p.id === w?.id);
           return `<tr class="${i === this.#host.round ? "active-row" : ""}" data-round="${i}"><td class="num">R${i + 1}</td>
-            <td>${replay.isMultiplayer ? `${slot >= 0 ? dot(slot) : ""}<span class="who">${esc(w?.username ?? "?")}</span>` : "—"}</td><td class="num">${clock(rd.maxFrame)}</td>
+            <td>${slot >= 0 ? dot(slot) : ""}<span class="who">${esc(w?.username ?? "?")}</span></td><td class="num">${clock(rd.maxFrame)}</td>
             ${ps.map((p) => `<td class="num">${line(rd.players.find((q) => q.userId === p.id)?.summary)}</td>`).join("")}</tr>`;
         })
         .join("")}
         ${replay.rounds.length > 1 ? `<tr class="total"><td>전체</td><td>${ps.map((p) => p.wins).join(" - ")}</td><td></td>${ps.map((p) => `<td class="num">${line(numbersFor(replay.rounds, p.id))}</td>`).join("")}</tr>` : ""}
       </tbody></table></div>
-      <div class="hint">칸은 ${replay.isMultiplayer ? "APM / PPS / VS" : "PPS"} 순서. 줄을 누르면 그 라운드로 가요.</div>
+      <div class="hint">칸은 APM / PPS / VS 순서. 줄을 누르면 그 라운드로 가요.</div>
       <button class="btn csv">표로 저장 (CSV)</button>`;
     this.#body.querySelectorAll<HTMLElement>("tr[data-round]").forEach((tr) => tr.addEventListener("click", () => this.#host.jump(Number(tr.dataset.round), 0)));
     this.#body.querySelector(".csv")!.addEventListener("click", () => this.#host.save(`${replay.id}.csv`, new Blob(["\ufeff" + this.#csv()], { type: "text/csv" })));

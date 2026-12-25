@@ -1,7 +1,8 @@
 import { APP } from "./app";
 import { archivedReplayText, loadArchive, type ArchivedReplay } from "./archive";
-import { analyzeRound, derived, type Highlight } from "./analysis";
+import { analyzeRound, derived, MEANING, numbersFor, type Highlight } from "./analysis";
 import { ReplayAudio } from "./audio";
+import { MODE_NAME, result } from "./channel/format";
 import { ClipRecorder } from "./clip";
 import {
   countryToFlag,
@@ -18,20 +19,26 @@ import {
   type DirectoryPayload,
   type DirectoryPlayer
 } from "./directory";
-import { cue, parseReplayJSON, RoundRunner, type ParsedReplay } from "./engine";
+import { clock, cue, NOT_A_REPLAY, parseReplayJSON, RoundRunner, type ParsedReplay } from "./engine";
 import {
   BUNDLED,
   canPlay,
+  DEMO,
   extractReplayId,
   FEATURED_REPLAYS,
   fetchReplayById,
+  keepReplay,
+  LoadError,
   loadOfflineDemoReplay,
   loadRecentReplays,
   loadBackground,
   loadRenderSettings,
+  RECENT_MAX,
+  realId,
   saveBackground,
   saveRecentReplay,
-  saveRenderSettings
+  saveRenderSettings,
+  type RecentReplayItem
 } from "./presets";
 import {
   BoardRenderer,
@@ -43,15 +50,18 @@ import { noPicture } from "./identicon";
 import { boardFumen } from "./fumen";
 import { duelRows, namesRow, type DuelRow } from "./duel";
 import { MatchIntro } from "./intro";
-import { fillStandings, firstTo, MODE_NAMES, overviewHtml } from "./overview";
-import { MatchReport, type ReportTab } from "./report";
+import { me } from "./me";
+import { fillPace, fillStandings, firstTo, modeKorean, modeName, overviewHtml } from "./overview";
+import { MatchReport, reportTabs, type ReportTab } from "./report";
 import { canShare, saveFile } from "./savefile";
 import { importSkin, loadSavedSkin, type CustomSkin } from "./skin";
 import { loadBundledPack, loadSavedPack, readPackFiles, savePack } from "./soundpack";
 
-
-
 const KEPT_DAYS = 21; // TETR.IO deletes replays after a few weeks
+const COPY_DAYS = 9; // some already after this; a match opened from a copy is then played here
+const IN_GAME = "▶ 테트리오에서 보기";
+const HERE = "▶ 리플레이 보기";
+const officialUrl = (id: string) => `https://tetr.io/#R:${encodeURIComponent(id)}`;
 
 type ViewMode = "2p" | "p1" | "p2";
 type LoadTab = "ranking" | "search" | "direct";
@@ -67,16 +77,15 @@ const SORTS: Record<SortKey, { label: string; get: (p: DirectoryPlayer) => numbe
   dss: { label: "DS/S", get: (p) => derived(p).dss, show: (v) => v.toFixed(3) },
   gxe: { label: "GXE", get: (p) => p.gx || 0, show: (v) => `${v.toFixed(2)}%` },
   win: { label: "승률", get: (p) => (p.gp ? ((p.gw || 0) / p.gp) * 100 : 0), show: (v) => `${v.toFixed(1)}%` },
-  s40: { label: "40L", get: (p) => p.s40?.[1] || 0, show: (v) => `${v.toFixed(2)}s`, low: true }
+  s40: { label: "40라인", get: (p) => p.s40?.[1] || 0, show: (v) => `${v.toFixed(2)}초`, low: true }
 };
+type ReelItem = { round: number; f: number; to: number; label: string; score: number };
 const CLIP_MAX = 60; // seconds
 const REEL_LEAD = 90; // frames shown before and after a moment
 
 const SPEEDS = [0.25, 0.5, 1, 2, 5, 10];
-const SOLO_NAMES: Record<string, string> = { "40l": "40 LINES", blitz: "BLITZ", zen: "ZEN", zenith: "QUICK PLAY", zenithex: "EXPERT QUICK PLAY" };
-const ARCHIVE_TABS: [string, string][] = [["league", "테트라 리그"], ["40l", "40라인"], ["blitz", "블리츠"], ["zenith", "퀵플레이"], ["zenithex", "엑스퍼트"]];
-// The engine follows these exactly; the rest are offered as files for the official client
-const ARCHIVE_PLAYABLE = new Set(["league", "40l"]);
+// The engine follows these exactly; the rest would play a wrong game, so TETR.IO shows them
+const PLAYABLE = new Set(["league", "40l", "custom"]);
 const MULTI_NAMES: Record<string, string> = { league: "TETRA LEAGUE" };
 // After a round: FINISH!, then the score screen, then the next round
 const SCORE_SCREEN_AT = 1300;
@@ -104,6 +113,12 @@ function escHtml(s: string): string {
     .replace(/"/g, "&quot;");
 }
 
+/** Who is shown left and right: the person whose phone this is comes first. */
+function slotsFor(r: ParsedReplay): [number, number] {
+  if (r.players.length === 2 && r.players[1].username.toLowerCase() === me()) return [1, 0];
+  return [0, Math.min(1, Math.max(0, r.players.length - 1))];
+}
+
 class ReplayViewerApp {
   readonly canvas = document.getElementById("stageCanvas") as HTMLCanvasElement;
   readonly stageEl = document.getElementById("stage") as HTMLElement;
@@ -117,7 +132,7 @@ class ReplayViewerApp {
 
   // Directory browser state
   directory: DirectoryPayload | null = null;
-  activeTab: LoadTab = "ranking";
+  activeTab: LoadTab = "direct";
   rankingFilter: RankingFilter = "top";
   sortKey: SortKey = "tr";
   detailReturnTab: LoadTab = "ranking";
@@ -127,8 +142,7 @@ class ReplayViewerApp {
   viewMode: ViewMode = "2p";
 
   playing = false;
-  speedIdx = 2; // 1.0x
-  autoNext = true;
+  speedIdx = Math.max(2, SPEEDS.indexOf(this.settings.speed));
   #endMs = 0; // time since playback ran into the end of the round
   #endedByPlay = false;
   #lastRafMs = 0;
@@ -136,18 +150,25 @@ class ReplayViewerApp {
   #scrubbing = false;
 
   #danger = new WeakMap<object, { red: boolean; at: number }>();
-  #hashId = "";
+  #idNow = ""; // the match on screen or on its way
+  #download = new AbortController();
   readonly #report = new MatchReport(document.getElementById("reportBody")!);
   readonly #clip = new ClipRecorder();
   #clipFile: File | null = null;
+  #dropClip = false; // another match was opened while recording
   #clipToLoopEnd = false;
   #loop: { a: number; b: number | null } | null = null;
-  #reel: { items: { round: number; f: number; to: number }[]; at: number } | null = null;
+  #reel: { items: ReelItem[]; at: number } | null = null;
   #marks: Highlight[] = [];
   #hudTimer = 0;
+  #toastTimer = 0;
   #lastTapTime = 0;
   #lastTapZone: "left" | "center" | "right" | null = null;
   #singleTapTimer = 0;
+  #skipRun: { zone: string; until: number; sec: number } | null = null; // more taps on a side after a double tap
+  #resume = false; // the match was playing when a sheet stopped it
+  readonly #focusBack = new Map<HTMLElement, Element | null>();
+  #fromList = false; // the match on its way was picked in the list
 
   // DOM refs
   readonly elTitle = document.getElementById("matchTitle")!;
@@ -186,7 +207,8 @@ class ReplayViewerApp {
     this.renderer = new BoardRenderer(this.canvas);
     this.#bindUI();
     this.#syncSettingsUI();
-    this.#renderFeaturedAndRecent();
+    this.#renderRecent();
+    void this.#renderSamples();
     this.#setupResizeObserver();
     this.#loadFontAndBackground();
     this.#startLoop();
@@ -218,10 +240,12 @@ class ReplayViewerApp {
   #setupResizeObserver() {
     const updateSize = () => {
       const r = this.stageEl.getBoundingClientRect();
+      const bottom = Math.max(0, r.bottom - this.elDock.getBoundingClientRect().top);
+      this.stageEl.style.setProperty("--dock", `${bottom}px`);
       const top = this.elMultiPicker.classList.contains("visible") ? this.elMultiPicker : this.elTopbar;
       this.renderer.resize(r.width, r.height, {
         top: Math.max(0, top.getBoundingClientRect().bottom - r.top),
-        bottom: Math.max(0, r.bottom - this.elDock.getBoundingClientRect().top)
+        bottom
       });
       this.#renderFrame();
     };
@@ -264,9 +288,9 @@ class ReplayViewerApp {
       c.getContext("2d")!.drawImage(img, 0, 0, c.width, c.height);
       const url = c.toDataURL("image/jpeg", 0.82);
       this.#applyBackground(url);
-      this.#flashHud(saveBackground(url) ? "배경 변경됨" : "적용됨 (저장 공간 부족)");
+      this.#toast(saveBackground(url) ? "배경을 바꿨어요" : "바꿨는데 저장은 안 돼서 다시 열면 풀려요");
     } catch {
-      this.#flashHud("이미지를 열지 못했어요");
+      this.#toast("이미지를 열지 못했어요");
     } finally {
       URL.revokeObjectURL(src);
     }
@@ -274,153 +298,202 @@ class ReplayViewerApp {
 
   async #bootInitialReplay() {
     this.#probePictures();
-    if (BUNDLED || !location.protocol.startsWith("http")) document.getElementById("channelLink")!.remove(); // no channel pages there
-    if (BUNDLED) {
-      // Only a plain #<id> survives in the address bar of a hosted page
-      const fromHash = () => extractReplayId(window.location.hash.slice(1));
-      window.addEventListener("hashchange", () => {
-        const id = fromHash();
-        if (id && id !== this.#hashId) this.loadFromId(id);
-      });
-      const first = [fromHash(), FEATURED_REPLAYS[0].id].find((id) => id && canPlay(id));
-      if (first) {
-        await this.loadFromId(first);
-        return;
-      }
-    }
-    const hashId = extractReplayId(window.location.hash || window.location.search);
-    if (hashId) {
-      await this.loadFromId(hashId);
-      return;
-    }
+    const link = document.getElementById("channelLink")!;
+    const pages = !BUNDLED && location.protocol.startsWith("http"); // the site around the viewer
+    if (!pages) link.remove();
+    document.getElementById("btnErrorDemo")!.classList.toggle("hidden", pages);
+    window.addEventListener("hashchange", () => {
+      const id = this.#idInAddress();
+      if (id && id !== this.#idNow) void this.loadFromId(id);
+    });
+    const id = this.#idInAddress() || extractReplayId(location.search);
+    if (id && canPlay(id)) return this.loadFromId(id);
+    if (pages) return this.#openModal("modalLoad");
+    if (BUNDLED && canPlay(FEATURED_REPLAYS[0].id)) return this.loadFromId(FEATURED_REPLAYS[0].id);
+    this.loadParsed(parseReplayJSON(await loadOfflineDemoReplay()), true);
+  }
+
+  /** Also without the "R:": only a plain #<id> survives in the address bar of a hosted page. */
+  #idInAddress() {
+    return extractReplayId(location.hash.slice(1));
+  }
+
+  /** The address names the match on screen, so that a reload or a copied link gets the same one. */
+  #setAddress() {
+    const id = this.replay && realId(this.replay.id) ? this.replay.id : "";
+    this.#idNow = id;
     try {
-      this.#showLoading("샘플 리플레이 준비 중…");
-      const raw = await loadOfflineDemoReplay();
-      this.loadParsed(parseReplayJSON(raw), true);
-    } catch (err: any) {
-      this.#showError(err?.message || "초기 리플레이를 불러오지 못했습니다.");
+      if (BUNDLED) {
+        if (id) location.hash = id;
+      } else history.replaceState(history.state, "", id ? `#R:${id}` : location.pathname);
+    } catch {
+      // ignore in sandboxed iframes
     }
   }
 
-  async loadFromId(idOrUrl: string) {
-    const id = extractReplayId(idOrUrl) || (idOrUrl === "__offline_demo__" ? "__offline_demo__" : null);
-    if (!id) {
-      this.#showError("올바른 TETR.IO 리플레이 링크(tetr.io/#R:...) 또는 ID를 입력해주세요.");
-      return;
-    }
-    if (id !== "__offline_demo__" && !canPlay(id)) {
-      this.#closeAllModals();
+  async loadFromId(id: string) {
+    if (!canPlay(id)) {
+      this.#fromList = this.#isOpen("modalLoad");
+      this.#hideModals();
       this.#showNotBundled(id);
       return;
     }
     const job = ++this.#opening;
-    this.#beforeOpening();
-    this.#showLoading(id === "__offline_demo__" ? "내장 샘플 불러오는 중…" : `리플레이 ${id} 다운로드 중…`);
+    this.#idNow = id;
+    this.#beforeOpening(id);
+    this.#showLoading("경기 불러오는 중…");
     try {
-      const raw = await fetchReplayById(id);
-      const parsed = parseReplayJSON(raw);
+      const { raw, text, copy } = await fetchReplayById(id, this.#download.signal);
       if (job !== this.#opening) return; // closed, or another match was picked meanwhile
-      if (id !== "__offline_demo__") {
-        try {
-          this.#hashId = id;
-          if (BUNDLED) window.location.hash = id;
-          else history.replaceState(null, "", `#R:${parsed.id}`);
-        } catch {
-          // ignore in sandboxed iframes
-        }
-        const score = parsed.isMultiplayer
-          ? `${parsed.players[0]?.wins ?? 0}-${parsed.players[1]?.wins ?? 0}`
-          : parsed.gamemode.toUpperCase();
-        const title = parsed.isMultiplayer
-          ? `${parsed.players[0]?.username ?? "P1"} vs ${parsed.players[1]?.username ?? "P2"}`
-          : `${parsed.players[0]?.username ?? "Solo"} · ${parsed.gamemode.toUpperCase()}`;
-        saveRecentReplay({
-          id: parsed.id,
-          title,
-          score,
-          date: parsed.ts.slice(0, 10),
-          ts: Date.now()
-        });
-        this.#renderFeaturedAndRecent();
-      }
-      this.#present(parsed, id);
-    } catch (err: any) {
-      if (job !== this.#opening) return;
-      this.#closeAllModals();
-      this.#showError(err?.message || "리플레이 다운로드에 실패했습니다.");
+      const parsed = parseReplayJSON(raw);
+      this.#remember(parsed, text);
+      this.#present(parsed, copy ? "copy" : "server");
+    } catch (err) {
+      if (job === this.#opening) this.#failed(err, id);
     }
   }
 
   async loadFromFile(file: File) {
     const job = ++this.#opening;
+    this.#idNow = "";
     this.#beforeOpening();
-    this.#showLoading(`${file.name} 분석 중…`);
+    this.#showLoading("파일 읽는 중…");
     try {
       const text = await file.text();
-      const raw = JSON.parse(text);
-      const parsed = parseReplayJSON(raw);
-      if (job === this.#opening) this.#present(parsed);
-    } catch (err: any) {
       if (job !== this.#opening) return;
-      this.#closeAllModals();
-      this.#showError(err?.message || "파일을 파싱하지 못했습니다. 올바른 .ttrm / .ttr 파일인지 확인해주세요.");
+      const parsed = parseReplayJSON(JSON.parse(text));
+      if (!BUNDLED) this.#remember(parsed, text);
+      this.#present(parsed, "file");
+    } catch (err) {
+      if (job === this.#opening) this.#failed(err);
     }
+  }
+
+  /** Into the list of recent matches, with its file. */
+  #remember(parsed: ParsedReplay, text: string) {
+    if (!realId(parsed.id)) return;
+    const [a, b] = slotsFor(parsed).map((i) => parsed.players[i]);
+    const mode = parsed.gamemode.toLowerCase();
+    saveRecentReplay(
+      {
+        id: parsed.id,
+        title: parsed.isMultiplayer ? `${a.username} vs ${b.username}` : `${a.username} · ${modeKorean(parsed)}`,
+        score: parsed.isMultiplayer ? `${a.wins} - ${b.wins}` : mode === "40l" ? result("40l", numbersFor(parsed.rounds, a.id)!.sec * 1000) : "",
+        date: parsed.ts.slice(0, 10),
+        ts: Date.now()
+      },
+      text
+    );
+    this.#renderRecent();
   }
 
   // ===== OVERVIEW, THEN THE PLAYERS COME IN, THEN PLAY =====
 
   /** With the overview on, it opens at once and fills in when the match is there; the list stays open below it. */
-  #beforeOpening() {
+  #beforeOpening(id = "") {
     this.#intro.skip();
-    this.setPlaying(false);
-    if (!this.settings.showOverview) return this.#closeAllModals();
-    document.getElementById("overviewBody")!.innerHTML = `<div class="hint">경기 불러오는 중…</div>`;
-    (document.getElementById("btnOverviewPlay") as HTMLButtonElement).disabled = true;
+    document.getElementById("loadNote")!.textContent = "";
+    this.#dropClip = this.#clip.active;
+    if (this.#dropClip) this.#clip.stop();
+    this.#download.abort();
+    this.#download = new AbortController();
+    this.#fromList = this.#isOpen("modalLoad");
+    if (this.playing) {
+      this.setPlaying(false);
+      this.#resume = true; // unless the new one takes its place
+    }
+    if (!this.settings.showOverview) return this.#hideModals();
+    document.getElementById("overviewBody")!.innerHTML = `<div class="ov-wait"><span>경기 불러오는 중…</span></div>`;
+    for (const b of ["btnOverviewKeep", "btnOverviewOwn", "btnOverviewOfficial"]) document.getElementById(b)!.classList.add("hidden");
+    const go = document.getElementById("btnOverviewPlay") as HTMLButtonElement;
+    go.disabled = true;
+    go.textContent = APP ? IN_GAME : HERE;
     this.#openModal("modalOverview");
+    if (!APP || !realId(id)) return;
+    // TETR.IO needs only the id, so a slow download need not be waited for (it goes on meanwhile)
+    const job = this.#opening;
+    setTimeout(() => {
+      if (job !== this.#opening || !go.disabled) return;
+      go.disabled = false;
+      go.onclick = () => this.#official(id);
+    }, 1000);
   }
 
   /** TETR.IO shows a match itself as long as it still has it: in the app that is the way to watch. */
-  #present(parsed: ParsedReplay, id = "") {
+  #present(parsed: ParsedReplay, from: "server" | "copy" | "file") {
     this.#hideOverlays();
-    if (!this.settings.showOverview) return void this.#start(parsed, 0);
+    const plays = PLAYABLE.has(parsed.gamemode.toLowerCase());
+    if (!this.settings.showOverview && plays) return void this.#start(parsed, 0);
     this.#waiting = parsed;
-    const slots = [0, 1].filter((i) => i < parsed.players.length);
+    const slots = slotsFor(parsed).slice(0, parsed.players.length);
+    const id = realId(parsed.id) ? parsed.id : "";
+    const names = slots.map((i) => parsed.players[i].username);
+    if (!this.replay) this.elTitle.textContent = names.join(" vs ");
     const body = document.getElementById("overviewBody")!;
-    body.innerHTML = overviewHtml(parsed, slots, !!document.getElementById("channelLink"));
+    body.innerHTML = (plays ? "" : `<div class="hint-card">이 모드는 테트리오에서만 볼 수 있어요.</div>`) + overviewHtml(parsed, slots, !!document.getElementById("channelLink"));
     body.scrollTop = 0;
     fillStandings(body, parsed, slots);
+    void fillPace(body, parsed, (frame) => void this.#start(parsed, 0, frame));
     body.querySelectorAll<HTMLElement>("[data-round]").forEach((b) => b.addEventListener("click", () => void this.#start(parsed, Number(b.dataset.round))));
     const go = document.getElementById("btnOverviewPlay") as HTMLButtonElement;
-    go.disabled = false;
     const own = document.getElementById("btnOverviewOwn") as HTMLButtonElement;
     const link = document.getElementById("btnOverviewOfficial") as HTMLAnchorElement;
-    const official = id && !id.startsWith("__") ? `https://tetr.io/#R:${encodeURIComponent(id)}` : "";
-    const inGame = !!APP && !!official && Date.now() - Date.parse(parsed.ts) < KEPT_DAYS * 864e5;
-    go.textContent = inGame ? "▶ 테트리오로 보기" : "▶ 리플레이 보기";
-    go.onclick = () => (inGame ? void this.#inGame(parsed, slots, official) : void this.#start(parsed, 0));
-    own.classList.toggle("hidden", !inGame);
+    const age = (Date.now() - Date.parse(parsed.ts)) / 864e5;
+    const inGame = !plays || (!!APP && !!id && from !== "file" && age < (from === "copy" ? COPY_DAYS : KEPT_DAYS));
+    go.textContent = inGame ? IN_GAME : HERE;
+    go.disabled = inGame && !id;
+    go.onclick = () => (!inGame ? void this.#start(parsed, 0) : APP ? void this.#inGame(parsed, slots, id) : this.#official(id));
+    own.classList.toggle("hidden", !inGame || !plays);
     own.onclick = () => void this.#start(parsed, 0);
-    link.classList.toggle("hidden", !!APP || !official);
-    link.href = official;
+    link.classList.toggle("hidden", !!APP || !id || !plays);
+    link.href = officialUrl(id);
+    this.#syncKeep(id);
     this.#openModal("modalOverview");
   }
 
+  /** The button that keeps this match on the device for good. */
+  #syncKeep(id: string) {
+    const b = document.getElementById("btnOverviewKeep")!;
+    const kept = !!loadRecentReplays().find((x) => x.id === id)?.keep;
+    b.classList.toggle("hidden", !id || !!BUNDLED);
+    b.classList.toggle("active", kept);
+    b.setAttribute("aria-pressed", String(kept));
+    b.textContent = kept ? "보관함" : "보관";
+    b.onclick = async () => {
+      const done = await keepReplay(id, !kept);
+      this.#toast(!done ? "이 기기에는 저장이 안 돼요" : kept ? "보관을 풀었어요" : "저장했어요. 이제 지워져도 열려요");
+      this.#syncKeep(id);
+      this.#renderRecent();
+    };
+  }
+
+  #official(id: string) {
+    if (APP) location.href = officialUrl(id); // the app opens it over this page
+    else window.open(officialUrl(id), "_blank", "noopener");
+  }
+
   /** In the app: the same entrance, then TETR.IO plays it. The overview is still there on the way back. */
-  async #inGame(parsed: ParsedReplay, slots: number[], official: string) {
+  async #inGame(parsed: ParsedReplay, slots: number[], id: string) {
     const job = ++this.#opening;
     this.setPlaying(false);
     if (this.settings.showIntro) {
       await this.#intro.play(parsed, slots, () => this.audio.play(cue("intro")));
       if (job !== this.#opening) return;
     }
-    location.href = official;
+    this.#official(id);
   }
 
-  async #start(parsed: ParsedReplay, round: number) {
+  async #start(parsed: ParsedReplay, round: number, frame = 0) {
     const job = ++this.#opening;
     this.#waiting = null;
-    this.#closeAllModals();
+    this.#hideModals();
+    try {
+      new RoundRunner(parsed, round); // before anything on screen changes
+    } catch {
+      return this.#showError("이 경기는 뷰어에서 재생하지 못해요.", realId(parsed.id) ? parsed.id : "");
+    }
     this.loadParsed(parsed, false, round);
+    if (frame) this.#jump(round, frame, false);
     if (this.settings.showIntro) {
       await this.#intro.play(parsed, this.slotIndices, () => this.audio.play(cue("intro")));
       if (job !== this.#opening) return;
@@ -431,23 +504,37 @@ class ReplayViewerApp {
   /** Closing the overview goes back to where it was opened; with nothing behind it, the match waits on its first frame. */
   #closeOverview() {
     this.#opening++;
+    this.#download.abort();
+    this.#intro.skip();
     this.#hideOverlays();
     document.getElementById("modalOverview")!.classList.add("hidden");
+    this.#syncBehind();
     const parsed = this.#waiting;
     this.#waiting = null;
-    if (this.replay) return;
-    if (document.referrer.startsWith(location.origin) && history.length > 1) history.back();
-    else if (parsed) this.loadParsed(parsed, false);
+    const list = this.#isOpen("modalLoad");
+    if (this.replay) {
+      this.#setAddress();
+      if (!list) this.#closeAllModals();
+      return;
+    }
+    this.elTitle.textContent = "리플레이";
+    if (list) return;
+    if (this.#cameFromSite) history.back();
+    else if (parsed && PLAYABLE.has(parsed.gamemode.toLowerCase())) this.loadParsed(parsed, false);
     else this.#openModal("modalLoad");
   }
 
   loadParsed(parsed: ParsedReplay, autoPlay = true, round = 0) {
     this.#hideOverlays();
+    this.#resume = false;
     this.replay = parsed;
-    this.slotIndices = [0, Math.min(1, Math.max(0, parsed.players.length - 1))];
-    this.viewMode = parsed.isMultiplayer && parsed.players.length >= 2 ? "2p" : "p1";
-
-    this.btnViewMode.style.display = parsed.isMultiplayer && parsed.players.length >= 2 ? "" : "none";
+    this.elDock.style.visibility = "";
+    this.#setAddress();
+    this.slotIndices = slotsFor(parsed);
+    const two = parsed.isMultiplayer && parsed.players.length >= 2;
+    if (!two) this.viewMode = "p1";
+    else if (this.btnViewMode.style.display === "none") this.viewMode = "2p"; // after another match for two it stays as it was
+    this.btnViewMode.style.display = two ? "" : "none";
     this.#syncViewModeBtn();
 
     if (parsed.players.length > 2) {
@@ -475,8 +562,7 @@ class ReplayViewerApp {
     const p1 = r.players[i1];
     const p2 = r.players[i2];
     if (!r.isMultiplayer || !p1 || !p2) {
-      const mode = SOLO_NAMES[r.gamemode.toLowerCase()] || r.gamemode;
-      this.elTitle.innerHTML = `<span class="w">Watching</span><span><em>${escHtml(p1?.username || "Solo")}</em></span><span>play <em>${escHtml(mode)}</em></span>`;
+      this.elTitle.innerHTML = `<span class="w">Watching</span><span><em>${escHtml(p1?.username || "Solo")}</em></span><span>play <em>${escHtml(modeName(r))}</em></span>`;
       this.elPill.hidden = true;
       return;
     }
@@ -518,13 +604,20 @@ class ReplayViewerApp {
 
   #syncRoundScreen() {
     const more = !!this.replay && this.roundIdx < this.replay.rounds.length - 1;
-    const show = this.#endedByPlay && this.playing && this.autoNext && more && this.#endMs >= SCORE_SCREEN_AT;
+    const show = this.#endedByPlay && this.playing && this.settings.autoNext && more && this.#endMs >= SCORE_SCREEN_AT;
     if (show === this.elRoundScreen.classList.contains("show")) return;
     this.elRoundScreen.classList.toggle("show", show);
     const win = this.runner?.round.winnerUserId;
     this.elRoundScreen.querySelectorAll(".rs-half").forEach((el, i) => {
       el.classList.toggle("won", show && this.replay!.players[this.slotIndices[i]]?.id === win);
     });
+  }
+
+  /** After the last round has played out, what one wants next is one tap away. */
+  #syncAgain() {
+    const last = !!this.replay && this.roundIdx === this.replay.rounds.length - 1;
+    const show = last && this.#endedByPlay && !this.playing && this.#endMs > 1800 && !this.#reel && !this.#loop && !this.#clip.active;
+    document.getElementById("again")!.classList.toggle("hidden", !show);
   }
 
   #buildRoundPills() {
@@ -547,8 +640,13 @@ class ReplayViewerApp {
     this.elRoundStrip.querySelectorAll<HTMLButtonElement>(".round-pill").forEach((btn) => {
       btn.addEventListener("click", () => {
         this.selectRound(Number(btn.dataset.round), true);
+        this.#sayRound();
       });
     });
+  }
+
+  #sayRound() {
+    this.#flashHud(`${this.roundIdx + 1}라운드`);
   }
 
   selectRound(index: number, autoPlay = true) {
@@ -563,18 +661,9 @@ class ReplayViewerApp {
     this.#frameAcc = 0;
 
     this.runner = new RoundRunner(this.replay, clamped, (playerIdx, ev) => {
-      if (!this.replay?.isMultiplayer) {
-        this.audio.play(ev, 0);
-        return;
-      }
-      if (this.viewMode === "p1") {
-        if (playerIdx === this.slotIndices[0]) this.audio.play(ev, 0);
-      } else if (this.viewMode === "p2") {
-        if (playerIdx === this.slotIndices[1]) this.audio.play(ev, 0);
-      } else {
-        if (playerIdx === this.slotIndices[0]) this.audio.play(ev, -0.35);
-        else if (playerIdx === this.slotIndices[1]) this.audio.play(ev, 0.35);
-      }
+      if (!this.replay?.isMultiplayer) return this.audio.play(ev, 0);
+      const side = this.slotIndices.findIndex((i) => this.#simIndex(i) === playerIdx);
+      if (this.viewMode === "2p" ? side >= 0 : side === (this.viewMode === "p1" ? 0 : 1)) this.audio.play(ev, this.viewMode !== "2p" ? 0 : side ? 0.35 : -0.35);
     });
 
     this.elScrubber.max = String(Math.max(1, this.runner.maxFrame));
@@ -591,6 +680,11 @@ class ReplayViewerApp {
     this.#syncTransportUI();
     this.#renderFrame();
     void this.#loadMarks();
+  }
+
+  /** Where a player of the match sits in this round; -1 for someone who was not in it (rooms with more than two). */
+  #simIndex(player: number): number {
+    return this.runner?.players.findIndex((p) => p.data.userId === this.replay?.players[player]?.id) ?? -1;
   }
 
   // ===== BIG MOMENTS, LOOP, CLIPS =====
@@ -611,20 +705,19 @@ class ReplayViewerApp {
     const span = this.#loop
       ? `<i class="span" style="left:${at(this.#loop.a)};width:${(((Math.min(this.#loop.b ?? this.#loop.a, max) - this.#loop.a) / max) * 100).toFixed(2)}%"></i>`
       : "";
-    const marks = this.settings.showMarkers
-      ? this.#marks.map((h) => `<i style="left:${at(h.f)};border-top-color:var(--p${this.slotIndices[1] === h.p && this.replay?.isMultiplayer ? 2 : 1})"></i>`).join("")
-      : "";
+    const right = this.replay?.isMultiplayer ? this.#simIndex(this.slotIndices[1]) : -1;
+    const marks = this.settings.showMarkers ? this.#marks.map((h) => `<i style="left:${at(h.f)};border-top-color:var(--p${h.p === right ? 2 : 1})"></i>`).join("") : "";
     document.getElementById("markers")!.innerHTML = span + marks;
     this.#syncChips();
   }
 
   /** Small buttons over the stage for whatever is running, so it can be ended there. */
   #syncChips() {
-    const items: [string, string, string][] = [];
-    if (this.#clip.active) items.push(["clip", "rec", `${Math.floor(this.#clip.seconds)}초 · 녹화 끝내기`]);
-    if (this.#reel) items.push(["reel", "", `명장면 ${this.#reel.at + 1}/${this.#reel.items.length} ✕`]);
-    if (this.#loop) items.push(["loop", "", this.#loop.b == null ? "구간 끝 찍기" : "구간 반복 ✕"]);
-    const html = items.map(([k, cls, text]) => `<button data-chip="${k}" class="${cls}">${text}</button>`).join("");
+    const items: [kind: string, text: string, close: boolean][] = [];
+    if (this.#clip.active) items.push(["clip", `${Math.floor(this.#clip.seconds)}초 · 녹화 끝내기`, false]);
+    if (this.#reel) items.push(["reel", `${this.#reel.at + 1}/${this.#reel.items.length} · ${this.#reel.items[this.#reel.at].label.replace(/ \(.*/, "")}`, true]);
+    if (this.#loop) items.push(["loop", this.#loop.b == null ? "여기까지 반복" : "구간 반복", this.#loop.b != null]);
+    const html = items.map(([k, text, close]) => `<button data-chip="${k}"><span>${text}</span>${close ? "<i>✕</i>" : ""}</button>`).join("");
     const el = document.getElementById("chips")!;
     if (el.dataset.html !== html) {
       el.dataset.html = html;
@@ -643,27 +736,29 @@ class ReplayViewerApp {
     const now = this.runner?.frame ?? 0;
     const starts = this.#marks.map((h) => ({ h, f: Math.max(0, h.f - REEL_LEAD) }));
     const hit = dir > 0 ? starts.find((x) => x.f > now + 5) : starts.reverse().find((x) => x.f < now - 45);
-    if (!hit) return this.#flashHud(dir > 0 ? "이 라운드엔 더 없어요" : "앞에는 없어요");
+    if (!hit) return this.#toast(dir > 0 ? "이 라운드엔 명장면이 더 없어요" : "앞에는 명장면이 없어요");
     this.#jump(this.roundIdx, hit.f, this.playing);
-    this.#flashHud(hit.h.label);
+    this.#flashHud(hit.h.label, "center", 900);
   }
 
   /** Plays the moments back to back in match order; ones that overlap become a single stretch. */
   #playReel(list: Highlight[]) {
-    const items: { round: number; f: number; to: number }[] = [];
+    const items: ReelItem[] = [];
     for (const h of [...list].sort((a, b) => a.round - b.round || a.f - b.f)) {
       const f = Math.max(0, h.f - REEL_LEAD);
       const to = h.to + REEL_LEAD;
       const last = items[items.length - 1];
-      if (last && last.round === h.round && f <= last.to) last.to = Math.max(last.to, to);
-      else items.push({ round: h.round, f, to });
+      if (last && last.round === h.round && f <= last.to) {
+        last.to = Math.max(last.to, to);
+        if (h.score > last.score) Object.assign(last, { label: h.label, score: h.score });
+      } else items.push({ round: h.round, f, to, label: h.label, score: h.score });
     }
-    if (!items.length) return this.#flashHud("명장면이 없어요");
+    if (!items.length) return this.#toast("명장면이 없어요");
     this.#closeAllModals();
     this.#reelTo(items, 0);
   }
 
-  #reelTo(items: { round: number; f: number; to: number }[], at: number) {
+  #reelTo(items: ReelItem[], at: number) {
     this.#jump(items[at].round, items[at].f);
     this.#loop = null;
     this.#reel = { items, at }; // after the jump, which clears it on a round change
@@ -679,7 +774,7 @@ class ReplayViewerApp {
     const replay = this.replay;
     if (!replay) return;
     this.#closeAllModals();
-    this.#flashHud("명장면 찾는 중…");
+    this.#toast("명장면 찾는 중…");
     const all: Highlight[] = [];
     for (let i = 0; i < replay.rounds.length; i++) all.push(...(await analyzeRound(replay, i).catch(() => ({ highlights: [] }))).highlights);
     if (this.replay === replay) this.#playReel(all.sort((a, b) => b.score - a.score).slice(0, 10));
@@ -708,14 +803,14 @@ class ReplayViewerApp {
     if (!this.runner) return;
     this.#reel = null;
     this.#loop = { a: this.runner.frame, b: null };
-    this.#flashHud("구간 시작");
+    this.#flashHud("반복 시작점");
     this.#syncMarks();
   }
 
   #loopEnd() {
     if (!this.runner) return;
-    if (!this.#loop) return this.#flashHud("시작점부터 찍어 주세요");
-    if (this.runner.frame - this.#loop.a < 15) return this.#flashHud("구간이 너무 짧아요");
+    if (!this.#loop) return this.#toast("시작점부터 찍어 주세요");
+    if (this.runner.frame - this.#loop.a < 15) return this.#toast("구간이 너무 짧아요");
     this.#loop.b = Math.min(this.runner.frame, this.runner.maxFrame);
     this.#jump(this.roundIdx, this.#loop.a);
     this.#flashHud("구간 반복");
@@ -736,25 +831,28 @@ class ReplayViewerApp {
   async #toggleClip() {
     if (this.#clip.active) return this.#clip.stop();
     if (!this.runner || !this.replay) return;
-    if (!ClipRecorder.supported) return this.#flashHud("이 브라우저는 녹화가 안 돼요");
+    if (!ClipRecorder.supported) return this.#toast("이 브라우저는 녹화가 안 돼요");
     this.#closeAllModals();
     const loop = this.#loop;
     this.#clipToLoopEnd = loop?.b != null;
     if (this.#clipToLoopEnd) this.#seekTo(loop!.a);
     this.setPlaying(true);
     this.#renderFrame();
+    const name = this.#fileBase(); // of the match recorded, whatever is open at the end
+    this.#dropClip = false;
     const sound = this.audio.record();
     let job;
     try {
-      job = this.#clip.start(this.canvas, sound?.stream ?? null);
+      job = this.#clip.start(this.canvas, this.renderer.frameRect, sound?.stream ?? null);
     } catch {
       sound?.done();
-      return this.#flashHud("녹화를 시작하지 못했어요");
+      return this.#toast("녹화를 시작하지 못했어요");
     }
     this.#syncChips();
     try {
       const { blob, ext } = await job;
-      this.#clipFile = new File([blob], `${this.#fileBase()}.${ext}`, { type: blob.type });
+      if (this.#dropClip) return this.#toast("녹화를 그만뒀어요");
+      this.#clipFile = new File([blob], `${name}.${ext}`, { type: blob.type });
       const video = document.getElementById("clipVideo") as HTMLVideoElement;
       if (video.src) URL.revokeObjectURL(video.src);
       video.src = URL.createObjectURL(blob);
@@ -763,7 +861,7 @@ class ReplayViewerApp {
       this.setPlaying(false);
       this.#openModal("modalClip");
     } catch {
-      this.#flashHud("녹화하지 못했어요");
+      this.#toast("녹화하지 못했어요");
     } finally {
       sound?.done();
       this.#syncChips();
@@ -778,13 +876,18 @@ class ReplayViewerApp {
 
   async #save(name: string, data: Blob) {
     const msg = await saveFile(name, data);
-    if (msg) this.#flashHud(msg);
+    if (msg) this.#toast(msg);
   }
 
   #shot() {
     if (!this.runner) return;
     this.#renderFrame();
-    this.canvas.toBlob((b) => b && void this.#save(`${this.#fileBase()}.png`, b), "image/png");
+    const { y, w, h } = this.renderer.frameRect;
+    const copy = document.createElement("canvas");
+    copy.width = w;
+    copy.height = h;
+    copy.getContext("2d")!.drawImage(this.canvas, 0, -y);
+    copy.toBlob((b) => b && void this.#save(`${this.#fileBase()}.png`, b), "image/png");
   }
 
   #swapSides() {
@@ -804,19 +907,19 @@ class ReplayViewerApp {
     if (!this.replay || !this.runner) return;
     let code = "";
     try {
-      code = boardFumen(this.replay, this.roundIdx, this.runner.frame, this.slotIndices[slot], count);
+      code = boardFumen(this.replay, this.roundIdx, this.runner.frame, this.#simIndex(this.slotIndices[slot]), count);
     } catch {
       // shown below
     }
-    if (!code) return this.#flashHud("퓨멘으로 못 바꿨어요");
+    if (!code) return this.#toast("퓨멘으로 못 바꿨어요");
     (document.getElementById("fumenText") as HTMLInputElement).value = code;
     (document.getElementById("fumenLink") as HTMLAnchorElement).href = `https://fumen.zui.jp/?${code}`;
     document.getElementById("fumenOut")!.classList.remove("hidden");
     try {
       await navigator.clipboard.writeText(code);
-      this.#flashHud("퓨멘 복사됨");
+      this.#toast("퓨멘을 복사했어요");
     } catch {
-      this.#flashHud("아래 칸에서 복사해 주세요");
+      this.#toast("아래 칸에서 복사해 주세요");
     }
   }
 
@@ -825,16 +928,16 @@ class ReplayViewerApp {
     const multi = !!r?.isMultiplayer;
     const names = (multi ? this.slotIndices : [0]).map((i) => r?.players[i]?.username ?? "?");
     document.getElementById("fumenRow")!.innerHTML = names
-      .map((n, i) => `<button class="btn" data-fumen="${i}:0">${escHtml(n)} 지금</button><button class="btn" data-fumen="${i}:10">${escHtml(n)} 10수</button>`)
+      .map((n, i) => `<button class="btn" data-fumen="${i}:0">${escHtml(n)} 지금 판</button><button class="btn" data-fumen="${i}:10">${escHtml(n)} 다음 10수</button>`)
       .join("");
     document.getElementById("fumenOut")!.classList.add("hidden");
-    const [title, hint] = !this.#loop ? ["구간 반복 시작점", "지금 위치부터"] : this.#loop.b == null ? ["구간 반복 끝점", "지금 위치까지"] : ["구간 반복 해제", "반복 중"];
+    const [title, hint] = !this.#loop ? ["여기부터 반복", "그다음 끝나는 곳을 골라요"] : this.#loop.b == null ? ["여기까지 반복", "시작점은 찍었어요"] : ["반복 끄기", "반복 중"];
     document.getElementById("loopTitle")!.textContent = title;
     document.getElementById("loopHint")!.textContent = hint;
     document.getElementById("clipHint")!.textContent = this.#loop?.b != null ? "반복 구간만 영상으로" : `소리까지 영상으로 (최대 ${CLIP_MAX}초)`;
-    const off = (tool: string, on: boolean) => ((document.querySelector(`[data-tool="${tool}"]`) as HTMLButtonElement).disabled = on);
-    off("swap", !multi);
-    off("official", !r || !/^[0-9a-f]{8,}$/i.test(r.id));
+    const button = (tool: string) => document.querySelector(`[data-tool="${tool}"]`) as HTMLButtonElement;
+    for (const tool of ["prevMoment", "nextMoment", "reel", "swap"]) button(tool).classList.toggle("hidden", !multi);
+    for (const tool of ["official", "link"]) button(tool).disabled = !r || !realId(r.id); // files can come without an id
     this.#openModal("modalTools");
   }
 
@@ -844,9 +947,8 @@ class ReplayViewerApp {
     if (tab) this.#report.tab = tab;
     const slots = r.isMultiplayer ? this.slotIndices : [0];
     const [a, b] = slots.map((i) => r.players[i]);
-    document.getElementById("summaryModalTitle")!.textContent = b ? `${a.username} ${a.wins} - ${b.wins} ${b.username}` : `${a.username} · ${SOLO_NAMES[r.gamemode.toLowerCase()] || r.gamemode}`;
+    document.getElementById("summaryModalTitle")!.textContent = b ? `${a.username} ${a.wins} - ${b.wins} ${b.username}` : `${a.username} · ${modeKorean(r)}`;
     this.#openModal("modalSummary"); // first, so the graphs can measure their width
-    this.#syncReportTabs();
     this.#report.open({
       replay: r,
       slots,
@@ -861,10 +963,16 @@ class ReplayViewerApp {
       playAll: (items) => this.#playReel(items),
       save: (name, data) => void this.#save(name, data)
     });
+    this.#syncReportTabs();
   }
 
   #syncReportTabs() {
-    document.querySelectorAll<HTMLButtonElement>("[data-report]").forEach((b) => b.classList.toggle("active", b.dataset.report === this.#report.tab));
+    const has = reportTabs(this.replay!);
+    document.querySelectorAll<HTMLButtonElement>("[data-report]").forEach((b) => {
+      const tab = b.dataset.report as ReportTab;
+      b.classList.toggle("active", tab === this.#report.tab);
+      b.classList.toggle("hidden", !has.includes(tab));
+    });
   }
 
   #useTool(tool: string) {
@@ -883,15 +991,29 @@ class ReplayViewerApp {
     } else if (tool === "swap") {
       close();
       this.#swapSides();
-    } else if (tool === "official") window.open(`https://tetr.io/#R:${encodeURIComponent(this.replay!.id)}`, "_blank", "noopener");
+    } else if (tool === "official") this.#official(this.replay!.id);
+    else if (tool === "link") void this.#copyLink();
+  }
+
+  async #copyLink() {
+    const { id } = this.replay!;
+    this.#closeAllModals();
+    try {
+      await navigator.clipboard.writeText(BUNDLED ? officialUrl(id) : `${location.origin}${location.pathname}#R:${id}`);
+      this.#toast("링크를 복사했어요");
+    } catch {
+      this.#toast(`R:${id}`);
+    }
   }
 
   setPlaying(on: boolean) {
-    if (on && this.runner && this.runner.isEnded) {
-      this.runner.seek(0);
+    if (on && !this.runner) return;
+    if (on && this.runner!.isEnded) {
+      this.runner!.seek(0);
       this.#endMs = 0;
       this.#endedByPlay = false;
     }
+    this.#scrubbing = false;
     this.playing = on;
     this.#frameAcc = 0;
     this.#syncTransportUI();
@@ -939,7 +1061,7 @@ class ReplayViewerApp {
           }
         } else {
           this.#endedByPlay = true;
-          const more = this.autoNext && !!this.replay && this.roundIdx < this.replay.rounds.length - 1;
+          const more = this.settings.autoNext && !!this.replay && this.roundIdx < this.replay.rounds.length - 1;
           if (!more) this.setPlaying(false);
           else if (this.#endMs >= NEXT_ROUND_AT) this.selectRound(this.roundIdx + 1, true);
         }
@@ -951,8 +1073,9 @@ class ReplayViewerApp {
         this.#renderFrame();
       }
       this.#syncRoundScreen();
+      this.#syncAgain();
       if (this.#clip.active) {
-        this.#clip.frame(this.canvas);
+        this.#clip.frame(this.canvas, this.renderer.frameRect);
         if (this.#clip.seconds >= CLIP_MAX) this.#clip.stop();
         this.#syncChips();
       }
@@ -997,17 +1120,8 @@ class ReplayViewerApp {
       const s = makeSlot(0);
       return s ? [s] : [];
     }
-    if (this.viewMode === "p1") {
-      const s = makeSlot(this.slotIndices[0]);
-      return s ? [s] : [];
-    }
-    if (this.viewMode === "p2") {
-      const s = makeSlot(this.slotIndices[1]);
-      return s ? [s] : [];
-    }
-    const s1 = makeSlot(this.slotIndices[0]);
-    const s2 = makeSlot(this.slotIndices[1]);
-    return [s1, s2].filter(Boolean) as PlayerCanvasSlot[];
+    const shown = this.viewMode === "p1" ? [0] : this.viewMode === "p2" ? [1] : [0, 1];
+    return shown.map((side) => makeSlot(this.#simIndex(this.slotIndices[side]))).filter((s) => s !== null);
   }
 
   #computeLayoutMode(slotCount: number): BoardLayoutMode {
@@ -1031,8 +1145,10 @@ class ReplayViewerApp {
     document.getElementById("icoPause")!.style.display = this.playing ? "" : "none";
     document.getElementById("icoPlay")!.style.display = this.playing ? "none" : "";
     this.elSpeeds.querySelectorAll("button").forEach((b, i) => b.classList.toggle("active", i === this.speedIdx));
-    this.btnAutoNext.classList.toggle("active", this.autoNext);
-    document.getElementById("autoNextState")!.textContent = this.autoNext ? "켬" : "끔";
+    document.getElementById("speedState")!.textContent = `${SPEEDS[this.speedIdx]}x`;
+    document.getElementById("btnSpeed")!.classList.toggle("active", SPEEDS[this.speedIdx] !== 1);
+    this.btnAutoNext.classList.toggle("active", this.settings.autoNext);
+    document.getElementById("autoNextState")!.textContent = this.settings.autoNext ? "켬" : "끔";
     const rounds = this.replay?.rounds.length ?? 1;
     (this.btnNextRound as HTMLButtonElement).disabled = this.roundIdx >= rounds - 1;
 
@@ -1042,15 +1158,19 @@ class ReplayViewerApp {
       this.elScrubber.value = String(cur);
     }
     this.elScrubber.style.setProperty("--p", `${((cur / Math.max(1, r.maxFrame)) * 100).toFixed(2)}%`);
-    const ms = Math.floor(((cur % 60) * 1000) / 60);
-    this.elTimeReadout.innerHTML = `${this.#fmtTime(cur)}<small>.${String(ms).padStart(3, "0")}</small> <small>/ ${this.#fmtTime(r.maxFrame)}</small>`;
+    const [min, ms] = clock(this.replay!.isMultiplayer ? cur / 60 : r.players[0].seconds);
+    this.elTimeReadout.innerHTML = `${min}<small>${ms}</small> <small>/ ${this.#fmtTime(r.maxFrame)}</small>`;
     this.#syncScore();
   }
 
+  #closeSpeeds(): boolean {
+    const open = this.elSpeeds.classList.contains("open");
+    this.elSpeeds.classList.remove("open");
+    return open;
+  }
+
   #syncViewModeBtn() {
-    if (this.viewMode === "2p") this.btnViewMode.textContent = "1·2";
-    else if (this.viewMode === "p1") this.btnViewMode.textContent = "1P";
-    else this.btnViewMode.textContent = "2P";
+    document.getElementById("viewState")!.textContent = { "2p": "1·2", p1: "1P", p2: "2P" }[this.viewMode];
     this.btnViewMode.classList.toggle("active", this.viewMode !== "2p");
   }
 
@@ -1061,29 +1181,37 @@ class ReplayViewerApp {
     return `${m}:${String(s).padStart(2, "0")}`;
   }
 
-  #flashHud(text: string, side: "left" | "center" | "right" = "center") {
+  /** What a tap or key just did, on the board itself; whole sentences go to #toast. */
+  #flashHud(text: string, side: "left" | "center" | "right" = "center", ms = 800) {
     this.elStageHud.textContent = text;
     this.elStageHud.className = `stage-hud num show ${side === "center" ? "" : side}`;
     window.clearTimeout(this.#hudTimer);
-    this.#hudTimer = window.setTimeout(() => {
-      this.elStageHud.classList.remove("show");
-    }, 450);
+    this.#hudTimer = window.setTimeout(() => this.elStageHud.classList.remove("show"), ms);
+  }
+
+  /** A message to read, over everything, open sheets too. */
+  #toast(text: string) {
+    const el = document.getElementById("toast")!;
+    el.textContent = text;
+    el.classList.add("show");
+    window.clearTimeout(this.#toastTimer);
+    this.#toastTimer = window.setTimeout(() => el.classList.remove("show"), Math.min(3000, Math.max(1600, 600 + text.length * 80)));
   }
 
   #showLoading(msg: string) {
     this.elError.classList.add("hidden");
     this.elLoadingText.textContent = msg;
     this.elLoading.classList.remove("hidden");
+    if (!this.replay) this.elTitle.textContent = "불러오는 중…";
   }
 
   /** Bundled build only: this match is not on the page, so point to the ways that still work. */
   #showNotBundled(id: string) {
     this.setPlaying(false);
     this.#showError("이 경기는 여기 안 들어 있어요. 파일을 받아서 열거나 테트리오에서 볼 수 있어요.");
-    const enc = encodeURIComponent(id);
     const box = document.getElementById("missingActions")!;
-    (box.querySelector(".get") as HTMLAnchorElement).href = `https://inoue.szy.lol/api/replay/${enc}`;
-    (box.querySelector(".official") as HTMLAnchorElement).href = `https://tetr.io/#R:${enc}`;
+    (box.querySelector(".get") as HTMLAnchorElement).href = `https://inoue.szy.lol/api/replay/${encodeURIComponent(id)}`;
+    (box.querySelector(".official") as HTMLAnchorElement).href = officialUrl(id);
     box.classList.remove("hidden");
   }
 
@@ -1091,11 +1219,52 @@ class ReplayViewerApp {
     return canPlay(id) ? `<span class="play-chevron">▶</span>` : `<span class="play-chevron away" title="여기 안 들어 있음">↗</span>`;
   }
 
-  #showError(msg: string) {
+  /** A bad file is said where it was picked; a match that did not come covers the stage with ways on. */
+  #failed(err: unknown, id = "") {
+    const said = String((err as Error)?.message);
+    const msg = /[가-힣]/.test(said) ? said : id ? "이 경기를 열지 못했어요." : NOT_A_REPLAY;
+    if (this.#fromList && !id) {
+      this.#openModal("modalLoad");
+      this.#closeOverview();
+      document.getElementById("loadNote")!.textContent = msg;
+      return;
+    }
+    this.#hideModals();
+    this.#showError(msg, id, !(err instanceof LoadError && err.gone));
+  }
+
+  /** `id`: the match in question, `again`: trying once more can help. */
+  #showError(msg: string, id = "", again = false) {
     document.getElementById("missingActions")!.classList.add("hidden");
     this.elLoading.classList.add("hidden");
     this.elErrorText.textContent = msg;
     this.elError.classList.remove("hidden");
+    if (!this.replay) this.elTitle.textContent = "못 열었어요";
+    const retry = document.getElementById("btnErrorRetry")!;
+    retry.classList.toggle("hidden", !id || !again);
+    retry.onclick = () => {
+      if (this.#fromList) this.#openModal("modalLoad"); // under the overview again, as the first time
+      void this.loadFromId(id);
+    };
+    const link = document.getElementById("btnErrorOfficial") as HTMLAnchorElement;
+    link.classList.toggle("hidden", !realId(id));
+    link.classList.toggle("primary", !again);
+    link.href = officialUrl(id);
+    link.target = APP ? "" : "_blank";
+    document.getElementById("btnErrorClose")!.textContent = this.replay ? "닫기" : "뒤로";
+  }
+
+  /** From an error or a download back to the match on screen or to the list; false when there is neither. */
+  #closeOverlay(): boolean {
+    if (!this.replay && !this.#fromList) return false;
+    this.#opening++;
+    this.#download.abort();
+    this.#hideOverlays();
+    if (this.replay) {
+      this.#setAddress();
+      this.#closeAllModals();
+    } else this.#openModal("modalLoad");
+    return true;
   }
 
   #hideOverlays() {
@@ -1103,13 +1272,88 @@ class ReplayViewerApp {
     this.elError.classList.add("hidden");
   }
 
-  #openModal(id: string) {
-    document.getElementById(id)?.classList.remove("hidden");
+  // ===== SHEETS =====
+
+  #isOpen(id: string) {
+    return !document.getElementById(id)!.classList.contains("hidden");
   }
 
-  #closeAllModals() {
+  /** The match waits under a sheet, so that "now" is still the moment the person reacted to. A recording goes on. */
+  #openModal(id: string) {
+    if (this.playing && !this.#clip.active) {
+      this.setPlaying(false);
+      this.#resume = true;
+    }
+    document.getElementById(id)!.classList.remove("hidden");
+    this.#syncBehind();
+  }
+
+  #hideModals() {
     (document.getElementById("clipVideo") as HTMLVideoElement).pause();
     document.querySelectorAll(".modal-backdrop").forEach((m) => m.classList.add("hidden"));
+    this.#syncBehind();
+  }
+
+  /** Closes what is open and lets the match go on from where the sheet stopped it, unless an error covers it. */
+  #closeAllModals() {
+    this.#hideModals();
+    if (!this.#resume || !this.elError.classList.contains("hidden")) return;
+    this.#resume = false;
+    this.playing = true; // not setPlaying: between two rounds that would start the ended one again
+    this.#syncTransportUI();
+  }
+
+  /** The keyboard stays out of what is behind an open sheet, the list under an overview too, and comes back to where it was. */
+  #syncBehind() {
+    const covered: [HTMLElement, boolean][] = [
+      [document.querySelector<HTMLElement>(".app")!, !!document.querySelector(".modal-backdrop:not(.hidden)")],
+      [document.getElementById("modalLoad")!, this.#isOpen("modalOverview")]
+    ];
+    for (const [el, now] of covered) {
+      if (now === el.inert) continue;
+      if (now) this.#focusBack.set(el, document.activeElement);
+      el.inert = now;
+      if (!now) (this.#focusBack.get(el) as HTMLElement | null)?.focus({ preventScroll: true });
+    }
+  }
+
+  /** ✕, a tap beside the sheet and (after #stepBack) Esc and the phone's back key. False when there is nothing left to close but the page. */
+  #closeTop(): boolean {
+    if (this.#closeSpeeds()) return true;
+    const list = this.#isOpen("modalLoad");
+    const bare = !this.replay && this.elError.classList.contains("hidden"); // nothing behind the sheets
+    if (this.#isOpen("modalOverview")) {
+      if (bare && !list) return false;
+      this.#closeOverview();
+    } else if (document.querySelector(".modal-backdrop:not(.hidden)")) {
+      if (bare && list) return false;
+      this.#closeAllModals();
+    } else return !!document.querySelector(".stage-overlay:not(.hidden)") && this.#closeOverlay();
+    return true;
+  }
+
+  /** The back key and Esc also go from a player's page back to the list it was opened from. */
+  #stepBack(): boolean {
+    const inPlayer = !this.#isOpen("modalOverview") && document.getElementById("playerDetailView")!.offsetParent;
+    if (inPlayer) this.#setLoadTab(this.detailReturnTab);
+    return !!inPlayer || this.#closeTop();
+  }
+
+  /** The person closes a sheet: the first one, with nothing behind it, leads back to where they came from. */
+  #dismiss() {
+    if (this.#closeTop()) return;
+    if (this.#isOpen("modalOverview")) this.#closeOverview();
+    else if (this.#isOpen("modalLoad")) this.#leave();
+  }
+
+  /** Back to the page this was opened from, else to the first page. */
+  #leave() {
+    if (this.#cameFromSite) history.back();
+    else location.href = "./";
+  }
+
+  get #cameFromSite() {
+    return document.referrer.startsWith(location.origin) && history.length > 1;
   }
 
   // ===== 3-TAB REPLAY BROWSER (RANKING / SEARCH / DIRECT) =====
@@ -1186,7 +1430,7 @@ class ReplayViewerApp {
     const container = document.getElementById("rankingList")!;
     const all = this.directory?.players;
     if (!all?.length) {
-      container.innerHTML = `<div class="hint" style="padding:12px">랭킹 데이터를 불러오는 중…</div>`;
+      container.innerHTML = `<div class="hint" style="padding:12px">랭킹 불러오는 중…</div>`;
       return;
     }
     const inTop = (p: DirectoryPlayer) => (p.s >= 1 && p.s <= 100) || estimatedPlace(all, p) > 0;
@@ -1206,11 +1450,11 @@ class ReplayViewerApp {
       .filter(pick[this.rankingFilter])
       .sort((a, b) => (sort.get(b) > 0 ? 1 : 0) - (sort.get(a) > 0 ? 1 : 0) || (sort.low ? sort.get(a) - sort.get(b) : sort.get(b) - sort.get(a)));
     document.getElementById("rankingNote")!.textContent =
-      this.sortKey === "tr" && list.some(isHidden) ? "≈는 랭크가 ?라서 공식 순위가 없는 선수예요. TR로 잡은 예상 순위고, 공식 순위(#)는 그대로예요." : "";
+      this.sortKey === "tr" && list.some(isHidden) ? "≈는 랭크가 ?라서 공식 순위가 없는 유저예요. TR로 잡은 예상 순위고, 공식 순위(#)는 그대로예요." : "";
 
     container.innerHTML = list.length
       ? list.map((p, i) => this.#renderPlayerRowHtml(p, this.sortKey, i)).join("")
-      : `<div class="hint" style="padding:12px">해당하는 선수가 없어요.</div>`;
+      : `<div class="hint" style="padding:12px">해당하는 유저가 없어요.</div>`;
     const byId = new Map(list.map((p) => [p.id, p]));
     container.querySelectorAll<HTMLButtonElement>(".player-row").forEach((btn) => {
       btn.addEventListener("click", () => {
@@ -1255,7 +1499,7 @@ class ReplayViewerApp {
       const v = SORTS[k].get(target);
       if (!(v > 0)) return "";
       const n = 1 + pool.filter((p) => SORTS[k].get(p) > 0 && (SORTS[k].low ? SORTS[k].get(p) < v : SORTS[k].get(p) > v)).length;
-      return `<span title="목록 ${pool.length}명 중 ${n}위"><strong>${SORTS[k].show(v)}</strong> ${SORTS[k].label} <small>${n}위</small></span>`;
+      return `<span data-about="${SORTS[k].label}" data-more="이 목록 ${pool.length}명 중 ${n}위"><strong>${SORTS[k].show(v)}</strong> ${SORTS[k].label} <small>${n}위</small></span>`;
     };
     const facts = [
       target.gl ? `Glicko ${target.gl} ± ${target.rd}` : "",
@@ -1283,7 +1527,7 @@ class ReplayViewerApp {
         </div>
         <div class="profile-stats-grid num">
           ${(["tr", "apm", "pps", "vs", "app", "dss", "gxe", "win"] as SortKey[]).map(cell).join("")}
-          <span><strong>${d.vsapm.toFixed(2)}</strong> VS/APM</span>
+          <span data-about="VS/APM"><strong>${d.vsapm.toFixed(2)}</strong> VS/APM</span>
         </div>
         ${facts.length ? `<div class="hint" style="margin-top:5px">${facts.map(escHtml).join(" · ")}</div>` : ""}
         ${why}
@@ -1298,12 +1542,12 @@ class ReplayViewerApp {
     if (target.s40) {
       const [rid, sec, pps] = target.s40;
       sprintSlot.innerHTML = `<button class="match-row" data-replay="${escHtml(rid)}">
-        <span class="wl-pill sprint">40L</span>
+        <span class="wl-pill sprint">40라인</span>
         <div class="match-info">
-          <div class="match-opp">40 LINES 최고 기록 (PB)</div>
-          <div class="match-meta num">${pps.toFixed(2)} PPS · 솔로 스프린트</div>
+          <div class="match-opp">40라인 최고 기록</div>
+          <div class="match-meta num">${pps.toFixed(2)} PPS</div>
         </div>
-        <div class="match-score num">${sec.toFixed(2)}s ${this.#playMark(rid)}</div>
+        <div class="match-score num">${SORTS.s40.show(sec)} ${this.#playMark(rid)}</div>
       </button>`;
       sprintSlot.querySelector<HTMLButtonElement>(".match-row")?.addEventListener("click", () => {
         this.loadFromId(rid);
@@ -1318,7 +1562,7 @@ class ReplayViewerApp {
     const matchListEl = document.getElementById("detailMatchList")!;
     if (!target.tl.length) {
       matchListEl.innerHTML = `<div class="hint-card">
-        저장된 최근 Tetra League 경기가 없습니다. <a href="https://ch.tetr.io/u/${encodeURIComponent(target.u)}" target="_blank" rel="noopener noreferrer" style="color:var(--accent)">ch.tetr.io 프로필</a>에서 리플레이 링크를 복사해 열 수 있습니다.
+        볼 수 있는 최근 리그 경기가 없어요. 테트리오는 리플레이를 얼마 뒤에 지워요.
       </div>`;
       return;
     }
@@ -1328,10 +1572,10 @@ class ReplayViewerApp {
         const [rid, date, opp, myW, oppW, apm, pps, vs] = m;
         const win = myW >= oppW;
         return `<button class="match-row" data-replay="${escHtml(rid)}">
-          <span class="wl-pill ${win ? "win" : "loss"}">${win ? "WIN" : "LOSS"}</span>
+          <span class="wl-pill ${win ? "win" : "loss"}">${win ? "승" : "패"}</span>
           <div class="match-info">
             <div class="match-opp">vs ${escHtml(opp)}</div>
-            <div class="match-meta num">${escHtml(date)} · ${apm.toFixed(0)} APM · ${pps.toFixed(2)} · ${vs} VS</div>
+            <div class="match-meta num">${escHtml(date)} · ${apm.toFixed(0)} APM · ${pps.toFixed(2)} PPS · ${vs} VS</div>
           </div>
           <div class="match-score num">${myW} - ${oppW} ${this.#playMark(rid)}</div>
         </button>`;
@@ -1346,7 +1590,7 @@ class ReplayViewerApp {
   #renderCompare(me: DirectoryPlayer) {
     const box = document.getElementById("detailCompare")!;
     const others = (this.directory?.players || []).filter((p) => p.id !== me.id && p.tr > 0).sort((a, b) => b.tr - a.tr);
-    box.innerHTML = `<div class="compare-row"><select class="text-input" aria-label="비교할 선수"><option value="">다른 선수와 비교…</option>${others
+    box.innerHTML = `<div class="compare-row"><select class="text-input" aria-label="비교할 유저"><option value="">다른 유저와 비교…</option>${others
       .map((p) => `<option value="${escHtml(p.id)}">${escHtml(p.u)} (${this.#placeOf(p).text})</option>`)
       .join("")}</select></div><div class="compare-out"></div>`;
     const out = box.querySelector<HTMLElement>(".compare-out")!;
@@ -1356,7 +1600,7 @@ class ReplayViewerApp {
       const two = [me, it];
       const digits: Partial<Record<SortKey, number>> = { tr: 0, apm: 1, pps: 2, vs: 1, app: 3, dss: 3, gxe: 2, win: 1, s40: 2 };
       const rows: DuelRow[] = (Object.keys(SORTS) as SortKey[])
-        .map((k) => ({ label: SORTS[k].label, v: two.map((p) => SORTS[k].get(p) || null), d: digits[k], low: SORTS[k].low, unit: k === "gxe" || k === "win" ? "%" : k === "s40" ? "s" : "" }))
+        .map((k) => ({ label: SORTS[k].label, v: two.map((p) => SORTS[k].get(p) || null), d: digits[k], low: SORTS[k].low, unit: k === "gxe" || k === "win" ? "%" : k === "s40" ? "초" : "" }))
         .filter((r) => r.v.some((x) => x != null));
       // Both lists may hold the same match, so count each one once
       const met = new Map<string, [number, number]>();
@@ -1375,10 +1619,11 @@ class ReplayViewerApp {
     const listEl = document.getElementById("archiveList")!;
     box.dataset.player = playerId;
     box.classList.add("hidden");
+    modesEl.innerHTML = listEl.innerHTML = "";
     const all = (await loadArchive())?.replays.filter((r) => r.p === playerId) || [];
     if (!all.length || box.dataset.player !== playerId) return;
     box.classList.remove("hidden");
-    const tabs = ARCHIVE_TABS.map(([m, label]) => ({ m, label, rows: all.filter((r) => r.m === m) })).filter((t) => t.rows.length);
+    const tabs = Object.entries(MODE_NAME).map(([m, label]) => ({ m, label, rows: all.filter((r) => r.m === m) })).filter((t) => t.rows.length);
 
     const show = (mode: string, limit: number) => {
       const rows = tabs.find((t) => t.m === mode)!.rows;
@@ -1386,11 +1631,11 @@ class ReplayViewerApp {
         .map((t) => `<button class="filter-pill ${t.m === mode ? "active" : ""}" data-m="${t.m}">${t.label} ${t.rows.length}</button>`)
         .join("");
       modesEl.querySelectorAll<HTMLButtonElement>("button").forEach((b) => b.addEventListener("click", () => show(b.dataset.m!, 30)));
-      const playable = ARCHIVE_PLAYABLE.has(mode);
+      const playable = PLAYABLE.has(mode);
       listEl.innerHTML =
         (playable ? "" : `<div class="hint-card">이 모드는 뷰어에서 재생이 안 돼요. 누르면 파일로 받아져요.</div>`) +
         rows.slice(0, limit).map((r) => this.#archiveRowHtml(r, playable)).join("") +
-        (rows.length > limit ? `<button class="btn more" style="height:36px">더 보기 (${rows.length - limit})</button>` : "");
+        (rows.length > limit ? `<button class="btn more">더 보기 (${rows.length - limit})</button>` : "");
       listEl.querySelectorAll<HTMLButtonElement>(".match-row").forEach((b) =>
         b.addEventListener("click", () => (playable ? this.loadFromId(b.dataset.replay!) : void this.#downloadArchived(b.dataset.replay!)))
       );
@@ -1402,17 +1647,17 @@ class ReplayViewerApp {
   #archiveRowHtml(r: ArchivedReplay, playable: boolean): string {
     const n = (v: number | undefined, d = 0) => (v ?? 0).toFixed(d);
     const time = (s = 0) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
-    let pill = `<span class="wl-pill sprint">${r.m === "40l" ? "40L" : r.m === "blitz" ? "BLZ" : "QP"}</span>`;
+    let pill = `<span class="wl-pill sprint">${MODE_NAME[r.m]}</span>`;
     let title = "";
     let meta = `${n(r.pps, 2)} PPS`;
     let score = "";
     if (r.m === "league") {
       const win = r.w! > r.l!;
-      pill = `<span class="wl-pill ${win ? "win" : "loss"}">${win ? "WIN" : "LOSS"}</span>`;
+      pill = `<span class="wl-pill ${win ? "win" : "loss"}">${win ? "승" : "패"}</span>`;
       title = `vs ${escHtml(r.opp || "?")}`;
-      meta = `${n(r.apm)} APM · ${n(r.pps, 2)} · ${r.vs} VS`;
+      meta = `${n(r.apm)} APM · ${n(r.pps, 2)} PPS · ${r.vs} VS`;
       score = `${r.w} - ${r.l}`;
-    } else if (r.m === "40l") title = `${n(r.sec, 3)}s`;
+    } else if (r.m === "40l") title = result("40l", r.sec! * 1000);
     else if (r.m === "blitz") title = `${(r.score ?? 0).toLocaleString()}점`;
     else {
       title = `${n(r.alt, 1)}m`;
@@ -1430,7 +1675,7 @@ class ReplayViewerApp {
 
   async #downloadArchived(id: string) {
     const text = await archivedReplayText(id);
-    if (!text) return this.#flashHud("파일을 못 받았어요");
+    if (!text) return this.#toast("파일을 못 받았어요");
     await this.#save(`${id}.ttr`, new Blob([text], { type: "application/octet-stream" }));
   }
 
@@ -1442,22 +1687,21 @@ class ReplayViewerApp {
 
     if (!q) {
       const totalPlayers = this.directory?.players.length || 0;
-      const totalReplays =
-        this.directory?.players.reduce((acc, p) => acc + p.tl.length + (p.s40 ? 1 : 0), 0) || 0;
-      statusEl.textContent = `내장 색인: ${totalPlayers}명 · ${totalReplays}경기 즉시 검색${hasProxy ? " (+ 실시간 프록시 연결됨)" : ""}`;
+      const totalReplays = this.directory?.players.reduce((acc, p) => acc + p.tl.length + (p.s40 ? 1 : 0), 0) || 0;
+      statusEl.textContent = `유저 ${totalPlayers}명, 경기 ${totalReplays}개 중에서 찾아요`;
       const quickNames = ["turtle", "5han", "vexsery", "icly", "caboozled_pie", "kazu", "doremy", "firestorm"];
       outEl.innerHTML = `
         <div>
-          <div class="section-label">인기 플레이어 바로 검색</div>
-          <div style="display:flex;flex-wrap:wrap;gap:6px">
+          <div class="section-label">이름난 유저</div>
+          <div class="filter-pills">
             ${quickNames
               .map((n) => `<button class="filter-pill quick-search-chip" data-q="${n}">${n}</button>`)
               .join("")}
           </div>
         </div>
         <div class="hint-card">
-          <div>• 닉네임 일부만 입력해도 <strong>TOP 100 · 한국 상위권 · ? 랭크 고수</strong>와 이들과 대전한 상대방 경기까지 바로 찾습니다.</div>
-          <div>• <span class="num">tetr.io/#R:...</span> 링크나 리플레이 ID를 검색창에 그대로 붙여넣고 엔터를 눌러도 바로 열립니다.</div>
+          <div>닉네임 일부만 쳐도 돼요. 세계 100위 안, 한국 상위권, ? 랭크 고수와 그 상대까지 나와요.</div>
+          <div>리플레이 링크(<span class="num">tetr.io/#R:…</span>)를 붙여 넣어도 열려요.</div>
         </div>
       `;
       outEl.querySelectorAll<HTMLButtonElement>(".quick-search-chip").forEach((btn) => {
@@ -1473,14 +1717,14 @@ class ReplayViewerApp {
     // If user pasted a replay link / ID directly into search box, offer 1-tap open!
     const maybeReplayId = extractReplayId(q);
     if (maybeReplayId) {
-      statusEl.textContent = `리플레이 ID 감지됨: ${maybeReplayId}`;
+      statusEl.textContent = "리플레이 링크예요";
       outEl.innerHTML = `<button class="match-row" id="btnQuickOpenReplay">
         <span class="wl-pill sprint">ID</span>
         <div class="match-info">
           <div class="match-opp num">R:${escHtml(maybeReplayId)}</div>
-          <div class="match-meta">탭해서 리플레이 바로 다운로드 및 재생</div>
+          <div class="match-meta">눌러서 열기</div>
         </div>
-        <div class="match-score">열기 ${this.#playMark(maybeReplayId)}</div>
+        <div class="match-score">${this.#playMark(maybeReplayId)}</div>
       </button>`;
       document.getElementById("btnQuickOpenReplay")?.addEventListener("click", () => {
         this.loadFromId(maybeReplayId);
@@ -1489,19 +1733,19 @@ class ReplayViewerApp {
     }
 
     if (!this.directory) {
-      statusEl.textContent = "색인 로딩 중…";
+      statusEl.textContent = "불러오는 중…";
       outEl.innerHTML = "";
       return;
     }
 
     const { players, matches } = searchDirectory(this.directory, q);
-    statusEl.textContent = `플레이어 ${players.length}명 · 관련 경기 ${matches.length}건`;
+    statusEl.textContent = `유저 ${players.length}명 · 경기 ${matches.length}개`;
 
     const parts: string[] = [];
 
     if (players.length) {
       parts.push(`<div>
-        <div class="section-label">플레이어 (${players.length})</div>
+        <div class="section-label">유저</div>
         <div class="player-list" id="searchPlayerList">
           ${players.map((p) => this.#renderPlayerRowHtml(p)).join("")}
         </div>
@@ -1510,7 +1754,7 @@ class ReplayViewerApp {
 
     if (matches.length) {
       parts.push(`<div>
-        <div class="section-label">매칭된 경기 리플레이 (${matches.length})</div>
+        <div class="section-label">경기</div>
         <div class="player-list" id="searchMatchList">
           ${matches
             .map(
@@ -1531,17 +1775,17 @@ class ReplayViewerApp {
     const exactFound = players.some((p) => p.u.toLowerCase() === q.toLowerCase());
     if (hasProxy) {
       parts.push(`<div class="hint-card">
-        <div>TETR.IO 서버에서 <strong>${escHtml(q)}</strong> 계정의 최신 전적을 실시간 조회할 수 있습니다.</div>
+        <div><strong>${escHtml(q)}</strong>의 최신 기록을 테트리오에서 바로 불러올 수 있어요.</div>
         <div class="hint-actions">
-          <button id="btnRunLiveLookup" class="btn primary" style="height:30px">실시간 조회: ${escHtml(q)}</button>
+          <button id="btnRunLiveLookup" class="btn primary">최신 기록 불러오기</button>
         </div>
       </div>`);
     } else if (!exactFound) {
       parts.push(`<div class="hint-card">
-        <div><strong>${escHtml(q)}</strong> 계정은 목록에 있는 ${this.directory.players.length}명 중에 없습니다. ${BUNDLED ? "프로필에서 경기를 골라 테트리오에서 보거나, 리플레이 파일을 받아 링크 · 파일 탭에서 열어 주세요." : `TETR.IO 공식 API(ch.tetr.io)가 브라우저 직접 요청을 차단해, 프로필에서 <span class="num">#R:...</span> 링크를 복사하거나 설정에서 무료 프록시를 연결하면 모든 유저를 실시간 검색할 수 있습니다.`}</div>
+        <div><strong>${escHtml(q)}</strong>: 이 목록(${this.directory.players.length}명)에 없어요. ${BUNDLED ? "프로필에서 경기를 골라 테트리오에서 보거나, 리플레이 파일을 받아 열기 탭에서 열어 주세요." : "공식 프로필에서 리플레이 링크를 복사해 붙여 넣으면 볼 수 있어요."}</div>
         <div class="hint-actions">
-          <a class="btn primary" style="height:29px;text-decoration:none" href="https://ch.tetr.io/u/${encodeURIComponent(q.toLowerCase())}" target="_blank" rel="noopener noreferrer">ch.tetr.io/u/${escHtml(q)} 열기 ↗</a>
-          ${BUNDLED ? "" : `<button id="btnOpenProxySettings" class="btn" style="height:29px">프록시 설정</button>`}
+          <a class="btn primary" href="https://ch.tetr.io/u/${encodeURIComponent(q.toLowerCase())}" target="_blank" rel="noopener noreferrer">공식 프로필 ↗</a>
+          ${BUNDLED ? "" : `<button id="btnOpenProxySettings" class="btn">모든 유저 조회 설정</button>`}
         </div>
       </div>`);
     }
@@ -1578,59 +1822,70 @@ class ReplayViewerApp {
 
   async #runLiveUserLookup(username: string) {
     const statusEl = document.getElementById("searchStatus")!;
-    statusEl.textContent = `TETR.IO 서버에서 '${username}' 조회 중…`;
+    statusEl.textContent = "불러오는 중…";
     try {
       const livePlayer = await fetchLiveUserViaProxy(username);
-      statusEl.textContent = `'${livePlayer.u}' 실시간 조회 완료`;
+      statusEl.textContent = "불러왔어요";
       await this.#openPlayerDetail(livePlayer, "search");
     } catch (err: any) {
-      statusEl.textContent = err?.message || "실시간 조회에 실패했습니다.";
+      statusEl.textContent = err?.message || "못 불러왔어요. 조금 뒤에 다시 해 주세요.";
     }
   }
 
-  #renderFeaturedAndRecent() {
-    const fl = document.getElementById("featuredList")!;
-    fl.innerHTML = FEATURED_REPLAYS.map(
-      (item) => `<button class="preset-item" data-id="${item.id}">
-        <div>
-          <div class="preset-title">${escHtml(item.title)}</div>
-          <div class="preset-meta num">${escHtml(item.meta)}</div>
-        </div>
-        <span class="tag-pill">${escHtml(item.tag)}</span>
-      </button>`
-    ).join("");
-    fl.querySelectorAll<HTMLButtonElement>(".preset-item").forEach((btn) => {
-      btn.addEventListener("click", () => this.loadFromId(btn.dataset.id!));
-    });
+  /** Matches opened before: the kept ones first, then the latest. */
+  #renderRecent(limit = 12) {
+    const all = loadRecentReplays();
+    const kept = all.filter((x) => x.keep);
+    const rest = all.filter((x) => !x.keep);
+    const row = (x: RecentReplayItem) => this.#listRow(x.id, x.title, [x.score, x.date].filter(Boolean).join(" · "));
+    document.getElementById("keptSection")!.classList.toggle("hidden", !kept.length);
+    document.getElementById("keptList")!.innerHTML = kept.map(row).join("");
+    document.getElementById("recentSection")!.classList.toggle("hidden", !!kept.length && !rest.length);
+    const list = document.getElementById("recentList")!;
+    list.innerHTML =
+      (rest.slice(0, limit).map(row).join("") || `<div class="hint">프로필이나 랭킹에서 경기를 누르면 여기 남아요.</div>`) +
+      (rest.length > limit ? `<button class="btn more">더 보기 (${rest.length - limit})</button>` : "");
+    list.querySelector(".more")?.addEventListener("click", () => this.#renderRecent(RECENT_MAX));
+  }
 
-    const recent = loadRecentReplays();
-    const sec = document.getElementById("recentSection")!;
-    const rl = document.getElementById("recentList")!;
-    if (!recent.length) {
-      sec.style.display = "none";
-      return;
+  /** Something to watch for someone without matches of their own: the newest in the archive, which do not expire. */
+  async #renderSamples() {
+    let rows = "";
+    if (BUNDLED) rows = FEATURED_REPLAYS.map((x) => this.#listRow(x.id, x.title, x.meta)).join("");
+    else {
+      const all = await loadArchive();
+      const of = (mode: string, n: number) => all?.replays.filter((r) => r.m === mode).slice(0, n) ?? [];
+      const day = (r: ArchivedReplay) => r.ts.slice(0, 10);
+      rows =
+        of("league", 3).map((r) => this.#listRow(r.id, `${all!.players[r.p]} vs ${r.opp}`, `${r.w} - ${r.l} · ${day(r)}`)).join("") +
+        of("40l", 1).map((r) => this.#listRow(r.id, `${all!.players[r.p]} · 40라인`, `${result("40l", r.sec! * 1000)} · ${day(r)}`)).join("");
     }
-    sec.style.display = "block";
-    rl.innerHTML = recent
-      .map(
-        (item) => `<button class="preset-item" data-id="${escHtml(item.id)}">
-          <div>
-            <div class="preset-title">${escHtml(item.title)}</div>
-            <div class="preset-meta num">${escHtml(item.score)} · ${escHtml(item.date)} · ${escHtml(item.id)}</div>
-          </div>
-          <span class="tag-pill">열기</span>
-        </button>`
-      )
-      .join("");
-    rl.querySelectorAll<HTMLButtonElement>(".preset-item").forEach((btn) => {
-      btn.addEventListener("click", () => this.loadFromId(btn.dataset.id!));
-    });
+    document.getElementById("sampleList")!.innerHTML = rows;
+    document.getElementById("sampleSection")!.classList.toggle("hidden", !rows);
+  }
+
+  #listRow(id: string, title: string, meta: string): string {
+    return `<button class="preset-item" data-id="${escHtml(id)}"><span><b class="preset-title">${escHtml(title)}</b><small class="preset-meta num">${escHtml(meta)}</small></span>${this.#playMark(id)}</button>`;
   }
 
   #useSkin(skin: CustomSkin) {
     this.renderer.customSkin = skin;
     document.getElementById("skinCustom")!.classList.remove("hidden");
     this.#renderFrame();
+  }
+
+  #set(patch: Partial<RenderSettings>) {
+    this.settings = { ...this.settings, ...patch };
+    saveRenderSettings(this.settings);
+    this.#syncSettingsUI();
+    this.#renderFrame();
+  }
+
+  /** The next match starts at 1x or 2x, as chosen last; the other speeds are for a moment. */
+  #setSpeed(i: number) {
+    this.speedIdx = i;
+    if (SPEEDS[i] === 1 || SPEEDS[i] === 2) this.#set({ speed: SPEEDS[i] });
+    this.#syncTransportUI();
   }
 
   #syncSettingsUI() {
@@ -1660,28 +1915,57 @@ class ReplayViewerApp {
     this.btnPlay.addEventListener("click", () => this.setPlaying(!this.playing));
     this.btnStepBack.addEventListener("click", () => this.stepFrames(-1));
     this.btnStepFwd.addEventListener("click", () => this.stepFrames(1));
-    document.getElementById("btnBack3")!.addEventListener("click", () => this.seekDeltaFrames(-180));
-    document.getElementById("btnFwd3")!.addEventListener("click", () => this.seekDeltaFrames(180));
+    document.getElementById("btnBack3")!.addEventListener("click", () => {
+      this.seekDeltaFrames(-180);
+      this.#flashHud("-3초", "left");
+    });
+    document.getElementById("btnFwd3")!.addEventListener("click", () => {
+      this.seekDeltaFrames(180);
+      this.#flashHud("+3초", "right");
+    });
     this.btnPrevRound.addEventListener("click", () => {
-      if (this.replay && this.roundIdx > 0) this.selectRound(this.roundIdx - 1, this.playing);
-      else if (this.runner) this.seekDeltaFrames(-this.runner.frame);
+      if (!this.runner) return;
+      if (this.roundIdx > 0) {
+        this.selectRound(this.roundIdx - 1, this.playing);
+        return this.#sayRound();
+      }
+      this.seekDeltaFrames(-this.runner.frame);
+      this.#flashHud("처음으로");
     });
     this.btnNextRound.addEventListener("click", () => {
       if (this.replay && this.roundIdx < this.replay.rounds.length - 1) {
         this.selectRound(this.roundIdx + 1, this.playing);
+        this.#sayRound();
       }
     });
     this.elSpeeds.innerHTML = SPEEDS.map((v) => `<button title="${v}배속">${v}x</button>`).join("");
     this.elSpeeds.querySelectorAll("button").forEach((b, i) =>
       b.addEventListener("click", () => {
-        this.speedIdx = i;
-        this.#syncTransportUI();
+        this.#setSpeed(i);
+        this.#closeSpeeds();
+        this.#flashHud(`${SPEEDS[i]}x`);
       })
     );
+    // On a phone held upright the speeds open from one button; a tap anywhere else only closes them
+    document.getElementById("btnSpeed")!.addEventListener("click", () => this.elSpeeds.classList.toggle("open"));
+    document.addEventListener("click", (e) => {
+      if (!(e.target as Element).closest("#btnSpeed, #speedList") && this.#closeSpeeds()) e.stopPropagation();
+    }, true);
+
     this.btnAutoNext.addEventListener("click", () => {
-      this.autoNext = !this.autoNext;
+      this.#set({ autoNext: !this.settings.autoNext });
+      this.#flashHud(this.settings.autoNext ? "라운드가 끝나면 이어서 봐요" : "라운드마다 멈춰요");
       this.#syncTransportUI();
     });
+
+    const link = document.getElementById("channelLink")!;
+    link.addEventListener("click", (e) => {
+      if (e.ctrlKey || e.metaKey || e.shiftKey || !this.#cameFromSite) return;
+      e.preventDefault();
+      this.#leave();
+    });
+    // The app asks this before it leaves the page: true means that something was closed instead
+    (window as any).ttrBack = () => this.#stepBack();
 
     // Scrubber
     this.elScrubber.addEventListener("pointerdown", () => {
@@ -1696,10 +1980,10 @@ class ReplayViewerApp {
       this.#renderFrame();
     });
     const endScrub = () => {
+      if (this.#scrubbing) this.elScrubber.blur(); // the keys go back to playback
       this.#scrubbing = false;
     };
-    this.elScrubber.addEventListener("pointerup", endScrub);
-    this.elScrubber.addEventListener("change", endScrub);
+    for (const type of ["pointerup", "change", "pointercancel", "lostpointercapture"]) this.elScrubber.addEventListener(type, endScrub);
 
     // View mode toggle
     this.btnViewMode.addEventListener("click", () => {
@@ -1708,6 +1992,8 @@ class ReplayViewerApp {
       else this.viewMode = "2p";
       this.#syncViewModeBtn();
       this.#renderFrame();
+      const one = this.replay?.players[this.slotIndices[this.viewMode === "p2" ? 1 : 0]];
+      this.#flashHud(this.viewMode === "2p" ? "둘 다 보기" : `${one?.username}만 보기`);
     });
 
     // Multi-player custom room selector
@@ -1732,11 +2018,12 @@ class ReplayViewerApp {
     const vol = document.getElementById("volumeSlider") as HTMLInputElement;
     vol.value = String(Math.round(this.audio.volume * 100));
     vol.addEventListener("input", () => this.audio.setVolume(Number(vol.value) / 100));
+    vol.addEventListener("change", () => this.audio.play(cue("harddrop")));
     this.btnAudio.addEventListener("click", () => {
       const next = !this.audio.enabled;
       this.audio.setEnabled(next);
       syncAudio();
-      this.#flashHud(next ? "효과음 ON" : "효과음 OFF");
+      this.#flashHud(next ? "소리 켬" : "소리 끔");
     });
 
     // Fullscreen + Android Chrome landscape lock
@@ -1756,18 +2043,19 @@ class ReplayViewerApp {
           }
         }
       } catch {
-        this.#flashHud("기기 회전을 켜서 가로로 돌려보세요");
+        this.#toast("기기 회전을 켜서 가로로 돌려보세요");
       }
     });
+
+    document.getElementById("btnAgain")!.addEventListener("click", () => this.selectRound(0, true));
+    document.getElementById("btnAgainReport")!.addEventListener("click", () => this.#openReport("stats"));
 
     // Modals open/close
     document.getElementById("btnLoad")!.addEventListener("click", () => {
       this.#openModal("modalLoad");
     });
-    document.getElementById("btnErrorOpenLoad")!.addEventListener("click", () => {
-      this.#openModal("modalLoad");
-    });
-    document.getElementById("btnErrorRetryDemo")!.addEventListener("click", () => this.loadFromId("__offline_demo__"));
+    document.getElementById("btnErrorClose")!.addEventListener("click", () => this.#closeOverlay() || this.#leave());
+    document.getElementById("btnErrorDemo")!.addEventListener("click", () => this.loadFromId(DEMO));
     document.getElementById("btnSummary")!.addEventListener("click", () => {
       this.#openReport();
     });
@@ -1789,8 +2077,12 @@ class ReplayViewerApp {
       else if (chip === "reel") void this.#startReel();
       else if (chip === "loop") this.#loopNext();
     });
-    document.getElementById("btnClipSave")!.addEventListener("click", () => {
-      if (this.#clipFile) void this.#save(this.#clipFile.name, this.#clipFile);
+    const saveClip = document.getElementById("btnClipSave") as HTMLButtonElement;
+    saveClip.addEventListener("click", async () => {
+      if (!this.#clipFile) return;
+      saveClip.disabled = true; // a second press would write it twice
+      await this.#save(this.#clipFile.name, this.#clipFile);
+      saveClip.disabled = false;
     });
     document.getElementById("btnClipShare")!.addEventListener("click", () => {
       if (this.#clipFile) navigator.share({ files: [this.#clipFile] }).catch(() => {});
@@ -1806,15 +2098,23 @@ class ReplayViewerApp {
       this.#openModal("modalSettings");
     });
 
-    document.querySelectorAll(".modal-close").forEach((btn) => {
-      btn.addEventListener("click", () => this.#closeAllModals());
-    });
-    document.querySelectorAll(".modal-backdrop").forEach((backdrop) => {
-      backdrop.addEventListener("click", (e) => {
-        if (e.target !== backdrop) return;
-        if (backdrop.id === "modalOverview") this.#closeOverview();
-        else this.#closeAllModals();
+    document.querySelectorAll<HTMLElement>(".modal-backdrop").forEach((sheet) => {
+      sheet.addEventListener("click", (e) => {
+        if (e.target !== sheet && !(e.target as Element).closest(".modal-close")) return;
+        this.#dismiss();
       });
+    });
+
+    // The short names of numbers say what they mean when tapped
+    document.addEventListener("click", (e) => {
+      const el = (e.target as Element).closest<HTMLElement>("[data-about], .ov-duel .duel");
+      const name = el && (el.dataset.about ?? el.querySelector(".duel-label")!.textContent!);
+      if (name && (MEANING[name] || el.dataset.more)) this.#toast([MEANING[name] ? `${name}: ${MEANING[name]}` : name, el.dataset.more].filter(Boolean).join(" · "));
+    });
+
+    document.getElementById("tabDirect")!.addEventListener("click", (e) => {
+      const id = (e.target as Element).closest<HTMLElement>("[data-id]")?.dataset.id;
+      if (id) void this.loadFromId(id);
     });
 
     // 3-Tab Browser bindings
@@ -1856,10 +2156,10 @@ class ReplayViewerApp {
         }
         this.directory = { syncedAt: "LIVE", players: merged, isLive: true };
         const syncEl = document.getElementById("dirSyncLabel");
-        if (syncEl) syncEl.textContent = "LIVE";
+        if (syncEl) syncEl.textContent = "방금";
         this.#renderRankingList();
       } catch (err: any) {
-        this.#flashHud(err?.message || "갱신 실패");
+        this.#toast(err?.message || "갱신하지 못했어요");
       } finally {
         btn.textContent = "실시간 갱신";
         btn.disabled = false;
@@ -1887,11 +2187,17 @@ class ReplayViewerApp {
       }
     });
 
-    // Load ID form (Tab 3)
+    // A pasted link or id; bare ids are not always hexadecimal
+    const idInput = document.getElementById("replayIdInput") as HTMLInputElement;
+    const note = document.getElementById("loadNote")!;
+    idInput.addEventListener("input", () => (note.textContent = ""));
     document.getElementById("loadIdForm")!.addEventListener("submit", (e) => {
       e.preventDefault();
-      const input = document.getElementById("replayIdInput") as HTMLInputElement;
-      if (input.value.trim()) this.loadFromId(input.value);
+      const text = idInput.value.trim();
+      if (!text) return;
+      const id = extractReplayId(text) || (realId(text) && /[\dA-Z]/.test(text) ? text : null);
+      if (id) void this.loadFromId(id);
+      else note.textContent = "리플레이 주소나 ID가 아니에요. 예: tetr.io/#R:27fe56e1a65f";
     });
 
     // File input + drag/drop
@@ -1919,12 +2225,7 @@ class ReplayViewerApp {
     this.stageEl.addEventListener("drop", handleDrop);
 
     // Settings bindings
-    const updateSettings = (patch: Partial<RenderSettings>) => {
-      this.settings = { ...this.settings, ...patch };
-      saveRenderSettings(this.settings);
-      this.#syncSettingsUI();
-      this.#renderFrame();
-    };
+    const updateSettings = (patch: Partial<RenderSettings>) => this.#set(patch);
     document.getElementById("skinConnected")!.addEventListener("click", () => updateSettings({ skin: "connected" }));
     document.getElementById("skinFlat")!.addEventListener("click", () => updateSettings({ skin: "flat" }));
     document.getElementById("skinCustom")!.addEventListener("click", () => updateSettings({ skin: "custom" }));
@@ -2022,7 +2323,6 @@ class ReplayViewerApp {
     document.getElementById("chkOverview")!.addEventListener("change", (e) => {
       updateSettings({ showOverview: (e.target as HTMLInputElement).checked });
     });
-    document.getElementById("btnOverviewClose")!.addEventListener("click", () => this.#closeOverview());
     document.getElementById("chkMarkers")!.addEventListener("change", (e) => {
       updateSettings({ showMarkers: (e.target as HTMLInputElement).checked });
       this.#syncMarks();
@@ -2032,19 +2332,8 @@ class ReplayViewerApp {
       setChProxyUrl(inp.value);
       this.#syncProxyButtons();
       this.#renderSearchResults((document.getElementById("searchUserInput") as HTMLInputElement).value);
-      this.#flashHud(inp.value.trim() ? "프록시 저장됨" : "프록시 해제됨");
+      this.#toast(inp.value.trim() ? "저장했어요" : "지웠어요");
     });
-    document.getElementById("btnCopyLink")!.addEventListener("click", async () => {
-      const url = BUNDLED && this.replay ? `https://tetr.io/#R:${this.replay.id}` : window.location.href;
-      try {
-        await navigator.clipboard.writeText(url);
-        this.#flashHud("링크 복사됨");
-      } catch {
-        this.#flashHud(this.replay ? `R:${this.replay.id}` : "복사 실패");
-      }
-      this.#closeAllModals();
-    });
-
     // Touch / Click gestures on canvas stage
     this.canvas.addEventListener("click", (e) => {
       if (!this.runner) return;
@@ -2053,15 +2342,19 @@ class ReplayViewerApp {
       const zone: "left" | "center" | "right" = relX < 0.32 ? "left" : relX > 0.68 ? "right" : "center";
       const now = performance.now();
 
-      if (zone !== "center" && this.#lastTapZone === zone && now - this.#lastTapTime < 280) {
+      // Two taps on a side skip, and every further one there skips on
+      const run = this.#skipRun?.zone === zone && now < this.#skipRun.until ? this.#skipRun : null;
+      if (run || (zone !== "center" && this.#lastTapZone === zone && now - this.#lastTapTime < 280)) {
         window.clearTimeout(this.#singleTapTimer);
-        this.#lastTapTime = 0;
-        const delta = zone === "left" ? -180 : 180;
-        this.seekDeltaFrames(delta);
-        this.#flashHud(zone === "left" ? "-3초" : "+3초", zone);
+        const from = this.runner.frame;
+        this.seekDeltaFrames(zone === "left" ? -180 : 180);
+        const sec = (run?.sec ?? 0) + Math.abs(this.runner.frame - from) / 60; // less than 3 at either end
+        this.#skipRun = { zone, until: now + 600, sec };
+        this.#flashHud(`${zone === "left" ? "-" : "+"}${Math.round(sec)}초`, zone as "left" | "right", 600);
         return;
       }
 
+      this.#skipRun = null;
       this.#lastTapTime = now;
       this.#lastTapZone = zone;
       window.clearTimeout(this.#singleTapTimer);
@@ -2073,8 +2366,17 @@ class ReplayViewerApp {
 
     // Keyboard shortcuts
     window.addEventListener("keydown", (e) => {
-      const tag = (e.target as HTMLElement)?.tagName;
-      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+      const at = e.target instanceof Element ? e.target : document.body;
+      if (e.key === "Escape" && !e.isComposing) return void (this.#stepBack() || this.#dismiss());
+      if (document.querySelector(".modal-backdrop:not(.hidden)")) {
+        // The match behind a sheet hears no keys; the overview takes the obvious ones as "play"
+        if (this.#isOpen("modalOverview") && (e.key === "Enter" || e.code === "Space") && !at.closest("a, button")) {
+          e.preventDefault();
+          document.getElementById("btnOverviewPlay")!.click();
+        }
+        return;
+      }
+      if (at.matches("input:not([type=range]), textarea, select")) return;
       if (e.code === "Space") {
         e.preventDefault();
         this.setPlaying(!this.playing);
@@ -2089,12 +2391,8 @@ class ReplayViewerApp {
       } else if (e.key === "]") {
         if (this.replay && this.roundIdx < this.replay.rounds.length - 1) this.selectRound(this.roundIdx + 1, this.playing);
       } else if (e.key >= "1" && e.key <= "6") {
-        this.speedIdx = Number(e.key) - 1;
-        this.#syncTransportUI();
+        this.#setSpeed(Number(e.key) - 1);
         this.#flashHud(`${SPEEDS[this.speedIdx]}x`);
-      } else if (e.key === "Escape") {
-        if (!document.getElementById("modalOverview")!.classList.contains("hidden")) this.#closeOverview();
-        else this.#closeAllModals();
       } else if (!e.ctrlKey && !e.metaKey && !e.altKey) this.#letterKey(e);
     });
   }

@@ -36,11 +36,52 @@ const [, , url, shots = path.join(os.tmpdir(), "ttr-viewer")] = process.argv;
       const [d] = await Promise.all([p.waitForEvent("download"), click()]);
       return [d.suggestedFilename(), fs.readFileSync(await d.path())];
     };
+    const kept = JSON.parse(fs.readFileSync(path.join(__dirname, "../archive/index.json"))).replays;
+    const time = () => p.locator("#timeReadout").innerText();
+    const back = () => p.evaluate(() => window.ttrBack());
+    const play = async () => {
+      await p.click("#btnOverviewPlay:enabled");
+      await p.click("#intro.on");
+      await p.waitForTimeout(1200);
+    };
+    // Without a match in the address the list opens and nothing plays; back is left to the app there
     await p.goto(page);
-    await p.waitForTimeout(2500);
+    await p.waitForSelector("#sampleList .preset-item");
+    await shot("list");
+    check((await time()) === "" && !(await back()), "something plays without having been asked for");
+    await p.fill("#replayIdInput", "nonsense");
+    await p.click("#loadIdForm button");
+    check(/아니에요/.test(await p.innerText("#loadNote")), "a wrong link is not called wrong");
+    // The row that was clicked is covered now: Enter means "play", not that row once more
+    await p.click("#sampleList .preset-item");
+    await p.waitForSelector("#btnOverviewPlay:enabled");
+    await p.keyboard.press("Enter");
+    await p.click("#intro.on", { timeout: 5000 }).catch(() => check(false, "Enter on the overview does not play"));
+    await p.waitForTimeout(1200);
     await shot("main");
+    // On a phone every button is big enough for a finger, and the speeds open from one of them
+    if (touch) {
+      const small = await p.$$eval(".dock-controls button, .round-pill", (all) => all.map((b) => b.getBoundingClientRect()).filter((b) => b.width && (b.width < 25 || b.height < 34)).length);
+      check(!small, `${small} buttons are too small for a finger`);
+      await p.click("#btnSpeed");
+      check((await back()) && (await p.locator("#speedList").isHidden()), "back does not close the speeds");
+      await p.click("#btnSpeed");
+      await p.locator("#speedList button").nth(3).click();
+      check((await p.innerText("#speedState")) === "2x" && (await p.locator("#speedList").isHidden()), "choosing a speed does nothing");
+      await p.click("#btnSpeed");
+      await p.locator("#speedList button").nth(2).click();
+    }
+    // The match waits under a sheet, and the phone's back key closes it
+    await p.click("#btnSettings");
+    const held = await time();
+    await p.waitForTimeout(400);
+    check((await time()) === held, "the match goes on under a sheet");
+    check((await back()) && (await p.locator("#modalSettings").isHidden()), "back does not close the sheet");
+    await p.waitForTimeout(400);
+    check((await time()) !== held, "the match does not go on after the sheet");
     // Ranking and a player
     await p.click("#btnLoad");
+    await p.click("[data-tab=ranking]");
     await p.waitForTimeout(300);
     check((await rows()).length >= 100, "the ranking is short");
     await p.click("[data-filter=hidden]");
@@ -55,7 +96,18 @@ const [, , url, shots = path.join(os.tmpdir(), "ttr-viewer")] = process.argv;
     await p.waitForTimeout(300);
     await p.selectOption("#detailCompare select", { index: 2 });
     await shot("player");
-    await p.click("#modalLoad .modal-close");
+    check((await back()) && (await p.locator("#rankingListView").isVisible()), "back on a player's page does not lead to the list");
+    check((await back()) && (await p.locator("#modalLoad").isHidden()), "back does not close the list");
+    // Only looking at another match: the one on screen goes on afterwards
+    const before = await time();
+    await p.click("#btnLoad");
+    await p.click("[data-tab=direct]");
+    await p.locator("#sampleList .preset-item").nth(1).click();
+    await p.waitForSelector("#btnOverviewPlay:enabled");
+    check((await back()) && (await p.locator("#modalLoad").isVisible()), "back from an overview does not lead to the list");
+    await back();
+    await p.waitForTimeout(500);
+    check((await time()) !== before && (await p.locator("#icoPause").isVisible()), "the match stays held after a look at another one");
     // Analysis
     await p.click("#btnSummary");
     await p.waitForTimeout(900);
@@ -70,7 +122,7 @@ const [, , url, shots = path.join(os.tmpdir(), "ttr-viewer")] = process.argv;
     const [, csv] = await saved(() => p.click(".csv"));
     check(csv.toString().includes("round,player,won") && csv.toString().split("\r\n").length > 2, "the CSV is empty");
     await p.click("[data-report=moments]");
-    await p.waitForTimeout(3000);
+    await p.waitForSelector(".reel");
     await shot("moments");
     await p.click(".reel");
     await p.click("#chips button");
@@ -83,21 +135,34 @@ const [, , url, shots = path.join(os.tmpdir(), "ttr-viewer")] = process.argv;
     await p.waitForTimeout(1500);
     await p.click("#chips button");
     await p.waitForTimeout(400);
-    check((await p.locator("#chips button").allInnerTexts()).join().includes("반복"), "the loop did not start");
+    check((await p.locator("#chips button").allInnerTexts()).join().includes("구간 반복"), "the loop did not start");
     await p.click("#btnTools");
     await p.click("[data-tool=clip]");
     await p.waitForSelector("#modalClip:not(.hidden)");
     await p.waitForTimeout(500);
-    check(await p.evaluate(() => document.getElementById("clipVideo").videoWidth > 0), "the clip does not play");
+    // The black strips under the header and the buttons are left out of it
+    const cut = await p.evaluate(() => {
+      const v = document.getElementById("clipVideo");
+      return (v.videoHeight / v.videoWidth) * (innerWidth / innerHeight);
+    });
+    check(cut > 0.5 && cut < 0.95, `the clip does not play or shows the whole screen (${cut})`);
     const [clip, video] = await saved(() => p.click("#btnClipSave"));
     check(/\.(mp4|webm)$/.test(clip) && video.length > 20000, "the clip was not saved");
     await p.click("#modalClip .modal-close");
+    await p.click("#btnTools");
+    await p.locator("[data-fumen]").first().click();
+    await p.waitForTimeout(900);
+    check((await p.locator("#toast.show").count()) && Number(await p.evaluate(() => getComputedStyle(document.getElementById("toast")).opacity)) === 1, "a message over a sheet is gone before it is read");
+    await p.click("#modalTools .modal-close");
     for (const k of ["Backslash", "x", "Period"]) await p.keyboard.press(k);
     await p.waitForTimeout(300);
     const [png] = await saved(() => p.keyboard.press("s"));
     check(png.endsWith(".png"), "the screen was not saved");
+    await p.click("#btnTools");
+    await p.click("[data-tool=link]");
+    await p.waitForTimeout(200);
+    check((await p.evaluate(() => navigator.clipboard.readText())).includes("#R:"), "the link was not copied");
     // A match opens as an overview; playing it brings the players in once, and both can be turned off
-    const kept = JSON.parse(fs.readFileSync(path.join(__dirname, "../archive/index.json"))).replays;
     const m = kept.find((r) => r.m === "league" && r.w !== r.l);
     const open = async (id) => {
       await p.goto("about:blank");
@@ -129,6 +194,68 @@ const [, , url, shots = path.join(os.tmpdir(), "ttr-viewer")] = process.argv;
     await open(kept.find((r) => r.m === "40l").id);
     await p.waitForFunction(() => /^0:0[1-9]/.test(document.querySelector("#timeReadout").textContent)).catch(() => check(false, "with both off it did not just play"));
     check(!(await intro()), "the switch did not stop the entrance");
+    // A run ends on the official time, and then offers to start over
+    await p.$eval("#scrubber", (s) => ((s.value = s.max - 30), s.dispatchEvent(new Event("input"))));
+    await p.waitForSelector("#again:not(.hidden)");
+    check((await time()).startsWith(`0:${kept.find((r) => r.m === "40l").sec.toFixed(3)}`), `the run ends on ${await time()}`);
+    await p.click("#btnAgain");
+    await p.waitForSelector("#again", { state: "hidden" });
+    // The engine does not follow BLITZ: only TETR.IO is offered
+    await open(kept.find((r) => r.m === "blitz").id);
+    await p.waitForSelector("#btnOverviewPlay:enabled");
+    check((await p.locator(".ov-go .btn:visible").allInnerTexts()).join() === "▶ 테트리오에서 보기", "BLITZ can be played here");
+    // A 40 LINES run says where it was slow; a tap plays from there, and its report has no empty tabs
+    await p.evaluate(() => localStorage.removeItem("ttr_viewer_settings_v1")); // the overview is on again
+    const run = kept.find((r) => r.m === "40l");
+    await open(run.id);
+    await p.waitForSelector(".pace button");
+    const parts = (await p.locator(".pace b").allInnerTexts()).map(parseFloat);
+    check(parts.length === 4 && Math.abs(parts.reduce((a, b) => a + b) - run.sec) < 0.03, `the parts ${parts} do not add up to ${run.sec}`);
+    check(!(await p.locator(".ov-now span").count()), "league numbers stand beside a solo run");
+    await p.locator(".ov-cells [data-about=KPP]").click();
+    check((await p.innerText("#toast")).startsWith("KPP: "), "KPP does not say what it means");
+    await shot("run");
+    await p.locator(".pace button").nth(2).click();
+    await p.click("#intro.on");
+    await p.click("#btnSummary");
+    check(parseFloat((await time()).slice(2)) >= parts[0] + parts[1] - 0.1, "it did not start at the part picked");
+    check((await p.locator("#reportTabs .tab-btn:visible").allInnerTexts()).join() === "그래프,구간,스탯", "the report of a run has tabs without use");
+    await p.click("[data-report=pace]");
+    await p.waitForSelector("#reportBody .pace");
+    await shot("pace");
+    // With every server gone, a match seen before opens from the device, one's own side first; another one offers ways on
+    await p.evaluate((name) => {
+      localStorage.setItem("ttr_ch_me", name);
+    }, m.opp.toLowerCase());
+    await c.route(/\/archive\/|inoue\.szy\.lol/, (r) => r.abort());
+    await open(m.id);
+    await p.waitForSelector("#btnOverviewPlay:enabled").catch(() => check(false, "the match was not kept on the device"));
+    check((await p.locator(".ov-player a").first().innerText()).includes(m.opp), "one's own side is not on the left");
+    await p.click("#btnOverviewKeep");
+    await p.waitForSelector("#btnOverviewKeep.active");
+    await open("abcdefabcdef");
+    await p.waitForSelector("#btnErrorRetry:visible");
+    check((await p.locator("#errorOverlay .btn:visible").allInnerTexts()).join() === "다시 시도,테트리오에서 보기,뒤로", "a match that does not load leaves no way on");
+    await shot("failed");
+    // Picked in the list, it leads back there, also after another try and without overviews; so does a wrong file
+    const pick = async () => {
+      await p.fill("#replayIdInput", "abcdefabcdef");
+      await p.click("#loadIdForm button");
+      await p.waitForSelector("#btnErrorRetry:visible");
+    };
+    await p.goto("about:blank");
+    await p.goto(page);
+    await pick();
+    await p.click("#btnErrorRetry");
+    await p.waitForSelector("#modalOverview", { state: "hidden" });
+    check((await back()) && (await p.locator("#modalLoad").isVisible()), "after another try there is no way back to the list");
+    await p.evaluate(() => localStorage.setItem("ttr_viewer_settings_v1", '{"showOverview":false}'));
+    await p.reload();
+    await pick();
+    check((await back()) && (await p.locator("#modalLoad").isVisible()), "without overviews there is no way back to the list");
+    await p.setInputFiles("#fileInput", { name: "x.ttrm", mimeType: "text/plain", buffer: Buffer.from("no") });
+    await p.waitForFunction(() => /파일이 아니에요/.test(document.getElementById("loadNote").textContent), null, { timeout: 5000 }).catch(() => check(false, "a wrong file is not explained in the list"));
+    check(await p.locator("#modalLoad").isVisible(), "a wrong file closes the list");
     await c.close();
   };
 
@@ -148,7 +275,7 @@ const [, , url, shots = path.join(os.tmpdir(), "ttr-viewer")] = process.argv;
     await p.goto(`${page}#R:${kept.find((r) => r.m === "league").id}`);
     await p.waitForFunction(() => document.querySelectorAll(".ov-now b").length === 6, null, { timeout: 20000 });
     const said = await p.locator(".ov-vs").innerText();
-    if (!/배치 중 6판/.test(said) || !said.includes("54.4") || /-1/.test(said)) bad.push(`placing: ${said}`);
+    if (!/배치 6\/10/.test(said) || !said.includes("54.4") || /-1/.test(said)) bad.push(`placing: ${said}`);
     await p.screenshot({ path: `${shots}/placing.png` });
     await c.close();
   };
@@ -156,6 +283,6 @@ const [, , url, shots = path.join(os.tmpdir(), "ttr-viewer")] = process.argv;
   await Promise.all([placing().catch((e) => bad.push(`placing: ${e.message.split("\n")[0]}`)), ...[["phone", 390, 844, true], ["pc", 1360, 800, false]].map((v) => use(v).catch((e) => bad.push(`${v[0]}: ${e.message.split("\n")[0]}`)))]);
   await browser.close();
   server.close();
-  console.log(bad.length ? bad.join("\n") : `viewer: ranking, analysis, CSV, fumen, loop, clip, screenshot, overview, entrance OK on phone and PC (${shots})`);
+  console.log(bad.length ? bad.join("\n") : `viewer: list, back key, ranking, analysis, CSV, fumen, loop, clip, screenshot, link, overview, pace, entrance, end, failures OK on phone and PC (${shots})`);
   process.exit(bad.length ? 1 : 0);
 })();

@@ -21,6 +21,14 @@ export interface Highlight {
   score: number;
 }
 
+/** How a solo run went. Frames point at the moment to watch. */
+export interface Pace {
+  parts: { from: number; to: number; f: number; sec: number }[]; // the pieces in four equal parts
+  slowest: number; // which part took the longest per piece
+  stop: { piece: number; f: number; sec: number }; // the longest wait for a piece
+  faults: { mino: string; extra: number; f: number }[]; // pieces that took more keys than needed
+}
+
 export interface RoundAnalysis {
   round: number;
   frames: number;
@@ -32,6 +40,7 @@ export interface RoundAnalysis {
   highlights: Highlight[];
   /** Biggest spike of each player. */
   spike: number[];
+  pace: Pace | null; // null in versus
 }
 
 export const SAMPLE = 15;
@@ -58,12 +67,16 @@ async function run(replay: ParsedReplay, index: number): Promise<RoundAnalysis> 
   const runner = new RoundRunner(replay, index);
   const n = runner.players.length;
   const per = () => Array.from({ length: n }, () => [] as number[]);
-  const out: RoundAnalysis = { round: index, frames: runner.maxFrame, attacks: [], attack: per(), pieces: per(), height: per(), highlights: [], spike: new Array(n).fill(0) };
+  const out: RoundAnalysis = { round: index, frames: runner.maxFrame, attacks: [], attack: per(), pieces: per(), height: per(), highlights: [], spike: new Array(n).fill(0), pace: null };
   const total = new Array(n).fill(0);
+  const locks: { mino: string; f: number }[] = [];
+  const faults: Pace["faults"] = [];
+  let faultsBefore = 0;
 
   runner.players.forEach((sim, p) => {
     sim.engine.events.on("falling.lock", (res) => {
       const sum = (g: number[]) => g.reduce((a, b) => a + b, 0);
+      locks.push({ mino: res.mino, f: sim.currentFrame });
       if (sim.attacks) total[p] += sum(res.rawGarbage);
       if (!res.lines) return;
       out.attacks.push({
@@ -87,7 +100,13 @@ async function run(replay: ParsedReplay, index: number): Promise<RoundAnalysis> 
         out.height[p].push(stackHeight(sim.engine.board.state));
       });
     }
+    const placed = locks.length;
     runner.step(false);
+    if (!replay.isMultiplayer && locks.length > placed) {
+      const now = runner.players[0].getLiveStats().finesse.faults;
+      if (now > faultsBefore) faults.push({ ...locks[locks.length - 1], extra: now - faultsBefore });
+      faultsBefore = now;
+    }
     // Short slices, so playback stays smooth meanwhile
     if (performance.now() > sliceEnd) {
       await pause();
@@ -98,7 +117,24 @@ async function run(replay: ParsedReplay, index: number): Promise<RoundAnalysis> 
   out.pieces.forEach((a, p) => a.push(runner.players[p].engine.stats.pieces));
   out.height.forEach((a) => a.push(a[a.length - 1] ?? 0));
   out.highlights = findHighlights(out);
+  const { finaltime } = runner.players[0].data.stats; // missing in files of old runs
+  if (!replay.isMultiplayer && locks.length >= 8) out.pace = paceOf(locks.map((l) => l.f), finaltime > 0 ? finaltime / 1000 : runner.maxFrame / 60, faults);
   return out;
+}
+
+/** `at`: the frame in which each piece was placed. The last part ends on the official time, so the parts add up to it. */
+function paceOf(at: number[], finalSec: number, faults: Pace["faults"]): Pace {
+  const n = at.length;
+  const start = (piece: number) => (piece ? at[piece - 1] : 0); // when it came into play
+  const ends = [1, 2, 3, 4].map((q) => Math.round((n * q) / 4));
+  const parts = ends.map((to, q) => {
+    const from = q ? ends[q - 1] : 0;
+    return { from: from + 1, to, f: start(from), sec: (q < 3 ? at[to - 1] / 60 : finalSec) - start(from) / 60 };
+  });
+  const each = parts.map((p) => p.sec / (p.to - p.from + 1));
+  const waits = at.map((f, i) => f - start(i));
+  const i = waits.indexOf(Math.max(...waits));
+  return { parts, slowest: each.indexOf(Math.max(...each)), stop: { piece: i + 1, f: start(i), sec: waits[i] / 60 }, faults };
 }
 
 function stackHeight(state: readonly (readonly unknown[])[]): number {
@@ -221,6 +257,21 @@ export function numbersFor(rounds: ParsedRound[], userId: string): PlayerNumbers
     clears
   };
 }
+
+/** What the short names mean, for whoever taps one. */
+export const MEANING: Record<string, string> = {
+  APM: "분당 공격",
+  PPS: "초당 블록",
+  VS: "공격 + 쓰레기 처리",
+  APP: "블록당 공격",
+  "DS/S": "초당 지운 쓰레기 줄",
+  "DS/P": "블록당 지운 쓰레기 줄",
+  "VS/APM": "높을수록 처리 위주",
+  GXE: "평균 유저 상대 승률",
+  KPP: "블록당 키 입력",
+  KPS: "초당 키 입력",
+  피네스: "최소 입력으로 놓은 비율"
+};
 
 /** Ratios the community uses. VS counts attack plus garbage lines cleared per second (x100), which gives the DS ones. */
 export function derived(n: { apm: number; pps: number; vs: number }) {
