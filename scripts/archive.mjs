@@ -6,11 +6,12 @@ import zlib from "node:zlib";
 import { fileURLToPath } from "node:url";
 
 const PLAYERS = [
+  { id: "5e9d4eec530bc13f9fdcd2c0", u: "5han" },
   { id: "5e844b0868270e617d52c990", u: "czsmall0402" },
   { id: "5e7cbb652932b46c9c671ce4", u: "icly" }
 ];
 const MODES = ["league", "40l", "blitz", "zenith", "zenithex"];
-const BUDGET_MS = Number(process.env.ARCHIVE_BUDGET_MS || 240000);
+const BUDGET_MS = Number(process.env.ARCHIVE_BUDGET_MS || 1200000); // a player added to the list has hundreds to begin with
 const LATE_MS = 5 * 86400000; // a match still not saved after this long makes the run fail, so it gets noticed
 
 const dir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../archive");
