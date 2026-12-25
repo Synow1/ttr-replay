@@ -1,61 +1,69 @@
 /* Match overview */
 /* About as tall as it will be, so the sheet does not jump when the match arrives */
 .ov-wait { display: grid; place-items: center; min-height: 60dvh; color: var(--muted); font-size: 13px; }
-.ov-tools { display: flex; gap: 8px; }
-.ov-compare { flex: none; height: 40px; text-decoration: none; }
+.ov-tools { display: flex; align-items: center; gap: 4px; }
+.ov-tools > .btn:first-child { height: 36px; }
+.ov-compare { flex: none; }
 .ov-mode {
   display: flex;
   justify-content: space-between;
   align-items: baseline;
   gap: 10px;
-  font-family: var(--tetr);
-  letter-spacing: 0.03em;
+  font-size: 14px;
 }
-.ov-mode em { font-style: normal; color: var(--accent); }
-.ov-mode small { color: var(--muted); font-size: 12px; letter-spacing: 0; }
+.ov-mode small { color: var(--muted); font-size: 12.5px; }
 
 .ov-vs {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   gap: 8px;
   padding: 14px 10px 12px;
-  border-radius: 10px;
+  border-radius: 14px;
   background: linear-gradient(100deg, color-mix(in srgb, var(--p1) 26%, var(--surface-2)) 0 42%, var(--surface-2) 50%, color-mix(in srgb, var(--p2) 26%, var(--surface-2)) 58%);
 }
 .ov-player { display: flex; flex-direction: column; align-items: center; gap: 6px; min-width: 0; text-align: center; }
 .ov-player > a, .ov-player > strong { max-width: 100%; overflow-wrap: anywhere; color: var(--text); font-size: 15px; font-weight: 800; line-height: 1.25; text-decoration: none; }
 .ov-player .face { width: 60px; height: 60px; border-radius: 10px; }
-#overviewBody .num { font-family: var(--tetr); font-variant-numeric: tabular-nums; }
 .ov-stand { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 3px 5px; min-height: 20px; font-size: 13px; }
-.ov-stand small { color: var(--muted); font-size: 11px; }
+.ov-stand small { color: var(--muted); font-size: 12px; }
 .ov-now { display: flex; justify-content: center; gap: 4px 10px; min-height: 30px; }
 .ov-now span { display: grid; justify-items: center; line-height: 1.2; }
 .ov-now b { font-size: 13px; }
-.ov-now small { color: var(--muted); font-size: 10px; }
-.ov-vs > small { grid-column: 1 / -1; color: var(--muted); font-size: 11px; text-align: center; }
+.ov-now small { color: var(--muted); font-size: 11px; }
+.ov-solo .ov-now { display: none; }
+.ov-vs > small { grid-column: 1 / -1; color: var(--muted); font-size: 12px; text-align: center; }
 .ov-score { height: 60px; display: flex; align-items: center; gap: 6px; font-family: var(--tetr); font-size: 44px; line-height: 1; }
 .ov-score b { -webkit-text-stroke: 0.03em; }
 .ov-score i { font-style: normal; font-size: 28px; color: var(--muted); }
 .ov-score .less { opacity: 0.5; }
 
-.ov-solo { display: flex; align-items: center; justify-content: space-around; gap: 12px; padding: 14px 10px; border-radius: 10px; background: var(--surface-2); }
-.ov-time { font-family: var(--tetr); font-size: 40px; color: var(--accent); }
+.ov-solo { display: flex; align-items: center; justify-content: space-around; gap: 12px; padding: 14px 10px; border-radius: 14px; background: var(--surface-2); }
+.ov-time { font-size: 40px; font-weight: 400; color: var(--accent); }
 .ov-cells { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
-.ov-cells div { display: flex; flex-direction: column; gap: 2px; padding: 9px 4px; border-radius: 8px; background: var(--surface-2); text-align: center; }
-.ov-cells small, .ov-mid small, .ov-side small { color: var(--muted); font-size: 11px; }
+.ov-cells > * { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 9px 2px; border: 0; border-radius: 12px; background: var(--surface-2); color: var(--text); }
+.ov-cells b { font-size: 16px; font-weight: 400; }
+.ov-cells small, .ov-mid small, .ov-side small { color: var(--muted); font-size: 12px; }
+.pace button { cursor: pointer; }
+.pace button:hover { background: var(--surface-3); }
+.pace .slow { background: color-mix(in srgb, var(--accent-strong) 20%, var(--surface-2)); }
+.pace .slow b { color: var(--accent); }
+/* A name with dots under it says what it means when tapped */
+[data-about], .ov-duel .duel { cursor: pointer; }
+.ov-cells [data-about] small, .ov-duel .duel-label { text-decoration: underline dotted #b3a69780; text-underline-offset: 3px; }
 
 .face { display: block; flex: none; overflow: hidden; background: var(--surface-3); }
 .face img { display: block; width: 100%; height: 100%; object-fit: cover; }
 
-.ov-rounds { display: flex; flex-direction: column; gap: 5px; }
+.ov-rounds { display: flex; flex-direction: column; gap: 6px; }
 .ov-round {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 34% minmax(0, 1fr);
   align-items: center;
   gap: 10px;
-  padding: 8px 12px;
-  border: 1px solid var(--border);
-  border-radius: 7px;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 12px;
   background: var(--surface-2);
   color: var(--text);
   font: inherit;
@@ -76,13 +84,26 @@
 .w2 .ov-mid u { background: var(--p2); }
 
 .ov-go { flex: none; display: flex; gap: 8px; padding: 10px 14px calc(12px + env(safe-area-inset-bottom)); border-top: 1px solid var(--border); }
-.ov-go .btn { height: 46px; font-size: 14px; text-decoration: none; }
-.ov-go .btn.primary { flex: 1; border: 0; background: var(--accent-strong); color: #140a02; font-size: 16px; }
-.ov-go .btn.primary:hover { background: var(--accent); }
+.ov-go .btn { height: 48px; }
+.ov-go .btn.primary { flex: 1; font-size: 16px; }
 .ov-go .btn.primary:disabled { opacity: 0.45; }
 
+/* A phone on its side: who and how on the left, the rounds on the right, and as much of both as fits */
+@media (orientation: landscape) and (max-height: 500px) {
+  #modalOverview { padding: 0; }
+  #modalOverview .modal-sheet { max-width: none; width: min(96vw, 900px); }
+  #modalOverview .modal-header { padding: 0 4px 0 16px; }
+  #modalOverview .ov-go { padding: 6px 12px; }
+  #modalOverview .ov-go .btn { height: 42px; }
+  #overviewBody { display: grid; grid-template-columns: 1fr 1fr; grid-auto-rows: max-content; align-items: start; gap: 10px 14px; padding: 10px 14px; }
+  #overviewBody > * { grid-column: 1; }
+  #overviewBody > :is(.ov-mode, .ov-wait, .hint-card) { grid-column: 1 / -1; }
+  #overviewBody > :is(.ov-right, .ov-cells, #ovPace) { grid-column: 2; }
+  #overviewBody > .ov-right { grid-row: 2 / span 9; }
+  #overviewBody > .ov-solo { grid-row: 2 / span 2; }
+}
+
 /* Before the first round: two players, one match */
-.intro .num { font-family: inherit; }
 .intro { position: fixed; inset: 0; z-index: 60; display: none; overflow: hidden; background: #050403; font-family: var(--tetr); color: #fff; cursor: pointer; user-select: none; -webkit-user-select: none; }
 .intro.on { display: block; animation: in-fade 0.16s both; }
 .intro.off { animation: in-out 0.42s cubic-bezier(0.6, 0, 0.9, 0.4) both; pointer-events: none; }

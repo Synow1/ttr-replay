@@ -1,7 +1,9 @@
-import { derived, numbersFor } from "./analysis";
+import { analyzeRound, derived, MEANING, numbersFor } from "./analysis";
+import { MODE_NAME } from "./channel/format";
 import { countryToFlag, getAvatarUrl, getRankStyle } from "./directory";
 import { duelRows, esc, type DuelRow } from "./duel";
 import { clock, type ParsedReplay, type ReplayUser } from "./engine";
+import { paceHtml } from "./pace";
 import { BUNDLED } from "./presets";
 import { standingOf, type Standing } from "./standing";
 
@@ -11,6 +13,9 @@ export const MODE_NAMES: Record<string, string> = {
   league: "TETRA LEAGUE", custom: "CUSTOM GAME", "40l": "40 LINES", blitz: "BLITZ", zen: "ZEN", zenith: "QUICK PLAY", zenithex: "EXPERT QUICK PLAY"
 };
 export const modeName = (r: ParsedReplay) => MODE_NAMES[r.gamemode.toLowerCase()] || (r.isMultiplayer ? "VERSUS" : r.gamemode.toUpperCase());
+
+/** As the rest of the site calls it; modeName() is what TETR.IO writes on the screen. */
+export const modeKorean = (r: ParsedReplay) => MODE_NAME[r.gamemode.toLowerCase()] || (r.isMultiplayer ? "커스텀 경기" : r.gamemode);
 
 /** The target is the winner's final count; a tied (cut-off) set does not reveal it. */
 export function firstTo(r: ParsedReplay): number {
@@ -26,7 +31,6 @@ export const picture = (p: ReplayUser) =>
   BUNDLED || p.id === "solo" ? "" : `<span class="face"><img src="${esc(getAvatarUrl(p))}" alt="" decoding="async" data-who="${esc(p.id)}" /></span>`;
 export const trText = (s: Standing) => Math.round(s.tr).toLocaleString();
 
-
 const when = (ts: string) => {
   const d = new Date(ts);
   return Number.isNaN(+d) ? "" : d.toLocaleString("ko-KR", { year: "numeric", month: "long", day: "numeric", hour: "numeric", minute: "2-digit" });
@@ -34,7 +38,7 @@ const when = (ts: string) => {
 
 function head(r: ParsedReplay): string {
   const ft = firstTo(r);
-  return `<div class="ov-mode"><b>${esc(modeName(r))}${ft ? ` <em>FT${ft}</em>` : ""}</b><small>${esc(when(r.ts))}</small></div>`;
+  return `<div class="ov-mode"><b>${esc(modeKorean(r))}${ft ? ` · ${ft}선승` : ""}</b><small>${esc(when(r.ts))}</small></div>`;
 }
 
 function player(p: ReplayUser, i: number, link: boolean): string {
@@ -64,7 +68,8 @@ export function overviewHtml(r: ParsedReplay, slots: number[], link: boolean): s
       ["최대 B2B", `${n.b2b}`]
     ];
     return `${head(r)}<div class="ov-solo">${player(who[0], 0, link)}<b class="ov-time num">${clock(n.sec).join("")}</b></div>
-      <div class="ov-cells">${cells.map(([k, v]) => `<div><small>${k}</small><b class="num">${v}</b></div>`).join("")}</div>`;
+      <div class="ov-cells">${cells.map(([k, v]) => `<div ${MEANING[k] ? `data-about="${k}"` : ""}><small>${k}</small><b class="num">${v}</b></div>`).join("")}</div>
+      ${r.gamemode.toLowerCase() === "40l" ? `<div id="ovPace" class="pace-box"></div>` : ""}`;
   }
 
   const longest = Math.max(1, ...r.rounds.map((rd) => rd.maxFrame));
@@ -82,8 +87,8 @@ export function overviewHtml(r: ParsedReplay, slots: number[], link: boolean): s
   return `${head(r)}
     <div class="ov-vs">${player(who[0], 0, link)}
       <div class="ov-score num"><b class="${w1 >= w2 ? "" : "less"}">${w1}</b><i>:</i><b class="${w2 >= w1 ? "" : "less"}">${w2}</b></div>
-      ${player(who[1], 1, link)}<small>위 스탯은 지금 리그 평균, 아래는 이 경기 기록</small></div>
-    <section>${duelRows([
+      ${player(who[1], 1, link)}<small>이름 밑은 지금 리그 평균, 아래 막대는 이 경기</small></div>
+    <section class="ov-duel">${duelRows([
       row("APM", 1, (i) => all[i]?.apm),
       row("PPS", 2, (i) => all[i]?.pps),
       row("VS", 1, (i) => all[i]?.vs),
@@ -91,7 +96,17 @@ export function overviewHtml(r: ParsedReplay, slots: number[], link: boolean): s
       row("DS/S", 3, (i) => ratio[i]?.dss)
     ])}</section>
     ${link ? `<a class="btn ov-compare" href="./#/vs/${who.map((p) => encodeURIComponent(p.username)).join("/")}">두 유저 비교</a>` : ""}
-    <div><div class="section-label">라운드 <small>누르면 거기부터 봐요 · PPS, APM · VS</small></div><div class="ov-rounds">${rounds}</div></div>`;
+    <div class="ov-right"><div class="section-label">라운드 <small>누르면 거기부터 봐요 · PPS, APM · VS</small></div><div class="ov-rounds">${rounds}</div></div>`;
+}
+
+/** Where a 40 LINES run was slow; it has to be played through first, so it comes a moment later. */
+export async function fillPace(box: HTMLElement, r: ParsedReplay, start: (frame: number) => void) {
+  const at = box.querySelector("#ovPace");
+  if (!at) return;
+  const pace = (await analyzeRound(r, 0).catch(() => null))?.pace;
+  if (!pace) return at.remove();
+  at.innerHTML = paceHtml(pace);
+  at.querySelectorAll<HTMLElement>("[data-at]").forEach((b) => b.addEventListener("click", () => start(Number(b.dataset.at))));
 }
 
 /** Rank, TR and how they play in the league come from elsewhere, so they are filled in when they are there. */
@@ -102,9 +117,10 @@ export function fillStandings(box: HTMLElement, r: ParsedReplay, slots: number[]
     if (!at || p.id === "solo") continue;
     void standingOf(p.id, p.username).then((s) => {
       if (!s || !at.isConnected) return;
-      const games = s.games && s.games < 10 ? `배치 중 ${s.games}판` : "TR 없음";
+      const games = s.games && s.games < 10 ? `배치 ${s.games}/10` : "TR 없음";
       at.innerHTML = rankBadge(s.rank) + (s.tr ? `<b>${trText(s)}</b><small>TR${s.place ? ` · ${s.place}` : ""}</small>` : `<small>${games}</small>`);
-      if (s.pps) at.nextElementSibling!.innerHTML = [["APM", s.apm.toFixed(1)], ["PPS", s.pps.toFixed(2)], ["VS", s.vs.toFixed(1)]].map(([k, v]) => `<span><b>${v}</b><small>${k}</small></span>`).join("");
+      // Beside a solo run these would look like its own numbers
+      if (r.isMultiplayer && s.pps) at.nextElementSibling!.innerHTML = [["APM", s.apm.toFixed(1)], ["PPS", s.pps.toFixed(2)], ["VS", s.vs.toFixed(1)]].map(([k, v]) => `<span><b>${v}</b><small>${k}</small></span>`).join("");
     });
   }
 }
