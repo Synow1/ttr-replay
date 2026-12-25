@@ -1642,6 +1642,14 @@ label.seg-btn {
   .speed-list button {
     min-width: 38px;
   }
+  /* At the free side of the boards */
+  .again {
+    left: auto;
+    right: 12px;
+    top: 50%;
+    flex-direction: column;
+    transform: translateY(-50%);
+  }
   .modal-sheet {
     height: 92dvh;
     max-height: 92dvh;
@@ -1823,8 +1831,10 @@ label.seg-btn {
   border-radius: 12px;
 }
 
+/* A box of its own, so that the negative margins of the line in it do not pull it up into the time */
 .scrub-wrap {
   position: relative;
+  display: flow-root;
 }
 
 .markers {
@@ -1844,7 +1854,7 @@ label.seg-btn {
 }
 
 .markers .span {
-  top: 7px;
+  top: calc(var(--row, 22px) / 2 - 4px);
   margin: 0;
   height: 8px;
   border: solid var(--gold);
@@ -1852,7 +1862,7 @@ label.seg-btn {
   background: #ffca3a33;
 }
 
-/* Clear of the boards: over the dock, or at the free side of a wide screen */
+/* Clear of the boards: at the dock, or at the free side of a wide screen */
 .chips {
   position: absolute;
   z-index: 11;
@@ -1863,6 +1873,17 @@ label.seg-btn {
   justify-content: center;
   gap: 6px;
   pointer-events: none;
+}
+
+/* Upright they take the place of the rounds: right above the dock stand the names of clears */
+@media (max-width: 760px) and (orientation: portrait) {
+  .app:has(.round-strip:not(.hidden)) .chips {
+    z-index: 13;
+    bottom: calc(var(--dock) - 35px);
+  }
+  .app:has(.chips > button) .round-strip {
+    visibility: hidden;
+  }
 }
 
 .chips button {
