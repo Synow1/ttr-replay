@@ -1,5 +1,6 @@
 package io.github.synow1.ttrmobile;
 
+import android.os.SystemClock;
 import android.webkit.WebResourceResponse;
 
 import java.io.ByteArrayInputStream;
@@ -21,7 +22,7 @@ final class LiveApi {
     /** The site asks here: https://synow1.github.io/ttr-replay/live/api/… */
     static final String PREFIX = "/ttr-replay/live";
     private static final Pattern ALLOWED = Pattern.compile("^/api/(general|users|records|news|labs|achievements)/[\\w./:-]*(\\?[\\w=&.:-]*)?$");
-    private static final long KEEP = 120_000, GAP = 1000;
+    private static final long KEEP = 120_000, GAP = 1050;
     private static final byte[] FAILED = "{\"success\":false}".getBytes(StandardCharsets.UTF_8);
 
     private static final class Answer {
@@ -31,7 +32,7 @@ final class LiveApi {
 
     private final Map<String, Answer> answers = new HashMap<>();
     private final String session = "ttr-mobile-" + System.currentTimeMillis();
-    private long last;
+    private long next; // no request before this
 
     /** Answers at once; the request itself is made when the page reads the body, so other files need not wait. */
     WebResourceResponse open(String path) {
@@ -57,18 +58,20 @@ final class LiveApi {
     }
 
     private synchronized byte[] get(String path) {
-        long now = System.currentTimeMillis();
+        long now = SystemClock.elapsedRealtime();
         answers.values().removeIf(a -> now - a.at > KEEP);
         Answer kept = answers.get(path);
         if (kept != null) return kept.body;
         HttpURLConnection c = null;
         try {
-            Thread.sleep(Math.max(0, Math.min(GAP, last + GAP - now)));
+            Thread.sleep(Math.max(0, next - now));
+            next = SystemClock.elapsedRealtime() + GAP; // counted from the start: the time an answer takes is not added
             c = (HttpURLConnection) new URL("https://ch.tetr.io" + path).openConnection();
             c.setConnectTimeout(10_000);
             c.setReadTimeout(15_000);
             c.setRequestProperty("User-Agent", "TTR-Mobile/" + BuildConfig.VERSION_NAME);
             c.setRequestProperty("X-Session-ID", session);
+            if (c.getResponseCode() == 429) next += 5000; // too many for it
             InputStream in = c.getResponseCode() < 400 ? c.getInputStream() : c.getErrorStream();
             if (in == null) return FAILED;
             ByteArrayOutputStream out = new ByteArrayOutputStream();
@@ -78,7 +81,7 @@ final class LiveApi {
             if (c.getResponseCode() < 400) {
                 Answer a = new Answer();
                 a.body = out.toByteArray();
-                a.at = System.currentTimeMillis();
+                a.at = SystemClock.elapsedRealtime();
                 answers.put(path, a);
             }
             return out.toByteArray();
@@ -88,7 +91,6 @@ final class LiveApi {
             Thread.currentThread().interrupt();
             return FAILED;
         } finally {
-            last = System.currentTimeMillis();
             if (c != null) c.disconnect();
         }
     }

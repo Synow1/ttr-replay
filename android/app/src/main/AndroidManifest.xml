@@ -2,13 +2,16 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.VIBRATE" />
-    <!-- For the update button; Android asks before every install -->
+    <!-- For the update button: the first is allowed by the player once, the second spares another question at every update -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
     <application
         android:label="TTR Mobile"
         android:icon="@mipmap/ic_launcher"
         android:theme="@style/App"
-        android:allowBackup="false"
+        android:allowBackup="true"
+        android:dataExtractionRules="@xml/keep"
+        android:fullBackupContent="@xml/keep_old"
         android:hardwareAccelerated="true"
         android:appCategory="game">
         <activity
@@ -20,6 +23,11 @@
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <intent-filter android:label="TTR Mobile에서 보기">
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
             </intent-filter>
         </activity>
         <receiver android:name=".Updater$Answer" android:exported="false" />

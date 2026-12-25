@@ -2,10 +2,11 @@
 export interface App {
   version(): number;
   play(): void; // shows TETR.IO with touch buttons
-  update?(): void; // from version 3: gets the newest app/ttr-mobile.apk and has Android ask to install it
+  update?(): void; // from version 3: gets the newest app/ttr-mobile.apk and has Android install it
   saveStart(name: string, mime: string): boolean;
   savePart(base64: string): boolean;
   saveEnd(good: boolean): boolean;
+  share?(): void; // from version 15: offers the file saved last to other apps
 }
 export const APP = (globalThis as any).TTRApp as App | undefined;
 
@@ -27,14 +28,24 @@ export async function newestApp(): Promise<Release | null> {
 
 const APK = "https://github.com/Synow1/ttr-replay/raw/main/app/ttr-mobile.apk";
 
-/** Never updates by itself: the button starts it, and Android asks once more. `said` hears how it goes. */
+const SAID: Record<string, string> = {
+  allow: "설치 허용을 켜고 돌아오면 이어서 돼요",
+  ask: "설치 창에서 업데이트를 눌러 주세요",
+  installing: "설치 중이에요. 앱이 꺼지면 다시 열어 주세요",
+  net: "인터넷이 끊겼어요. 다시 눌러 주세요",
+  deny: "설치 허용이 꺼져 있어요. 눌러서 켜기",
+  cancel: "업데이트",
+  full: "저장 공간이 부족해요",
+  bad: "설치하지 못했어요. 다시 눌러 주세요",
+};
+
+/** Never updates by itself: the button starts it. `said` hears how it goes; from version 15 on `more` says it more exactly. */
 export function updateApp(app: App, said: (text: string) => void) {
   if (!app.update) {
     location.href = APK; // before version 3 the browser has to fetch it
     return;
   }
-  (globalThis as any).onTTRUpdate = (state: string) =>
-    said(state === "allow" ? "설치 허용을 켜고 돌아오면 이어서 돼요" : state === "ask" ? "설치 창에서 업데이트를 눌러 주세요" : state === "bad" ? "안 됐어요. 다시 눌러 주세요" : `받는 중 ${state}%`);
+  (globalThis as any).onTTRUpdate = (state: string, more?: string) => said(SAID[more ?? state] ?? SAID[state] ?? `받는 중 ${state}%`);
   app.update();
 }
 

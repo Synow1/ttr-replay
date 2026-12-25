@@ -20,6 +20,9 @@ import android.webkit.WebView;
 
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
+import androidx.test.runner.lifecycle.ActivityLifecycleCallback;
+import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry;
+import androidx.test.runner.lifecycle.Stage;
 
 import org.junit.After;
 import org.junit.Before;
@@ -221,11 +224,11 @@ public class AppTest {
         // The menu changes to the keyboard and back, and each keeps its own places
         in.runOnMainSync(app::back);
         SystemClock.sleep(500);
-        in.runOnMainSync(() -> tapText(app.play, "버튼 모양"));
+        in.runOnMainSync(() -> tapText(app.play, "배치 종류"));
         assertTrue(app.pad.keyboard);
         shot("menu_wide");
         assertTrue(middle("left")[0] > app.pad.getWidth() / 2f);
-        in.runOnMainSync(() -> tapText(app.play, "버튼 모양"));
+        in.runOnMainSync(() -> tapText(app.play, "배치 종류"));
         assertFalse(app.pad.keyboard);
         assertEquals(l[0], middle("left")[0], 1);
     }
@@ -404,12 +407,12 @@ public class AppTest {
         assertFalse(app.pad.hasPrevious());
         // Kept through the menu
         in.runOnMainSync(app::back);
-        in.runOnMainSync(() -> assertTrue(tapText(app.play, "키 세팅 저장·불러오기")));
-        in.runOnMainSync(() -> assertTrue(tapText(app.play, "지금 세팅 저장")));
+        in.runOnMainSync(() -> assertTrue(tapText(app.play, "배치 저장·불러오기")));
+        in.runOnMainSync(() -> assertTrue(tapText(app.play, "지금 배치 저장")));
         shot("setups_name");
         in.runOnMainSync(() -> app.menu.dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).performClick());
         SystemClock.sleep(500);
-        assertEquals(java.util.Collections.singletonList("세팅 1"), app.pad.setups());
+        assertEquals(java.util.Collections.singletonList("배치 1"), app.pad.setups());
         assertTrue(app.pad.isNow(0));
         in.runOnMainSync(app::back);
         // Both hands move everything
@@ -427,8 +430,8 @@ public class AppTest {
         in.runOnMainSync(app.pad::previous);
         assertEquals(.13f, app.pad.button("ccw").x, .02);
         // The same name does not replace what is there
-        in.runOnMainSync(() -> app.pad.keep("세팅 1"));
-        assertEquals(java.util.Arrays.asList("세팅 1", "세팅 1 2"), app.pad.setups());
+        in.runOnMainSync(() -> app.pad.keep("배치 1"));
+        assertEquals(java.util.Arrays.asList("배치 1", "배치 1 (2)"), app.pad.setups());
         in.runOnMainSync(() -> app.pad.use(0));
         assertEquals(x0, app.pad.button("ccw").x, .001);
         // Looking at the arrangement without a change is no change; moving one is
@@ -462,18 +465,163 @@ public class AppTest {
             assertEquals(1, app.pad.setups().size());
             assertTrue(app.pad.paste("내 키 " + code + " 끝"));
         });
-        assertEquals(java.util.Arrays.asList("세팅 1", "세팅 1 2"), app.pad.setups());
+        assertEquals(java.util.Arrays.asList("배치 1", "배치 1 (2)"), app.pad.setups());
         in.runOnMainSync(() -> app.pad.use(0));
         in.runOnMainSync(() -> app.pad.use(1));
         assertEquals(.13f, app.pad.button("ccw").x, .02);
         in.runOnMainSync(app::back);
-        in.runOnMainSync(() -> tapText(app.play, "키 세팅 저장·불러오기"));
+        in.runOnMainSync(() -> tapText(app.play, "배치 저장·불러오기"));
         shot("setups");
-        in.runOnMainSync(app::back);
+        // A tap on a name is all it takes; the rest is behind the three dots
+        in.runOnMainSync(() -> assertTrue(tapText(app.play, "배치 1")));
+        assertTrue(app.pad.isNow(0));
+        assertFalse("the menu stayed open", app.menu.close());
+        // Its name can change, but not to one that is taken
+        in.runOnMainSync(() -> app.pad.rename(1, "리그"));
+        assertEquals(java.util.Arrays.asList("배치 1", "리그"), app.pad.setups());
+        in.runOnMainSync(() -> app.pad.rename(1, "배치 1"));
+        assertEquals(java.util.Arrays.asList("배치 1", "배치 1 (2)"), app.pad.setups());
+        // An arrangement without a name is not lost by switching between two that have one
+        in.runOnMainSync(() -> {
+            app.pad.scale(-1);
+            app.pad.use(0);
+            app.pad.use(1);
+            app.pad.previous();
+        });
+        assertFalse(app.pad.isNow(0) || app.pad.isNow(1));
+        // ... and the menu says which of the two it goes back to
+        in.runOnMainSync(() -> {
+            app.pad.use(0);
+            app.pad.use(1);
+            app.back();
+            assertTrue(tapText(app.play, "배치 저장·불러오기"));
+            assertTrue(tapText(app.play, "저장 안 한 배치로 돌아가기"));
+            assertFalse(app.pad.isNow(0) || app.pad.isNow(1));
+            assertTrue(tapText(app.play, "바꾸기 전으로 되돌리기"));
+            assertTrue(app.pad.isNow(1));
+            app.back();
+        });
         // Kept when the app is opened again
         in.runOnMainSync(app::recreate);
         SystemClock.sleep(1500);
-        assertEquals(new org.json.JSONArray(app.prefs.getString("setups", "")).length(), 2);
+        app = MainActivity.now;
+        assertEquals(2, app.pad.setups().size());
+    }
+
+    /** What 1.13 wrote down is read as it was: nobody has to lay out the buttons again. */
+    @Test
+    public void migration() throws Exception {
+        app.prefs.edit()
+            .putString("keys_wide", "[{\"id\":\"ccw\",\"key\":\"S\",\"x\":0.2,\"y\":0.5,\"size\":60,\"on\":true},{\"id\":\"cw2\",\"key\":\"X\",\"x\":0.4,\"y\":0.5,\"size\":60,\"on\":false}]")
+            .putString("setups", "[{\"name\":\"세팅 1\",\"pad\":\"{\\\"keyboard\\\":false}\"}]")
+            .putString("stalls", "[{\"at\":1766600000000,\"who\":\"page\",\"ms\":1200}]").commit();
+        openPlay(false);
+        PadView.Button z = app.pad.button("ccw");
+        assertEquals(.2f, z.x, .0001);
+        assertEquals(60, z.size, 0);
+        assertFalse(app.pad.button("cw2").on);
+        float[] at = middle("ccw");
+        tap(at[0], at[1], "KeyS");
+        assertEquals(java.util.Collections.singletonList("세팅 1"), app.pad.setups());
+        in.runOnMainSync(() -> app.pad.use(0));
+        assertFalse(app.pad.keyboard);
+        in.runOnMainSync(app.pad::previous);
+        assertEquals(.2f, app.pad.button("ccw").x, .0001);
+        // The log moves out of what is backed up
+        assertTrue(app.stalls.all().size() >= 1);
+        assertFalse(app.prefs.contains("stalls"));
+        in.runOnMainSync(app.stalls::clear);
+    }
+
+    /** All buttons at once, larger and smaller, and the one picked is the one on top. */
+    @Test
+    public void scale() throws Exception {
+        openPlay(false);
+        in.runOnMainSync(app::back);
+        in.runOnMainSync(() -> tapText(app.play, "버튼 배치 바꾸기"));
+        SystemClock.sleep(300);
+        float z = app.pad.button("ccw").size, esc = app.pad.button("esc").size;
+        in.runOnMainSync(() -> assertTrue(tapSelf(app.play, "+")));
+        assertEquals(z * 1.06f, app.pad.button("ccw").size, .01);
+        assertEquals(esc, app.pad.button("esc").size, 0);
+        float w = app.pad.getWidth() / app.getResources().getDisplayMetrics().density, h = app.pad.getHeight() / app.getResources().getDisplayMetrics().density;
+        in.runOnMainSync(() -> {
+            for (int i = 0; i < 40; i++) app.pad.scale(1);
+        });
+        for (PadView.Button b : app.pad.buttons()) {
+            assertTrue(b.id, b.size <= 130);
+            assertTrue(b.id + " leaves the screen", b.x * w >= b.half() - 1 && b.x * w <= w - b.half() + 1 && b.y * h >= b.size / 2 - 1 && b.y * h <= h - b.size / 2 + 1);
+        }
+        shot("scale");
+        // ← and ↓ lie on each other now: near the edge of ← it is ↓ that is nearer, but ← was picked
+        PadView.Button left = app.pad.button("left"), soft = app.pad.button("soft");
+        in.runOnMainSync(() -> app.pad.pick(left));
+        float lx = left.x, sx = soft.x;
+        float[] at = middle("left");
+        at[0] += (left.half() - 5) * app.getResources().getDisplayMetrics().density;
+        touch(MotionEvent.ACTION_DOWN, at);
+        touch(MotionEvent.ACTION_MOVE, at[0] - 60, at[1]);
+        touch(MotionEvent.ACTION_UP, at[0] - 60, at[1]);
+        assertTrue(left.x < lx);
+        assertEquals(sx, soft.x, 0);
+        in.runOnMainSync(app::back);
+    }
+
+    /** The bar at the top is faint while keys are pressed, and a finger on it then does not take the buttons away. */
+    @Test
+    public void bar() throws Exception {
+        openPlay(false);
+        android.view.View handle = app.play.getChildAt(app.play.getChildCount() - 1);
+        assertEquals(.8f, handle.getAlpha(), .01);
+        float[] z = middle("ccw"), esc = middle("esc");
+        tap(z[0], z[1], "KeyZ");
+        SystemClock.sleep(500);
+        assertEquals(.15f, handle.getAlpha(), .01);
+        shot("faint");
+        in.runOnMainSync(() -> assertTrue(tapSelf(app.play, "버튼 숨기기")));
+        assertEquals(android.view.View.VISIBLE, app.pad.getVisibility());
+        tap(z[0], z[1], "KeyZ");
+        tap(esc[0], esc[1], "Escape");
+        SystemClock.sleep(500);
+        assertEquals(.8f, handle.getAlpha(), .01);
+        tap(z[0], z[1], "KeyZ");
+        SystemClock.sleep(5000);
+        assertEquals(.8f, handle.getAlpha(), .01);
+        in.runOnMainSync(() -> assertTrue(tapSelf(app.play, "버튼 숨기기")));
+        assertEquals(android.view.View.GONE, app.pad.getVisibility());
+    }
+
+    /** With the keyboard up the buttons are out of the way, and afterwards they are where they were. */
+    @Test
+    public void typing() throws Exception {
+        openPlay(false);
+        float x = app.pad.button("ccw").x;
+        android.view.View root = (android.view.View) app.play.getParent();
+        for (int ime : new int[]{600, 0}) {
+            in.runOnMainSync(() -> root.dispatchApplyWindowInsets(new android.view.WindowInsets.Builder()
+                .setInsets(android.view.WindowInsets.Type.ime(), android.graphics.Insets.of(0, 0, 0, ime)).build()));
+            SystemClock.sleep(500);
+            assertEquals(ime > 0 ? android.view.View.INVISIBLE : android.view.View.VISIBLE, app.pad.getVisibility());
+            if (ime > 0) shot("typing");
+        }
+        assertTrue(app.prefs.getBoolean("pad", true));
+        assertEquals(x, app.pad.button("ccw").x, 0);
+        assertEquals(app.play.getHeight(), app.pad.getHeight());
+        // Naming an arrangement never changed, with the keyboard up, keeps it as it was
+        float size = app.pad.button("ccw").size;
+        in.runOnMainSync(() -> {
+            app.back();
+            assertTrue(tapText(app.play, "배치 저장·불러오기"));
+            assertTrue(tapText(app.play, "지금 배치 저장"));
+        });
+        for (int ime : new int[]{600, 0}) {
+            in.runOnMainSync(() -> root.dispatchApplyWindowInsets(new android.view.WindowInsets.Builder()
+                .setInsets(android.view.WindowInsets.Type.ime(), android.graphics.Insets.of(0, 0, 0, ime)).build()));
+            SystemClock.sleep(500);
+            if (ime > 0) in.runOnMainSync(() -> app.menu.dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).performClick());
+        }
+        assertEquals(size, app.pad.button("ccw").size, .01);
+        assertTrue(app.pad.isNow(0));
     }
 
     /** Standing still while being played is written down, with whose fault it was. */
@@ -496,7 +644,7 @@ public class AppTest {
             SystemClock.sleep(3000);
             int found = 0;
             for (org.json.JSONObject o : app.stalls.all()) {
-                android.util.Log.i("TTRTEST", "stall " + who + ": " + Stalls.line(o));
+                android.util.Log.i("TTRTEST", "stall " + who + ": " + Stalls.line(o, false));
                 if (o.getLong("ms") < 1000) continue; // the emulator has small ones of its own
                 assertEquals(who, o.getString("who"));
                 if (who.equals("page")) {
@@ -515,6 +663,7 @@ public class AppTest {
             if (who.equals("page")) in.runOnMainSync(app.stalls::clear);
         }
         in.runOnMainSync(app::back);
+        in.runOnMainSync(() -> assertTrue(tapText(app.play, "문제 해결")));
         in.runOnMainSync(() -> assertTrue(tapText(app.play, "멈춤 기록")));
         shot("stalls");
     }
@@ -559,6 +708,7 @@ public class AppTest {
         SystemClock.sleep(3000);
         assertEquals("\"fetch 204,script,xhr 204\"", js(app.game, "got.sort().join()"));
         in.runOnMainSync(app::back);
+        in.runOnMainSync(() -> assertTrue(tapText(app.play, "문제 해결")));
         in.runOnMainSync(() -> assertTrue(tapText(app.play, "테트리오 방문 통계")));
         assertFalse(app.quiet());
     }
@@ -641,6 +791,14 @@ public class AppTest {
         in.runOnMainSync(app::back);
         shot("menu");
         in.runOnMainSync(app::back);
+        // The two that change how the game looks are set with the game in sight
+        in.runOnMainSync(app::back);
+        in.runOnMainSync(() -> tapText(app.play, "진하기·화면 크기"));
+        in.runOnMainSync(() -> assertTrue(tapSelf(app.play, "+")));
+        assertEquals(.65f, app.pad.opacity, .001);
+        shot("looks");
+        in.runOnMainSync(() -> assertTrue(tapSelf(app.play, "완료")));
+        assertFalse(app.menu.close());
         float[] l = middle("left");
         touch(MotionEvent.ACTION_DOWN, l);
         touch(MotionEvent.ACTION_UP, l);
@@ -712,6 +870,11 @@ public class AppTest {
         assertFalse(app.watching);
         assertEquals(android.view.View.VISIBLE, app.pad.getVisibility());
         in.runOnMainSync(app::leave);
+        // Also after playing, where the front page of the same address is open
+        WebView played = app.game;
+        in.runOnMainSync(() -> app.play("https://tetr.io/#R:abc"));
+        assertTrue(app.watching && app.game != played);
+        in.runOnMainSync(app::leave);
         // A match in the viewer
         js(app.site, "location.href='watch.html';0");
         until(app.site, "/VS/i.test(document.querySelector('#matchTitle')?.textContent||'')", 60);
@@ -720,7 +883,155 @@ public class AppTest {
         shot("viewer");
     }
 
-    /** The update button up to Android's own question, with this very app as the file; saying yes would end the test. */
+    private void url(String part) throws Exception {
+        until(app.site, "location.href.endsWith('" + part + "')&&document.readyState=='complete'", 40);
+    }
+
+    /** Back closes a sheet of the page first, then steps back, and at the bottom only puts the app aside. */
+    @Test
+    public void back() throws Exception {
+        until(app.site, "document.querySelector('.play-card')", 60);
+        js(app.site, "location.hash='#/search';0");
+        url("#/search");
+        js(app.site, "window.sheet=true;window.ttrBack=()=>{const s=sheet;sheet=false;return s};0");
+        in.runOnMainSync(app::back);
+        SystemClock.sleep(1000);
+        assertEquals("false", js(app.site, "sheet"));
+        url("#/search");
+        in.runOnMainSync(app::back);
+        SystemClock.sleep(1000);
+        assertEquals("false", js(app.site, "location.hash=='#/search'"));
+        // A page that hangs is left all the same
+        js(app.site, "location.hash='#/search';0");
+        url("#/search");
+        in.runOnMainSync(() -> {
+            app.site.evaluateJavascript("var t=Date.now();while(Date.now()-t<3000);", null);
+            app.back();
+        });
+        SystemClock.sleep(5000);
+        assertEquals("false", js(app.site, "location.hash=='#/search'"));
+        MainActivity was = app;
+        in.runOnMainSync(app::back);
+        SystemClock.sleep(1500);
+        assertFalse("the app ended", was.isFinishing() || was.isDestroyed());
+        Log.i("TTRTEST", "put aside: " + !was.hasWindowFocus()); // up to what else there is to show
+        // the same page is still there
+        js(app.site, "window.mark=1;0");
+        in.getTargetContext().startActivity(new Intent(in.getTargetContext(), MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        SystemClock.sleep(2000);
+        assertTrue(was == MainActivity.now);
+        assertEquals("1", js(app.site, "window.mark"));
+    }
+
+    /** Ended by Android in the background, the app comes back to its page and to the game. */
+    @Test
+    public void restored() throws Exception {
+        until(app.site, "document.querySelector('.play-card')", 60);
+        js(app.site, "location.hash='#/search';0");
+        url("#/search");
+        openPlay(false);
+        in.runOnMainSync(app::recreate);
+        SystemClock.sleep(3000);
+        app = MainActivity.now;
+        assertTrue(app.playing());
+        until(app.game, "window.log", 20);
+        in.runOnMainSync(app::leave);
+        url("#/search");
+        // Nothing lies below it, so back goes home, and home is the bottom
+        in.runOnMainSync(app::back);
+        until(app.site, "!/search/.test(location.hash)", 20);
+        SystemClock.sleep(1000);
+        AtomicReference<Boolean> more = new AtomicReference<>();
+        in.runOnMainSync(() -> more.set(app.site.canGoBack()));
+        assertFalse(more.get());
+    }
+
+    private Intent send(String text) {
+        return new Intent(Intent.ACTION_SEND).setClass(in.getTargetContext(), MainActivity.class).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+    }
+
+    /** A link shared from a chat opens here, also out of the game and over another match; other text changes nothing. */
+    @Test
+    public void shared() throws Exception {
+        until(app.site, "document.querySelector('.play-card')", 60);
+        openPlay(false);
+        String[][] all = {{"이거 봐 https://tetr.io/#R:abcdef012345 ㅋㅋ", "#R:abcdef012345"}, {"https://tetr.io/#R:abcdef543210", "#R:abcdef543210"}, {"https://ch.tetr.io/u/some_one", "#/u/some_one"}, {"hello", "#/u/some_one"}};
+        for (String[] s : all) {
+            js(app.site, "window.old=1;0");
+            in.getTargetContext().startActivity(send(s[0]));
+            SystemClock.sleep(1500);
+            assertFalse(app.playing());
+            url(s[1]);
+            // The address alone says little: each match has to be a page loaded anew
+            if (s[1].contains("R:")) until(app.site, "!window.old&&location.pathname.endsWith('watch.html')", 20);
+        }
+        // Sent while Android brings an ended app back: the match, not the game that was open
+        openPlay(false);
+        ActivityLifecycleCallback early = (a, stage) -> {
+            if (stage == Stage.CREATED) in.callActivityOnNewIntent(a, send("https://tetr.io/#R:abcdef678901"));
+        };
+        in.runOnMainSync(() -> {
+            ActivityLifecycleMonitorRegistry.getInstance().addLifecycleCallback(early);
+            app.recreate();
+        });
+        SystemClock.sleep(3000);
+        in.runOnMainSync(() -> ActivityLifecycleMonitorRegistry.getInstance().removeLifecycleCallback(early));
+        app = MainActivity.now;
+        assertFalse(app.playing());
+        url("#R:abcdef678901");
+    }
+
+    /** A dead page of the one does not start anything behind the other. */
+    @Test
+    public void crash() throws Exception {
+        until(app.site, "document.querySelector('.play-card')", 60);
+        openPlay(false);
+        WebView site = app.site, game = app.game;
+        in.runOnMainSync(() -> app.game.loadUrl("chrome://crash")); // both pages may live in the process that ends
+        SystemClock.sleep(5000);
+        assertTrue(app.playing());
+        assertTrue(app.game != null && app.game != game);
+        until(app.game, "window.log", 20);
+        if (app.site != site) assertEquals(android.view.View.GONE, app.site.getVisibility());
+        in.runOnMainSync(app::leave);
+        in.runOnMainSync(() -> app.site.loadUrl("chrome://crash"));
+        SystemClock.sleep(5000);
+        until(app.site, "document.querySelector('.play-card')", 60);
+        // The game, if it went with it, waits until it is wanted
+        in.runOnMainSync(() -> app.play(null));
+        SystemClock.sleep(1500);
+        until(app.game, "window.log", 20);
+    }
+
+    private String shell(String command) throws Exception {
+        try (java.io.InputStream i = new android.os.ParcelFileDescriptor.AutoCloseInputStream(ui.executeShellCommand(command))) {
+            return new String(i.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+        }
+    }
+
+    /** Without a connection the page says so, and its button opens the very match that was asked for. */
+    @Test
+    public void offline() throws Exception {
+        until(app.site, "document.querySelector('.play-card')", 60);
+        try {
+            shell("cmd connectivity airplane-mode enable");
+            SystemClock.sleep(3000);
+            js(app.site, "location.href='watch.html?t=" + System.currentTimeMillis() + "#R:abcdef012345';0"); // not in the cache
+            until(app.site, "/다시 시도/.test(document.body.textContent)", 60);
+            shot("offline");
+        } finally {
+            shell("cmd connectivity airplane-mode disable");
+        }
+        for (int i = 0; i < 30; i++) {
+            SystemClock.sleep(2000);
+            if (!"true".equals(js(app.site, "/다시 시도/.test(document.body.textContent)"))) break;
+            js(app.site, "document.querySelector('a').click();0");
+        }
+        url("#R:abcdef012345");
+        until(app.site, "document.querySelector('#matchTitle')", 60);
+    }
+
+    /** The update button up to Android's own question, with this very app as the file. It is made to ask, for doing it would end the test. */
     @Test
     public void update() throws Exception {
         java.io.File f = new java.io.File(app.getCacheDir(), "t.apk");
@@ -729,9 +1040,9 @@ public class AppTest {
         in.getUiAutomation().executeShellCommand("appops set " + app.getPackageName() + " REQUEST_INSTALL_PACKAGES allow").close();
         SystemClock.sleep(1500);
         assertTrue(app.getPackageManager().canRequestPackageInstalls());
-        js(app.site, "window.said=[];window.onTTRUpdate=s=>said.push(s);0");
+        js(app.site, "window.said=[];window.onTTRUpdate=(s,more)=>said.push(more||s);0");
         java.nio.file.Files.copy(java.nio.file.Paths.get(app.getPackageCodePath()), f.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-        app.updater.install(f);
+        app.updater.install(f, true);
         String who = "";
         for (int i = 0; i < 40 && !who.contains("packageinstaller"); i++) {
             SystemClock.sleep(500);
@@ -742,7 +1053,7 @@ public class AppTest {
         assertTrue(who, who.contains("packageinstaller"));
         in.getUiAutomation().performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK);
         SystemClock.sleep(2000);
-        assertEquals("\"ask,bad\"", js(app.site, "said.join()"));
+        assertEquals("\"installing,ask,cancel\"", js(app.site, "said.join()"));
     }
 
     /** Waits until the page has drawn itself a few times, and notes how long that took and whether it fits its view. */

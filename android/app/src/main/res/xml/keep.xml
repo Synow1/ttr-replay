@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Only the arrangements and settings: what is not named here (cookies, the TETR.IO login) stays on this phone -->
+<data-extraction-rules>
+    <cloud-backup>
+        <include domain="sharedpref" path="app.xml" />
+    </cloud-backup>
+    <device-transfer>
+        <include domain="sharedpref" path="app.xml" />
+    </device-transfer>
+</data-extraction-rules>

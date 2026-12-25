@@ -106,6 +106,8 @@ const PAGES = ["", "lb/league", "lb/40l", "lb/zenith", "lb/xp", "lb/s1", "league
     await p.tap(".update-card .btn");
     await p.evaluate(() => onTTRUpdate("40"));
     check((await app.log()).join() === "update" && (await p.textContent(".update-card .btn")).includes("40%"), "the update button did nothing");
+    await p.evaluate(() => onTTRUpdate("bad", "net"));
+    check((await p.textContent(".update-card .btn")).startsWith("인터넷이 끊겼어요"), "does not say why the update failed");
     await p.tap(".play-card");
     await p.tap(".tabbar button");
     check((await app.log()).join() === "update,play,play", "the play buttons did not reach the app");
