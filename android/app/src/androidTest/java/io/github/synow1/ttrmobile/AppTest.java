@@ -148,13 +148,14 @@ public class AppTest {
         shot("play_wide");
         // Every button, as the key TETR.IO expects by default
         String[][] all = {{"left", "ArrowLeft"}, {"right", "ArrowRight"}, {"soft", "ArrowDown"}, {"hold", "KeyC"}, {"hard", "Space"},
-            {"cw", "ArrowUp"}, {"cw2", "KeyX"}, {"ccw", "KeyZ"}, {"flip", "KeyA"}, {"esc", "Escape"}, {"retry", "KeyR"}};
+            {"cw", "ArrowUp"}, {"ccw", "KeyZ"}, {"flip", "KeyA"}, {"esc", "Escape"}, {"retry", "KeyR"}};
         for (String[] b : all) {
             float[] p = middle(b[0]);
             touch(MotionEvent.ACTION_DOWN, p);
             touch(MotionEvent.ACTION_UP, p);
             assertEquals("+" + b[1] + " -" + b[1], log());
         }
+        assertFalse(app.pad.button("cw2").on); // turns the same way as the arrow
         // Holding a move while turning and dropping
         float[] l = middle("left"), r = middle("right"), cw = middle("cw"), soft = middle("soft"), space = middle("hard");
         int second = 1 << MotionEvent.ACTION_POINTER_INDEX_SHIFT;
@@ -191,6 +192,22 @@ public class AppTest {
         assertEquals("+ArrowLeft -ArrowLeft", log());
     }
 
+    /** Someone new is asked how they play and has the two thumbs until then; who had the keyboard before keeps it. */
+    @Test
+    public void first() throws Exception {
+        assertTrue("an earlier player lost the keyboard", app.pad.keyboard);
+        app.prefs.edit().remove("told").commit();
+        openPlay(false);
+        assertFalse(app.pad.keyboard);
+        shot("first");
+        in.runOnMainSync(() -> assertTrue(tapText(app.play, "키보드처럼")));
+        assertTrue(app.pad.keyboard && app.prefs.getBoolean("keyboard", false));
+        assertFalse("the question stayed open", app.menu.close());
+        in.runOnMainSync(app::leave);
+        openPlay(false);
+        assertFalse("asked again", app.menu.close());
+    }
+
     /** The layout for two thumbs. */
     @Test
     public void thumbs() throws Exception {
@@ -224,11 +241,11 @@ public class AppTest {
         // The menu changes to the keyboard and back, and each keeps its own places
         in.runOnMainSync(app::back);
         SystemClock.sleep(500);
-        in.runOnMainSync(() -> tapText(app.play, "배치 종류"));
+        in.runOnMainSync(() -> tapText(app.play, "치는 방식"));
         assertTrue(app.pad.keyboard);
         shot("menu_wide");
         assertTrue(middle("left")[0] > app.pad.getWidth() / 2f);
-        in.runOnMainSync(() -> tapText(app.play, "배치 종류"));
+        in.runOnMainSync(() -> tapText(app.play, "치는 방식"));
         assertFalse(app.pad.keyboard);
         assertEquals(l[0], middle("left")[0], 1);
     }
@@ -407,7 +424,7 @@ public class AppTest {
         assertFalse(app.pad.hasPrevious());
         // Kept through the menu
         in.runOnMainSync(app::back);
-        in.runOnMainSync(() -> assertTrue(tapText(app.play, "배치 저장·불러오기")));
+        in.runOnMainSync(() -> assertTrue(tapText(app.play, "저장·공유")));
         in.runOnMainSync(() -> assertTrue(tapText(app.play, "지금 배치 저장")));
         shot("setups_name");
         in.runOnMainSync(() -> app.menu.dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).performClick());
@@ -438,7 +455,7 @@ public class AppTest {
         String was = app.prefs.getString("previous", "");
         for (int round = 0; round < 2; round++) {
             in.runOnMainSync(app::back);
-            in.runOnMainSync(() -> tapText(app.play, "버튼 배치 바꾸기"));
+            in.runOnMainSync(() -> tapText(app.play, "직접 옮기기"));
             SystemClock.sleep(300);
             if (round == 1) {
                 float[] l = middle("left");
@@ -470,7 +487,7 @@ public class AppTest {
         in.runOnMainSync(() -> app.pad.use(1));
         assertEquals(.13f, app.pad.button("ccw").x, .02);
         in.runOnMainSync(app::back);
-        in.runOnMainSync(() -> tapText(app.play, "배치 저장·불러오기"));
+        in.runOnMainSync(() -> tapText(app.play, "저장·공유"));
         shot("setups");
         // A tap on a name is all it takes; the rest is behind the three dots
         in.runOnMainSync(() -> assertTrue(tapText(app.play, "배치 1")));
@@ -494,7 +511,7 @@ public class AppTest {
             app.pad.use(0);
             app.pad.use(1);
             app.back();
-            assertTrue(tapText(app.play, "배치 저장·불러오기"));
+            assertTrue(tapText(app.play, "저장·공유"));
             assertTrue(tapText(app.play, "저장 안 한 배치로 돌아가기"));
             assertFalse(app.pad.isNow(0) || app.pad.isNow(1));
             assertTrue(tapText(app.play, "바꾸기 전으로 되돌리기"));
@@ -538,7 +555,7 @@ public class AppTest {
     public void scale() throws Exception {
         openPlay(false);
         in.runOnMainSync(app::back);
-        in.runOnMainSync(() -> tapText(app.play, "버튼 배치 바꾸기"));
+        in.runOnMainSync(() -> tapText(app.play, "직접 옮기기"));
         SystemClock.sleep(300);
         float z = app.pad.button("ccw").size, esc = app.pad.button("esc").size;
         in.runOnMainSync(() -> assertTrue(tapSelf(app.play, "+")));
@@ -613,7 +630,7 @@ public class AppTest {
         float size = app.pad.button("ccw").size;
         in.runOnMainSync(() -> {
             app.back();
-            assertTrue(tapText(app.play, "배치 저장·불러오기"));
+            assertTrue(tapText(app.play, "저장·공유"));
             assertTrue(tapText(app.play, "지금 배치 저장"));
         });
         for (int ime : new int[]{600, 0}) {
@@ -843,7 +860,7 @@ public class AppTest {
         in.runOnMainSync(app::back);
         // The two that change how the game looks are set with the game in sight
         in.runOnMainSync(app::back);
-        in.runOnMainSync(() -> tapText(app.play, "진하기·화면 크기"));
+        in.runOnMainSync(() -> tapText(app.play, "진하기·게임 크기"));
         in.runOnMainSync(() -> assertTrue(tapSelf(app.play, "+")));
         assertEquals(.65f, app.pad.opacity, .001);
         shot("looks");
@@ -864,7 +881,7 @@ public class AppTest {
         // Dragging a button while arranging moves it and presses nothing
         in.runOnMainSync(app::back);
         SystemClock.sleep(500);
-        in.runOnMainSync(() -> tapText(app.play, "버튼 배치 바꾸기"));
+        in.runOnMainSync(() -> tapText(app.play, "직접 옮기기"));
         SystemClock.sleep(500);
         touch(MotionEvent.ACTION_DOWN, l);
         touch(MotionEvent.ACTION_MOVE, l[0] + 60, l[1] + 90);

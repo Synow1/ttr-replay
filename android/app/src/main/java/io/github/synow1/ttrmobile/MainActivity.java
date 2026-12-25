@@ -445,7 +445,8 @@ public final class MainActivity extends Activity {
         stalls.start();
         if (!replay && !prefs.getBoolean("told", false)) {
             prefs.edit().putBoolean("told", true).apply();
-            say("위쪽 ≡ 에서 버튼 위치와 크기를 바꿀 수 있어요");
+            pad.setKeyboard(false); // most hold the phone; written down, so that it stays
+            pad.post(menu::welcome);
         }
     }
 

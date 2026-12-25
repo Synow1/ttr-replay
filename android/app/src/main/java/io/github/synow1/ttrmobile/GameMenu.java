@@ -4,6 +4,7 @@ import android.app.AlertDialog;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
+import android.content.Intent;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
@@ -146,35 +147,29 @@ final class GameMenu {
             left = (LinearLayout) both.getChildAt(0);
             right = (LinearLayout) both.getChildAt(1);
         }
-        left.addView(row("사이트로 돌아가기", null, v -> app.leave()));
-        left.addView(row("배치 저장·불러오기", app.pad.inUse(), v -> show(this::setups)));
-        left.addView(row("손가락에 맞추기", null, v -> {
+        left.addView(heading("버튼 배치"));
+        left.addView(row("치는 방식", app.pad.keyboard ? "키보드 (놓고)" : "엄지 (들고)", v -> {
+            app.pad.setKeyboard(!app.pad.keyboard);
+            redo();
+        }));
+        if (app.pad.keyboard) left.addView(row("손가락에 맞추기", null, v -> {
             close();
             app.showPad(true);
             fit();
         }));
-        left.addView(row("버튼 배치 바꾸기", null, v -> {
+        left.addView(row("직접 옮기기", null, v -> {
             close();
             app.showPad(true);
             arrange();
         }));
-        left.addView(row("배치 종류", app.pad.keyboard ? "키보드" : "엄지 두 개", v -> {
-            app.pad.setKeyboard(!app.pad.keyboard);
-            redo();
-        }));
-        if (!wide) {
-            View line = new View(app);
-            line.setBackgroundColor(0x22FFECD6);
-            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, px(1));
-            p.setMargins(px(14), px(6), px(14), px(6));
-            both.addView(line, p);
-        }
-        right.addView(row("버튼 그림", app.pad.peek ? "칠 때만 잠깐" : "항상 보임", v -> {
+        left.addView(row("저장·공유", app.pad.inUse(), v -> show(this::setups)));
+        right.addView(heading("화면과 느낌"));
+        right.addView(row("버튼 보이기", app.pad.peek ? "칠 때만" : "항상", v -> {
             app.pad.peek = !app.pad.peek;
             app.pad.save();
             redo();
         }));
-        right.addView(row("진하기·화면 크기", null, v -> {
+        right.addView(row("진하기·게임 크기", null, v -> {
             close();
             looks();
         }));
@@ -193,8 +188,46 @@ final class GameMenu {
             }
             redo();
         }));
+        (wide ? left : both).addView(line());
+        left.addView(row("← 사이트로 나가기", null, v -> app.leave()));
+        if (wide) right.addView(line());
         right.addView(row("문제 해결", null, v -> show(this::repairs)));
         return both;
+    }
+
+    private View line() {
+        View line = new View(app);
+        line.setBackgroundColor(0x22FFECD6);
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, px(1));
+        p.setMargins(px(14), px(4), px(14), px(4));
+        line.setLayoutParams(p);
+        return line;
+    }
+
+    private TextView heading(String s) {
+        TextView t = text(s, 12, MUTED);
+        t.setPadding(px(14), px(8), px(14), px(2));
+        return t;
+    }
+
+    /** Asked once, when the game is opened for the first time. Without an answer it is the two thumbs. */
+    void welcome() {
+        if (shade != null || !app.playing()) return;
+        show(() -> {
+            LinearLayout list = list();
+            TextView ask = text("어떻게 칠래요?", 17, TEXT);
+            ask.setPadding(px(14), px(10), px(14), px(6));
+            list.addView(ask);
+            list.addView(row("양손 엄지", "폰을 들고", v -> chose(false)));
+            list.addView(row("키보드처럼", "바닥에 놓고", v -> chose(true)));
+            list.addView(heading("위쪽 ≡ 에서 언제든 바꿀 수 있어요"));
+            return list;
+        });
+    }
+
+    private void chose(boolean keyboard) {
+        app.pad.setKeyboard(keyboard);
+        close();
     }
 
     private View repairs() {
@@ -368,14 +401,16 @@ final class GameMenu {
         PadView pad = app.pad;
         dialog = new AlertDialog.Builder(app)
             .setTitle(name)
-            .setItems(new String[]{"지금 배치로 덮어쓰기", "이름 바꾸기", "코드 복사 (앱을 지워도 남게)", "지우기"}, (d, i) -> {
+            .setItems(new String[]{"지금 배치로 덮어쓰기", "이름 바꾸기", "코드 복사", "친구에게 보내기", "지우기"}, (d, i) -> {
                 if (i == 0) sure(name + "\n지금 배치로 덮어쓸까요?", () -> pad.replace(at));
                 if (i == 1) name(name, to -> pad.rename(at, to));
                 if (i == 2) {
                     clipboard().setPrimaryClip(ClipData.newPlainText("버튼 배치", pad.code(at)));
                     say("복사했어요. 메모장에 붙여두세요");
                 }
-                if (i == 3) sure(name + "\n지울까요?", () -> pad.forget(at));
+                if (i == 3) app.startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,
+                    "TTR Mobile 버튼 배치: " + name + "\n이 글을 통째로 복사하고 앱에서 ≡ → 저장·공유 → 코드 붙여넣기\n\n" + pad.code(at)), null));
+                if (i == 4) sure(name + "\n지울까요?", () -> pad.forget(at));
             })
             .show();
     }

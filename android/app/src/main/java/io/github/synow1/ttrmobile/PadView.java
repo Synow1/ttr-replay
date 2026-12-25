@@ -79,19 +79,19 @@ final class PadView extends View {
     }
 
     // For two thumbs: the left one only moves, the right one turns and drops, so both can work at once, and the middle
-    // of the screen stays free for the board.
+    // of the screen stays free for the board. Wide, nothing lies in the bottom corners: there a thumb has to curl.
     private static List<Button> thumbs(boolean wide, float k) {
         List<Button> l = new ArrayList<>();
         if (wide) {
-            l.add(new Button("left", "왼쪽", Keys.LEFT, .077, .657, 96 * k, true));
-            l.add(new Button("right", "오른쪽", Keys.RIGHT, .197, .657, 96 * k, true));
-            l.add(new Button("soft", "소프트드롭", Keys.DOWN, .137, .885, 76 * k, true));
-            l.add(new Button("hold", "홀드", Keys.C, .137, .4, 72 * k, true));
-            l.add(new Button("ccw", "반시계 회전", Keys.Z, .813, .615, 92 * k, true));
-            l.add(new Button("cw", "시계 회전", Keys.UP, .928, .615, 92 * k, true));
-            l.add(new Button("hard", "하드드롭", Keys.SPACE, .8705, .86, 92 * k, true).ratio(2.1f));
-            l.add(new Button("flip", "180 회전", Keys.A, .8705, .385, 68 * k, true));
-            l.add(new Button("cw2", "시계 회전 하나 더", Keys.X, .74, .385, 60 * k, false));
+            l.add(new Button("left", "왼쪽", Keys.LEFT, .095, .6, 96 * k, true));
+            l.add(new Button("right", "오른쪽", Keys.RIGHT, .215, .6, 96 * k, true));
+            l.add(new Button("soft", "소프트드롭", Keys.DOWN, .155, .835, 76 * k, true));
+            l.add(new Button("hold", "홀드", Keys.C, .155, .345, 72 * k, true));
+            l.add(new Button("ccw", "반시계 회전", Keys.Z, .795, .56, 92 * k, true));
+            l.add(new Button("cw", "시계 회전", Keys.UP, .91, .56, 92 * k, true));
+            l.add(new Button("hard", "하드드롭", Keys.SPACE, .8525, .8, 92 * k, true).ratio(2.1f));
+            l.add(new Button("flip", "180 회전", Keys.A, .8525, .33, 68 * k, true));
+            l.add(new Button("cw2", "시계 회전 하나 더", Keys.X, .715, .33, 60 * k, false));
             l.add(new Button("esc", "나가기", Keys.ESC, .045, .1, 44 * k, true));
             l.add(new Button("retry", "다시", Keys.R, .955, .1, 44 * k, true));
         } else {
@@ -110,20 +110,21 @@ final class PadView extends View {
         return l;
     }
 
-    // Laid out like the keyboard TETR.IO is played on, with its default keys: Z X C and the space bar under the left
-    // thumb, the arrow keys under the right one. k makes the keys fit small and large screens.
+    // For a phone that lies flat, a finger for each key, with TETR.IO's default keys. Wide, they stand where the fingers of
+    // someone who plays 40 LINES in 33 seconds this way come down, the space bar in the middle for a forefinger; X turns the
+    // same way as the arrow, so it is hidden. k makes the keys fit small and large screens.
     private static List<Button> keyboard(boolean wide, float k) {
         List<Button> l = new ArrayList<>();
         if (wide) {
-            l.add(new Button("flip", "180 회전", Keys.A, .055, .41, 54 * k, true));
-            l.add(new Button("ccw", "반시계 회전", Keys.Z, .055, .615, 66 * k, true));
-            l.add(new Button("cw2", "시계 회전", Keys.X, .135, .615, 66 * k, true));
-            l.add(new Button("hold", "홀드", Keys.C, .215, .615, 66 * k, true));
-            l.add(new Button("hard", "하드드롭", Keys.SPACE, .135, .82, 70 * k, true).ratio(2.6f));
-            l.add(new Button("cw", "위 (시계 회전)", Keys.UP, .858, .615, 68 * k, true));
-            l.add(new Button("left", "왼쪽", Keys.LEFT, .775, .81, 70 * k, true));
-            l.add(new Button("soft", "소프트드롭", Keys.DOWN, .858, .81, 70 * k, true));
-            l.add(new Button("right", "오른쪽", Keys.RIGHT, .941, .81, 70 * k, true));
+            l.add(new Button("flip", "180 회전", Keys.A, .134, .185, 90 * k, true));
+            l.add(new Button("ccw", "반시계 회전", Keys.Z, .188, .449, 90 * k, true));
+            l.add(new Button("cw2", "시계 회전", Keys.X, .115, .856, 84 * k, false));
+            l.add(new Button("hold", "홀드", Keys.C, .286, .67, 90 * k, true));
+            l.add(new Button("hard", "하드드롭", Keys.SPACE, .484, .855, 96 * k, true).ratio(2.6f));
+            l.add(new Button("cw", "위 (시계 회전)", Keys.UP, .779, .519, 76 * k, true));
+            l.add(new Button("left", "왼쪽", Keys.LEFT, .729, .765, 90 * k, true));
+            l.add(new Button("soft", "소프트드롭", Keys.DOWN, .847, .72, 88 * k, true));
+            l.add(new Button("right", "오른쪽", Keys.RIGHT, .912, .457, 88 * k, true));
             l.add(new Button("esc", "나가기", Keys.ESC, .045, .1, 44 * k, true));
             l.add(new Button("retry", "다시", Keys.R, .955, .1, 44 * k, true));
         } else {
@@ -177,7 +178,7 @@ final class PadView extends View {
         super(c);
         this.prefs = prefs;
         this.listener = listener;
-        keyboard = prefs.getBoolean("keyboard", true);
+        keyboard = prefs.getBoolean("keyboard", prefs.getBoolean("told", false)); // until 2.0.1 it was the one to begin with
         opacity = prefs.getFloat("opacity", .55f);
         haptics = prefs.getBoolean("haptics", true);
         peek = prefs.getBoolean("peek", false);
