@@ -4,22 +4,23 @@ import { column, type Ladder, type Stat } from "./data";
 // Every ranked player as one point, drawn on the GPU. The same points move between views, turn in depth on the
 // front page, and can be dragged, pinched and tapped on the map page.
 
-export interface Axis {
-  k: Stat;
-  log?: boolean;
-}
 export interface View {
-  label: string;
-  x: Axis;
-  y: Axis;
+  label?: string;
+  x: Stat;
+  y: Stat;
 }
+/** The first is also on the home page. */
 export const VIEWS: View[] = [
-  { label: "TR × VS", x: { k: "tr" }, y: { k: "vs" } }, // the first is also on the home page
-  { label: "속도 × 공격", x: { k: "p", log: true }, y: { k: "a", log: true } },
-  { label: "TR × 효율", x: { k: "tr" }, y: { k: "app" } },
-  { label: "공격 × 수비", x: { k: "a", log: true }, y: { k: "dss" } },
-  { label: "레벨 × TR", x: { k: "lv", log: true }, y: { k: "tr" } }
+  { label: "TR × VS", x: "tr", y: "vs" },
+  { label: "Glicko × VS", x: "gl", y: "vs" },
+  { label: "속도 × 공격", x: "p", y: "a" },
+  { label: "TR × 효율", x: "tr", y: "app" },
+  { label: "공격 × 수비", x: "a", y: "dss" },
+  { label: "레벨 × TR", x: "lv", y: "tr" }
 ];
+const LOG = new Set<Stat>(["p", "a", "lv", "gp"]);
+/** Ratios: a few people with next to no attack would squeeze everyone else into a corner, so those lie outside. */
+const WILD = new Set<Stat>(["app", "wapp", "dsp", "appdsp", "vsapm", "gbe", "cheese", "opener", "plonk", "stride", "infds"]);
 
 const VERT = `#version 300 es
 in vec2 a; in vec2 b; in float z; in vec3 col; in float big; in float on;
@@ -50,6 +51,9 @@ interface Scale {
   hi: number;
   log: boolean;
 }
+interface Line extends Scale {
+  at: Float32Array;
+}
 interface Placed {
   xy: Float32Array;
   x: Scale;
@@ -58,7 +62,7 @@ interface Placed {
 
 export class LadderMap {
   readonly ok: boolean;
-  view = 0;
+  view: View;
   /** Center in 0..1 of the plot, and how far in. */
   cx = 0.5;
   cy = 0.5;
@@ -71,7 +75,7 @@ export class LadderMap {
   #gl: WebGL2RenderingContext | null;
   #u: Record<string, WebGLUniformLocation | null> = {};
   #buf: Record<string, WebGLBuffer | null> = {};
-  #placed = new Map<number, Placed>();
+  #lines = new Map<Stat, Line>();
   #from: Placed;
   #to: Placed;
   #t = 1;
@@ -80,9 +84,10 @@ export class LadderMap {
   #last = 0;
   #seen = true;
 
-  constructor(readonly canvas: HTMLCanvasElement, readonly l: Ladder, readonly spin = false) {
+  constructor(readonly canvas: HTMLCanvasElement, readonly l: Ladder, readonly spin = false, view = VIEWS[0]) {
+    this.view = view;
     const gl = (this.#gl = canvas.getContext("webgl2", { antialias: false, premultipliedAlpha: true, powerPreference: "low-power" }));
-    this.#from = this.#to = this.#place(0);
+    this.#from = this.#to = this.#place(view);
     this.#on = new Float32Array(l.size).fill(1);
     this.ok = Boolean(gl) && this.#setup();
     if (!this.ok) return;
@@ -150,28 +155,29 @@ export class LadderMap {
     return true;
   }
 
-  #place(v: number): Placed {
-    let p = this.#placed.get(v);
-    if (p) return p;
-    const { l } = this;
+  /** Everyone along one axis, 0..1 where most are. */
+  #line(k: Stat): Line {
+    let line = this.#lines.get(k);
+    if (line) return line;
     // The ladder file rounds its numbers; spreading points within that rounding keeps them from lining up in rows
-    const near = (i: number, k: Stat, salt: number) => ((((i * 0.6180339887 + salt) % 1) - 0.5) * (ROUNDED[k] ?? 0));
-    const scale = (a: Axis): [Scale, Float64Array] => {
-      const raw = column(l, a.k).map((v, i) => v + near(i * (a.k.length + a.k.charCodeAt(0)), a.k, 0.37));
-      const sorted = raw.slice().sort();
-      const f = (x: number) => (a.log ? Math.log(Math.max(x, 1e-3)) : x);
-      return [{ lo: f(quantile(sorted, 0.003)), hi: f(sorted[sorted.length - 1]), log: !!a.log }, raw];
-    };
-    const [x, xs] = scale(VIEWS[v].x);
-    const [y, ys] = scale(VIEWS[v].y);
-    const xy = new Float32Array(l.size * 2);
-    p = { xy, x, y };
-    for (let i = 0; i < l.size; i++) {
-      xy[i * 2] = unit(x, xs[i]);
-      xy[i * 2 + 1] = unit(y, ys[i]);
+    const near = (i: number) => ((((i * (k.length + k.charCodeAt(0)) * 0.6180339887 + 0.37) % 1) - 0.5) * (ROUNDED[k] ?? 0));
+    const raw = column(this.l, k).map((v, i) => v + near(i));
+    const sorted = raw.slice().sort();
+    const log = LOG.has(k);
+    const f = (x: number) => (log ? Math.log(Math.max(x, 1e-3)) : x);
+    const s = { lo: f(quantile(sorted, 0.003)), hi: f(WILD.has(k) ? quantile(sorted, 0.998) : sorted[sorted.length - 1]), log };
+    line = { ...s, at: Float32Array.from(raw, (v) => unit(s, v)) };
+    this.#lines.set(k, line);
+    return line;
+  }
+  #place(v: View): Placed {
+    const [x, y] = [this.#line(v.x), this.#line(v.y)];
+    const xy = new Float32Array(this.l.size * 2);
+    for (let i = 0; i < this.l.size; i++) {
+      xy[i * 2] = x.at[i];
+      xy[i * 2 + 1] = y.at[i];
     }
-    this.#placed.set(v, p);
-    return p;
+    return { xy, x, y };
   }
 
   get dotBase() {
@@ -182,8 +188,8 @@ export class LadderMap {
     return this.dotBase * 2.5;
   }
 
-  setView(v: number) {
-    if (v === this.view) return;
+  setView(v: View) {
+    if (v.x === this.view.x && v.y === this.view.y) return;
     this.#from = this.#to;
     this.#to = this.#place(v);
     this.view = v;
@@ -237,7 +243,7 @@ export class LadderMap {
       ? [this.toUnit(0, 0)[0], this.toUnit(this.canvas.clientWidth, 0)[0]]
       : [this.toUnit(0, this.canvas.clientHeight)[1], this.toUnit(0, 0)[1]];
     const val = (k: number) => (s.log ? Math.exp(s.lo + k * (s.hi - s.lo)) : s.lo + k * (s.hi - s.lo));
-    const [lo, hi] = [Math.max(0, val(from)), val(to)];
+    const [lo, hi] = [s.lo < 0 && !s.log ? val(from) : Math.max(0, val(from)), val(to)];
     const out: number[] = [];
     if (s.log && hi / Math.max(lo, 1e-9) > 6) {
       for (let p = 10 ** Math.floor(Math.log10(Math.max(lo, 1e-3))); p < hi; p *= 10) for (const m of [1, 2, 5]) out.push(p * m);

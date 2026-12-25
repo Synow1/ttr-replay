@@ -411,6 +411,14 @@ tbody th a { display: inline-flex; min-height: 30px; align-items: center; }
 .map-find input { width: min(240px, 60vw); min-height: 42px; border: 0; border-radius: 14px; padding: 0 14px; font-size: 16px; }
 .map-find { display: flex; gap: 6px; }
 .map-all { min-height: 42px; padding: 0 14px; border: 0; border-radius: 14px; background: rgba(38, 32, 26, 0.75); color: var(--accent); font-weight: 600; }
+/* The name of an axis is a list to choose from: the real one lies over it, unseen */
+.map-axis { position: relative; display: inline-flex; align-items: center; min-height: 32px; padding: 0 12px; border-radius: 16px; background: rgba(38, 32, 26, 0.75); color: var(--accent); font-size: 13px; }
+.map-axis b::after { content: " ▾"; opacity: 0.7; }
+.map-axis select { position: absolute; inset: -4px; width: calc(100% + 8px); opacity: 0; font-size: 16px; cursor: pointer; }
+.map-axis option, .map-axis optgroup { background: #1c1712; color: var(--text); }
+.map-axis:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; }
+.map-axis.y { margin-top: 6px; }
+.map-axis.x { position: absolute; right: 10px; bottom: calc(var(--floor, 116px) - 33px); }
 .map-side { position: absolute; right: 6px; top: calc(60px + env(safe-area-inset-top)); display: grid; border-radius: 14px; background: rgba(6, 5, 4, 0.4); }
 .map-side button { min-width: 44px; min-height: 36px; border: 0; background: none; color: var(--c); font: 700 17px var(--tetr); border-radius: 10px; opacity: 0.85; text-shadow: 0 0 6px #000; }
 .map-side [aria-pressed="true"] { background: color-mix(in oklab, var(--c) 28%, transparent); opacity: 1; }

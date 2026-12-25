@@ -241,7 +241,9 @@ export function loadField(): Promise<Field> {
 /** "12", or "≈12" for someone without an official place. */
 export const placeText = (f: Field, i: number) => `${f.r[i] === "z" ? "≈" : ""}${f.place[i].toLocaleString("en-US")}`;
 
-export type Stat = "tr" | "a" | "p" | "vs" | "app" | "dss" | "gx" | "win" | "gp" | "lv" | "ar";
+/** Worked out from APM, PPS and VS alone, with the formulas Tetra Stats (ts.dan63.by) uses. */
+type Derived = "dsp" | "appdsp" | "vsapm" | "gbe" | "cheese" | "wapp" | "area" | "opener" | "plonk" | "stride" | "infds";
+export type Stat = "tr" | "a" | "p" | "vs" | "app" | "dss" | "gx" | "win" | "gp" | "lv" | "ar" | "gl" | "rd" | Derived;
 export const STATS: Record<Stat, { label: string; hint: string; d: number; unit?: string }> = {
   tr: { label: "TR", hint: "테트라 레이팅", d: 0 },
   a: { label: "APM", hint: "분당 공격", d: 1 },
@@ -253,8 +255,28 @@ export const STATS: Record<Stat, { label: string; hint: string; d: number; unit?
   win: { label: "승률", hint: "리그 전체", d: 1, unit: "%" },
   gp: { label: "판수", hint: "리그 전체", d: 0 },
   lv: { label: "레벨", hint: "", d: 0 },
-  ar: { label: "AR", hint: "업적 점수", d: 0 }
+  ar: { label: "AR", hint: "업적 점수", d: 0 },
+  gl: { label: "Glicko", hint: "TR의 바탕이 되는 실력 점수", d: 0 },
+  rd: { label: "RD", hint: "레이팅 오차", d: 0 },
+  dsp: { label: "DS/P", hint: "블록당 지운 쓰레기 줄", d: 3 },
+  appdsp: { label: "APP+DS/P", hint: "블록당 공격 + 수비", d: 3 },
+  vsapm: { label: "VS/APM", hint: "클수록 수비 비중이 큼", d: 3 },
+  gbe: { label: "GbE", hint: "쓰레기를 공격으로 쓰는 효율", d: 3 },
+  cheese: { label: "Cheese", hint: "클수록 지저분한 줄을 보냄", d: 1 },
+  wapp: { label: "wAPP", hint: "보정한 블록당 공격", d: 3 },
+  area: { label: "Area", hint: "여러 스탯을 합친 크기", d: 0 },
+  opener: { label: "Opener", hint: "초반에 몰아치는 성향", d: 3 },
+  plonk: { label: "Plonk", hint: "느려도 효율로 치는 성향", d: 3 },
+  stride: { label: "Stride", hint: "효율보다 속도로 치는 성향", d: 3 },
+  infds: { label: "Inf. DS", hint: "쓰레기를 계속 파는 성향", d: 3 }
 };
+export const STAT_GROUPS: [string, Stat[]][] = [
+  ["실력", ["tr", "gl", "gx", "win", "rd"]],
+  ["속도·공격", ["p", "a", "vs", "app", "wapp"]],
+  ["수비·쓰레기", ["dss", "dsp", "appdsp", "vsapm", "gbe", "cheese"]],
+  ["스타일", ["opener", "plonk", "stride", "infds", "area"]],
+  ["계정", ["lv", "ar", "gp"]]
+];
 
 export interface Numbers {
   tr: number;
@@ -266,15 +288,45 @@ export interface Numbers {
   gw: number;
   lv?: number;
   ar?: number;
+  gl?: number;
+  rd?: number;
+}
+function derived(x: Numbers, k: Derived): number {
+  if (!x.a || !x.p) return 0;
+  const app = x.a / 60 / x.p;
+  const dsp = Math.max(0, x.vs / 100 - x.a / 60) / x.p;
+  const vsapm = x.vs / x.a;
+  const gbe = app * dsp * 2;
+  const cheese = dsp * 150 + (vsapm - 2) * 50 + (0.6 - app) * 125;
+  if (k === "dsp") return dsp;
+  if (k === "appdsp") return app + dsp;
+  if (k === "vsapm") return vsapm;
+  if (k === "gbe") return gbe;
+  if (k === "cheese") return cheese;
+  if (k === "wapp") return app - 5 * Math.tan(((cheese / -30 + 1) * Math.PI) / 180);
+  if (k === "area") return x.a + x.p * 45 + x.vs * 0.444 + app * 185 + dsp * x.p * 175 + dsp * 450 + gbe * 315;
+  // The four styles: how far each number is from what is usual at this overall level (r)
+  const size = x.p * 135 + app * 290 + dsp * 700;
+  const r = Math.max(0.001, 11.2 * Math.atan((size - 93) / 130) + 1);
+  const a = x.a / size / (0.069 * 1.0017 ** (r ** 5 / 4700) + r / 360) - 1;
+  const p = x.p / size / (0.0084264 * 2.14 ** (-2 * (r / 2.7 + 1.03)) - r / 5750 + 0.0067) - 1;
+  const e = app / (0.1368803292 * 1.0024 ** (r ** 5 / 2800) + r / 54) - 1;
+  const d = dsp / (0.02136327583 * 14 ** ((r - 14.75) / 3.9) + r / 152 + 0.022) - 1;
+  const v = vsapm / (-(((r - 16) / 36) ** 2) + 2.133) - 1;
+  if (k === "opener") return (a + p * 0.75 - v * 10 + e * 0.75 - d * 0.25) / 3.5 + 0.5;
+  if (k === "plonk") return (gbe / (r / 350 + 0.005948424455 * 3.8 ** ((r - 6.1) / 4) + 0.006) - 1 + e + d * 0.75 - p) / 2.73 + 0.5;
+  if (k === "stride") return (a * -0.25 + p - e * 2 - d * 0.5) * 0.79 + 0.5;
+  return (d - e * 0.75 + a * 0.5 + v * 1.5 + p * 0.5) * 0.9 + 0.5;
 }
 export function stat(x: Numbers, k: Stat): number {
   if (k === "app") return x.p ? x.a / 60 / x.p : 0;
   if (k === "dss") return Math.max(0, x.vs / 100 - x.a / 60);
   if (k === "win") return x.gp ? (x.gw / x.gp) * 100 : 0;
-  return x[k] ?? 0;
+  return k in PLAIN ? x[k as keyof Numbers] ?? 0 : derived(x, k as Derived);
 }
+const PLAIN = { tr: 1, a: 1, p: 1, vs: 1, gx: 1, gp: 1, lv: 1, ar: 1, gl: 1, rd: 1 };
 export function rowNumbers(l: Ladder, i: number): Numbers {
-  return { tr: l.tr[i], a: l.a[i], p: l.p[i], vs: l.vs[i], gx: l.gx[i], gp: l.gp[i], gw: l.gw[i], lv: l.lv[i], ar: l.ar[i] };
+  return { tr: l.tr[i], a: l.a[i], p: l.p[i], vs: l.vs[i], gx: l.gx[i], gp: l.gp[i], gw: l.gw[i], lv: l.lv[i], ar: l.ar[i], gl: l.gl[i], rd: l.rd[i] };
 }
 
 const cache = new WeakMap<Ladder, Map<Stat, Float64Array>>();
@@ -283,7 +335,7 @@ export function column(l: Ladder, k: Stat): Float64Array {
   if (!columns) cache.set(l, (columns = new Map()));
   let c = columns.get(k);
   if (!c) {
-    if (k === "app" || k === "dss" || k === "win") {
+    if (!(k in PLAIN)) {
       c = new Float64Array(l.size);
       const x = { tr: 0, a: 0, p: 0, vs: 0, gx: 0, gp: 0, gw: 0 }; // one for all rows, there are tens of thousands
       for (let i = 0; i < l.size; i++) {
@@ -294,7 +346,7 @@ export function column(l: Ladder, k: Stat): Float64Array {
         x.gw = l.gw[i];
         c[i] = stat(x, k);
       }
-    } else c = Float64Array.from(l[k], (v) => v ?? 0);
+    } else c = Float64Array.from(l[k as keyof typeof PLAIN], (v) => v ?? 0);
     columns.set(k, c);
   }
   return c;

@@ -1,8 +1,8 @@
 import { getRankStyle } from "../directory";
 import { me } from "../me";
-import { loadField, loadLadder, placeText, rowNumbers, stat, STATS, topShare } from "./data";
+import { loadField, loadLadder, placeText, rowNumbers, stat, STAT_GROUPS, STATS, topShare, type Stat } from "./data";
 import { esc, flag, num, rankBadge, showStat, topText } from "./format";
-import { clamp, LadderMap, UNRANKED, VIEWS } from "./map";
+import { clamp, LadderMap, UNRANKED, VIEWS, type View } from "./map";
 
 // The map on its own page: drag, pinch, tap a point, or look someone up.
 
@@ -19,12 +19,29 @@ const GROUPS: [string, (r: string) => boolean][] = [
   ["?", (r) => r === "z"]
 ];
 
+// The axes chosen last, on this device
+const AXES = "ttr-map-axes";
+function lastView(): View {
+  try {
+    const [x, y] = (localStorage.getItem(AXES) || "").split(",") as Stat[];
+    if (STATS[x] && STATS[y] && x !== y) return { x, y };
+  } catch {
+    // no storage here
+  }
+  return VIEWS[0];
+}
+
+/** The name of an axis; pressing it opens the list to choose from. */
+const axis = (side: "x" | "y") => `<label class="map-axis ${side}"><b></b><select aria-label="${side === "x" ? "가로축" : "세로축"}">${STAT_GROUPS
+  .map(([name, keys]) => `<optgroup label="${name}">${keys.map((k) => `<option value="${k}">${STATS[k].label}${STATS[k].hint ? ` · ${STATS[k].hint}` : ""}</option>`).join("")}</optgroup>`)
+  .join("")}</select></label>`;
+
 export async function mapPage(el: HTMLElement, query: URLSearchParams, alive: () => boolean) {
   el.innerHTML = `<div class="map-page"><canvas class="map-gl" aria-label="랭커 지도"></canvas><canvas class="map-ink" aria-hidden="true"></canvas>
-    <div class="map-top"><div class="chips scroll views">${VIEWS.map((v, i) => `<button data-v="${i}" class="${i ? "" : "on"}" aria-pressed="${!i}">${v.label}</button>`).join("")}</div>
-      <form class="map-find"><input type="search" placeholder="닉네임으로 찾기" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="지도에서 닉네임 찾기" /><button type="button" class="map-all" hidden>전체</button></form></div>
+    <div class="map-top"><div class="chips scroll views">${VIEWS.map((v, i) => `<button data-v="${i}">${v.label}</button>`).join("")}</div>
+      <form class="map-find"><input type="search" placeholder="닉네임으로 찾기" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="지도에서 닉네임 찾기" /><button type="button" class="map-all" hidden>전체</button></form>${axis("y")}</div>${axis("x")}
     <div class="map-side">${GROUPS.map(([g], i) => `<button data-g="${i}" style="--c:${g === "?" ? UNRANKED : getRankStyle(g.toLowerCase()).fg}" aria-pressed="false">${g}</button>`).join("")}</div>
-    <div class="map-card" hidden></div><p class="map-hint">${matchMedia("(hover: hover)").matches ? "휠로 확대" : "벌려서 확대"},<br />점을 눌러서 보기</p></div>`;
+    <div class="map-card" hidden></div><p class="map-hint">${matchMedia("(hover: hover)").matches ? "휠로 확대" : "벌려서 확대"}, 점을 눌러서 보기<br />주황색 축 이름을 누르면 바꿀 수 있어요</p></div>`;
   // Enter may come before the players do; it then counts once they are there
   let sent = false;
   let search = () => void (sent = true);
@@ -38,7 +55,7 @@ export async function mapPage(el: HTMLElement, query: URLSearchParams, alive: ()
   const ink = el.querySelector<HTMLCanvasElement>(".map-ink")!;
   const card = el.querySelector<HTMLElement>(".map-card")!;
   const hint = el.querySelector<HTMLElement>(".map-hint")!;
-  const map = new LadderMap(gl, l);
+  const map = new LadderMap(gl, l, false, lastView());
   if (!map.ok) {
     el.innerHTML = `<div class="empty"><b>지도를 못 띄워요</b><p>이 브라우저가 WebGL2를 지원하지 않아요.</p><a class="btn" href="#/lb/league">랭킹 보기</a></div>`;
     return;
@@ -50,10 +67,10 @@ export async function mapPage(el: HTMLElement, query: URLSearchParams, alive: ()
     const r = ink.getBoundingClientRect();
     if (!r.height) return false;
     const was = room.join();
-    const top = el.querySelector(".map-find")!.getBoundingClientRect().bottom - r.top;
+    const top = el.querySelector(".map-axis.y")!.getBoundingClientRect().bottom - r.top;
     const bar = Math.min(r.height, document.querySelector(".tabbar")!.getBoundingClientRect().top - r.top); // below the page while typing
     const side = el.querySelector(".map-side")!.getBoundingClientRect().left - r.left || r.width;
-    room = [40, top + 26, r.width - side + 10, r.height - bar + 34];
+    room = [40, top + 10, r.width - side + 10, r.height - bar + 34];
     el.querySelector<HTMLElement>(".map-page")!.style.setProperty("--floor", `${r.height - bar + 34}px`);
     return room.join() !== was;
   };
@@ -77,9 +94,9 @@ export async function mapPage(el: HTMLElement, query: URLSearchParams, alive: ()
     if (ink.width !== Math.round(w * dpr) || ink.height !== Math.round(h * dpr)) Object.assign(ink, { width: Math.round(w * dpr), height: Math.round(h * dpr) });
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     g.clearRect(0, 0, w, h);
-    const v = VIEWS[map.view];
     const foot = room[3] - 18; // axis numbers, just above the tab bar
-    const head = room[1] - 20;
+    const head = room[1] - 8;
+    const end = el.querySelector<HTMLElement>(".map-axis.x")!.offsetLeft;
     g.font = '11px "Gidole", sans-serif';
     g.lineWidth = 1;
     const show = (x: number) => (x >= 1000 ? num(x) : String(Number(x.toPrecision(3))));
@@ -89,19 +106,14 @@ export async function mapPage(el: HTMLElement, query: URLSearchParams, alive: ()
     for (const [val, x] of map.ticks("x")) {
       g.moveTo(x, 0);
       g.lineTo(x, h);
-      if (x > 40 && x < w - 70) g.fillText(show(val), x + 4, h - foot);
+      if (x > 40 && x < end - 44) g.fillText(show(val), x + 4, h - foot);
     }
     for (const [val, y] of map.ticks("y")) {
       g.moveTo(0, y);
       g.lineTo(w, y);
-      if (y > head + 22 && y < h - room[3] + 4) g.fillText(show(val), 10, y - 4);
+      if (y > head + 12 && y < h - room[3] + 4) g.fillText(show(val), 10, y - 4);
     }
     g.stroke();
-    g.fillStyle = "#ff9a3c";
-    g.textAlign = "right";
-    g.fillText(`${STATS[v.x.k].label} →`, w - 10, h - foot);
-    g.textAlign = "left";
-    g.fillText(`↑ ${STATS[v.y.k].label}`, 10, head + 12);
 
     // Names of the best players in sight, as many as fit
     const boxes: [number, number, number, number][] = [];
@@ -152,12 +164,12 @@ export async function mapPage(el: HTMLElement, query: URLSearchParams, alive: ()
     card.hidden = i < 0;
     if (i < 0) return;
     const me = rowNumbers(l, i);
-    const v = VIEWS[map.view];
-    const cell = (k: typeof v.x.k) => {
+    const v = map.view;
+    const cell = (k: Stat) => {
       const x = stat(me, k);
-      return `<div><small>${STATS[k].label}</small><b>${showStat(k, x)}</b><em>${x ? topText(topShare(ranked, k, x)) : ""}</em></div>`;
+      return `<div><small>${STATS[k].label}</small><b>${showStat(k, x)}</b><em>${x && k !== "rd" ? topText(topShare(ranked, k, x)) : ""}</em></div>`;
     };
-    card.innerHTML = `<a href="#/u/${encodeURIComponent(l.u[i])}">${rankBadge(l.r[i])}<span><b>${flag(l.c[i])}${esc(l.u[i])}</b><small>세계 ${placeText(l, i)}위 · ${num(l.tr[i])} TR</small></span><i class="go">프로필</i></a><div class="map-nums">${cell(v.x.k)}${cell(v.y.k)}</div>`;
+    card.innerHTML = `<a href="#/u/${encodeURIComponent(l.u[i])}">${rankBadge(l.r[i])}<span><b>${flag(l.c[i])}${esc(l.u[i])}</b><small>세계 ${placeText(l, i)}위 · ${num(l.tr[i])} TR</small></span><i class="go">프로필</i></a><div class="map-nums">${cell(v.x)}${cell(v.y)}</div>`;
   };
   /** Moves the map just as far as the card would cover the picked point. */
   const uncover = () => {
@@ -227,15 +239,36 @@ export async function mapPage(el: HTMLElement, query: URLSearchParams, alive: ()
     map.zoomAt(clamp(Math.exp(-e.deltaY / 400), 0.5, 2), ...spot(e));
   }, { passive: false });
 
-  el.querySelectorAll<HTMLElement>("[data-v]").forEach((b) =>
-    b.addEventListener("click", () => {
-      if (map.view === Number(b.dataset.v)) return map.reset();
-      el.querySelectorAll("[data-v]").forEach((x) => (x.classList.toggle("on", x === b), x.setAttribute("aria-pressed", String(x === b))));
-      map.setView(Number(b.dataset.v));
-      tell();
-      uncover();
-    })
-  );
+  const axes = { x: el.querySelector<HTMLSelectElement>(".map-axis.x select")!, y: el.querySelector<HTMLSelectElement>(".map-axis.y select")! };
+  const named = () => {
+    const v = map.view;
+    axes.x.value = v.x;
+    axes.y.value = v.y;
+    axes.x.previousElementSibling!.textContent = `${STATS[v.x].label} →`;
+    axes.y.previousElementSibling!.textContent = `↑ ${STATS[v.y].label}`;
+    el.querySelectorAll<HTMLElement>("[data-v]").forEach((b) => {
+      const on = VIEWS[Number(b.dataset.v)].x === v.x && VIEWS[Number(b.dataset.v)].y === v.y;
+      b.classList.toggle("on", on);
+      b.setAttribute("aria-pressed", String(on));
+    });
+  };
+  const turn = (v: View) => {
+    if (v.x === map.view.x && v.y === map.view.y) return map.reset();
+    map.setView(v);
+    try {
+      localStorage.setItem(AXES, `${v.x},${v.y}`);
+    } catch {
+      // only not remembered
+    }
+    named();
+    tell();
+    uncover();
+  };
+  el.querySelectorAll<HTMLElement>("[data-v]").forEach((b) => b.addEventListener("click", () => turn(VIEWS[Number(b.dataset.v)])));
+  // Choosing what the other axis already shows swaps the two
+  axes.x.addEventListener("change", () => turn({ x: axes.x.value as Stat, y: axes.x.value === map.view.y ? map.view.x : map.view.y }));
+  axes.y.addEventListener("change", () => turn({ y: axes.y.value as Stat, x: axes.y.value === map.view.x ? map.view.y : map.view.x }));
+  named();
   const only = new Set<number>();
   el.querySelectorAll<HTMLElement>("[data-g]").forEach((b) =>
     b.addEventListener("click", () => {

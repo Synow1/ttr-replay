@@ -6,6 +6,7 @@ import {
 import { me } from "../me";
 import { avatar, bigResult, countryName, flag, mods, num, playButton, rankBadge, runLine, short, showStat, skeleton } from "./format";
 import { choice, lastChoice, lasting, replaceOld, type Page } from "./page";
+const SORTS: Stat[] = ["tr", "gl", "a", "p", "vs", "app", "dss", "gx", "win", "gp", "lv", "ar"];
 
 // The leaderboards.
 
@@ -210,7 +211,7 @@ function leagueBoard(box: HTMLElement, f: Field, view: { v: LeagueView }, page: 
 
     box.innerHTML = `<div class="bar">${worldOrKorea(league.country === "KR" ? true : league.country ? null : false)}<span>${myRow === undefined ? "" : `<button data-mine>내 자리</button>`}<a href="#/map">지도</a><a href="#/league">분포</a></span></div>
       <div class="filters">
-        <select data-f="sort" aria-label="정렬">${(Object.keys(STATS) as Stat[]).map((k) => `<option value="${k}" ${k === league.sort ? "selected" : ""}>${STATS[k].label} 순</option>`).join("")}</select>
+        <select data-f="sort" aria-label="정렬">${SORTS.map((k) => `<option value="${k}" ${k === league.sort ? "selected" : ""}>${STATS[k].label} 순</option>`).join("")}</select>
         <select data-f="country" aria-label="나라"><option value="">모든 나라</option>${countries.map(([c, n]) => `<option value="${esc(c)}" ${c === league.country ? "selected" : ""}>${esc(countryName(c))} (${num(n)})</option>`).join("")}</select>
         <select data-f="rank" aria-label="랭크"><option value="">모든 랭크</option>${RANKS.map((r) => `<option value="${r}" ${r === league.rank ? "selected" : ""}>${r === "z" ? "? (랭크 숨김)" : r.toUpperCase()}</option>`).join("")}</select>
         <button data-low class="${league.low ? "on" : ""}" title="${league.low ? "낮은 순" : "높은 순"}" aria-label="${league.low ? "낮은 순" : "높은 순"}">${league.low ? "↑" : "↓"}</button>
