@@ -159,6 +159,9 @@ const CHARGE: [number, number, string, string][] = [
   [4, 1.75, "#00e8b8", "#0a0a0a"]
 ];
 const CHARGE_MAX: (typeof CHARGE)[number] = [67, 4.7, "#9a3cff", "#0a0a0a"];
+const B2B = "B2B ×";
+const STAR_GAP = 0.35; // between those letters and the star, in cells
+const NAME = 2.3; // height of a spin and the clear below it, in cells
 
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 
@@ -259,8 +262,8 @@ export class BoardRenderer {
 
     const groupW = (cellsW * n + gapCells * (n - 1)) * cell;
     const slackY = Math.max(0, areaH - cellsH * cell);
-    // The names of clears go under the boards, a little smaller when it is tight there
-    const words = compact && slackY > 4 * cell ? Math.min(0.92, slackY / cell / 5.6) : 0;
+    // The names of clears go under the boards when there is some room
+    const words = compact && slackY > 4 * cell;
     const x0 = (W - groupW) / 2;
     const y0 = top + (compact ? Math.min(slackY * 0.35, cell * 2, words ? Math.max(0, slackY - 5.2 * cell) : Infinity) : slackY / 2);
 
@@ -269,7 +272,7 @@ export class BoardRenderer {
       ctx.save();
       this.#applyKnockout(s, x + (cellsW * cell) / 2, y0 + 12 * cell, cell);
       const a = compact
-        ? this.#slotCompact(s, x, Math.round(y0), cell, settings, frame, words)
+        ? this.#slotCompact(s, x, Math.round(y0), cell, settings, frame, words ? top + areaH : 0)
         : this.#slotFull(s, x, Math.round(y0), cell, settings, frame, i ? gapCells * cell : x - 4);
       ctx.restore();
       return a;
@@ -433,7 +436,7 @@ export class BoardRenderer {
 
     const left = wellX - 0.32 * c;
     const room = left - x + free;
-    this.#callout(s.sim, left, wellY + 6.9 * c, c, frame, "right", { room });
+    this.#callout(s.sim, left, wellY + 4.6 * c, c, frame, "right", { room });
     if (set.showStats) this.#sideStats(s, left, room, nextX + 0.35 * c, wellY, c, col, set.moreStats);
     this.#boardNumbers(s.sim, boardX, wellY, c, frame);
     if (set.showKeys) this.#keys(s.sim, boardX, wellY + 21.75 * c, 10 * c, 1.2 * c, frame);
@@ -447,7 +450,7 @@ export class BoardRenderer {
     c: number,
     set: RenderSettings,
     frame: number,
-    words: number // size of the callouts below the board, 0 = no room there
+    wordsTo: number // the callouts go below the board, down to here; 0 = no room there
   ): SlotAnchor {
     const danger = this.isDanger(s.sim);
     const col = danger ? DANGER : WHITE;
@@ -479,8 +482,8 @@ export class BoardRenderer {
       cy += 2.5 * c;
     }
     // Callouts sit under the board when the phone is tall enough; otherwise over the top rows.
-    if (words) this.#callout(s.sim, x + w / 2, cy + 2.3 * words * c, words * c, frame, "center");
-    else this.#callout(s.sim, boardX + 5 * c, wellY + 4.4 * c, c * 0.92, frame, "center", { outlined: true });
+    if (wordsTo) this.#callout(s.sim, x + w / 2, cy, c * 0.92, frame, "center", { high: wordsTo - cy });
+    else this.#callout(s.sim, boardX + 5 * c, wellY + 2.3 * c, c * 0.92, frame, "center", { outlined: true });
     this.#boardNumbers(s.sim, boardX, wellY, c, frame);
     return { boardX, boardTopY: wellY, boardH: 20 * c, railX: x, cell: c };
   }
@@ -928,7 +931,7 @@ export class BoardRenderer {
     });
   }
 
-  /** Clear name, spin, back-to-back and combo. Letters drift apart as the line fades. */
+  /** Clear name, spin, back-to-back and combo, from `y` down. Letters drift apart as the line fades. */
   #callout(
     sim: PlayerSimulator,
     x: number,
@@ -936,7 +939,7 @@ export class BoardRenderer {
     c: number,
     frame: number,
     align: "right" | "center",
-    { room = Infinity, outlined = false } = {}
+    { room = Infinity, high = Infinity, outlined = false } = {}
   ) {
     const co = sim.callout;
     if (!co) return;
@@ -944,10 +947,23 @@ export class BoardRenderer {
     if (dt < 0 || dt > co.ttl) return;
     const p = dt / co.ttl;
     const ctx = this.ctx;
-    // Without room the words get smaller and drift less, rather than run off the screen or over the other board
-    const lines: [string, number, number][] = [[co.clear, 1.55, 0], [co.spin, 0.86, co.mini ? 1.7 : 0], [co.b2b > 0 ? `B2B ×${co.b2b}` : "", 0.86, 0]];
+    // Without room the star gets smaller first, then all the words, and they drift less, rather than run off the
+    // screen, over the other board or into the buttons
+    const badge = co.charging ? (co.b2b >= CHARGE_MAX[0] ? CHARGE_MAX : CHARGE.find(([from]) => co.b2b >= from)) : undefined;
+    const under = (co.surge > 0 ? 1.35 : 0) + (co.combo > 0 ? 1.75 : badge ? 0.45 : 0.2);
+    const word = badge ? this.#measure(B2B, 0.86 * c, 0.13 * c) / c + STAR_GAP : 0;
+    const full = badge ? badge[1] * (align === "center" ? 0.8 : 1) : 0;
+    const star = Math.min(full, Math.max(1.75, Math.min(room / c - word, high / c - NAME - under)));
+    const lines: [string, number, number][] = [
+      [co.clear, 1.55, 0],
+      [co.spin, 0.86, co.mini ? 1.7 : 0],
+      badge ? [B2B, 0.86, STAR_GAP + star] : [co.b2b > 0 ? `B2B ×${co.b2b}` : "", 0.86, 0],
+      [co.surge > 0 ? `SURGE ×${co.surge}` : "", 0.86, 0],
+      co.combo > 0 ? ["COMBO", 0.92, 0.45 + this.#measure(String(co.combo), 1.45)] : ["", 0, 0]
+    ];
     const wide = Math.max(...lines.map(([t, size, more]) => this.#measure(t, size * c, 0.13 * c) + more * c));
-    c *= Math.min(1, room / Math.max(1, wide));
+    c *= Math.min(1, room / Math.max(1, wide), high / c / (NAME + (badge ? star : co.b2b > 0 ? 1.35 : 0) + under));
+    y += NAME * c; // the clear stands on this line, a spin above it
     const drift = clamp((room - wide) / (Math.max(1, ...lines.map(([t]) => t.length)) * c), 0, 0.45);
     ctx.save();
     ctx.globalAlpha *= clamp((1 - p) / 0.5, 0, 1);
@@ -969,9 +985,8 @@ export class BoardRenderer {
     let ly = y;
     if (co.clear) this.#text(co.clear, x, ly, 1.55 * c, WHITE, o(0.13, 0.05));
     else ly -= 1.2 * c;
-    const badge = co.charging ? (co.b2b >= CHARGE_MAX[0] ? CHARGE_MAX : CHARGE.find(([from]) => co.b2b >= from)) : undefined;
     if (badge) {
-      const size = badge[1] * c * (align === "center" ? 0.8 : 1);
+      const size = star * c;
       ly += 0.45 * c + size / 2;
       this.#chargeBadge(co.b2b, badge, x, ly, size, c, align, o(0.13, 0.05), Math.max(0, 1 - dt / 9));
       ly += size / 2 - 0.45 * c;
@@ -1001,9 +1016,8 @@ export class BoardRenderer {
   #chargeBadge(n: number, badge: (typeof CHARGE)[number], x: number, y: number, size: number, c: number, align: "right" | "center", word: TextOpts, pop: number) {
     const ctx = this.ctx;
     const [, , color, ink] = badge;
-    const text = "B2B ×";
-    const w = this.#measure(text, 0.86 * c, word.spacing);
-    const gap = 0.35 * c;
+    const w = this.#measure(B2B, 0.86 * c, word.spacing);
+    const gap = STAR_GAP * c;
     // Beside the board the big stars reach a little over its edge, as in the game
     const right = align === "right" ? x + Math.min(0.9 * c, size * 0.12) : x + (w + gap + size) / 2;
     const cx = right - size / 2;
@@ -1017,7 +1031,7 @@ export class BoardRenderer {
     ctx.closePath();
     ctx.fillStyle = color;
     ctx.fill();
-    this.#text(text, right - size - gap, y + 0.3 * c, 0.86 * c, color, { ...word, align: "right" });
+    this.#text(B2B, right - size - gap, y + 0.3 * c, 0.86 * c, color, { ...word, align: "right" });
     const digits = Math.max(0.95 * c, size * 0.62) * (n >= 100 ? 0.75 : 1);
     this.#text(String(n), cx, y + digits * 0.355, digits, ink, { align: "center", weight: 0.08, outline: size > 3 * c ? "#ffffff" : undefined });
   }
