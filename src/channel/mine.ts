@@ -2,7 +2,7 @@ import { me, setMe } from "../me";
 import type { Profile } from "../shape.mjs";
 import { hasLive, loadField, loadProfile, type Field, type Found } from "./data";
 import { cleanName } from "./find";
-import { avatar, duration, esc, flag, num, outcome, rankBadge, topText } from "./format";
+import { avatar, duration, esc, flag, num, outcome, placeTag, rankBadge, topText } from "./format";
 import type { Page } from "./page";
 
 // The reader's own card on the home page, and what their 40L runs say taken together.
@@ -36,7 +36,7 @@ function card(name: string, x: Found | null, f: Field | null, note: string): str
   const place = g && g.s > 0 ? g.s : i >= 0 ? f!.place[i] : 0;
   const placing = !!g && g.gp > 0 && !(tr > 0);
   const where = note || (tr > 0
-    ? place > 0 ? `세계 ${rank === "z" ? "≈" : ""}${num(place)}위${f && rank !== "z" ? ` · ${topText((place / f.ranked) * 100)}` : ""}` : "공식 순위 없음"
+    ? place > 0 ? `${rank === "z" ? `세계 ≈${num(place)}위` : placeTag(place)}${f && rank !== "z" ? ` · ${topText((place / f.ranked) * 100)}` : ""}` : "공식 순위 없음"
     : placing ? (g!.gp < 10 ? `배치 ${g!.gp}/10 · ${10 - g!.gp}판 남음` : "") : sum ? "이번 시즌 리그 기록 없음" : hasLive() ? "기록 받는 중…" : "자세한 기록은 앱에서 보여요");
   const last = (x && !x.missing.has("recent") ? p!.recent : []).filter((m) => outcome(m) !== "none").slice(0, 10);
   const won = last.filter((m) => outcome(m) === "win").length;

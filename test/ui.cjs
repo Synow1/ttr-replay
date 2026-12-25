@@ -151,6 +151,10 @@ const PAGES = ["", "lb/league", "lb/40l", "lb/zenith", "lb/xp", "lb/s1", "league
       for (const [k, sel] of [["name", ".hero .tags"], ["numbers", ".modes"]]) at[k] = (await p.waitForSelector(sel), Date.now() - t0);
       return at;
     };
+    await p.evaluate(() => {
+      window.moves = [];
+      addEventListener("animationstart", (e) => e.animationName !== "sheen" && e.target.closest?.(".tab-body") && window.moves.push(performance.now()), true);
+    });
     const first = await page(() => p.goto(`${base}#/u/newcomer`));
     check(first.name < 2000 && first.numbers < 3200, `a new player took ${JSON.stringify(first)} ms`);
     check(/배치 경기\s*6\/10/.test(await p.textContent(".tab-body")), "placement games are not shown");
@@ -160,6 +164,8 @@ const PAGES = ["", "lb/league", "lb/40l", "lb/zenith", "lb/xp", "lb/s1", "league
     await p.waitForSelector(".matches li");
     await p.waitForTimeout(4500); // the rest, so that it is kept
     check(app.calls.length === 6, `asked ${app.calls.length} times for one player`);
+    const moves = await p.evaluate(() => window.moves.filter((t, i, l) => !i || t - l[i - 1] > 100).length);
+    check(moves > 0 && moves <= 2, `the profile moved ${moves} times: only opening it and choosing a tab should`);
     await p.goto(`${base}#/search`);
     await p.waitForSelector('.found a[href="#/u/newcomer"] img');
     check(/avatars\/5e9d4eec530bc13f9fdcd2c1\.jpg\?rv=7/.test(await p.getAttribute('.found a[href="#/u/newcomer"] img', "src")) && /배치 6\/10/.test(await p.textContent(".found")), "the player looked up has no picture in the list");

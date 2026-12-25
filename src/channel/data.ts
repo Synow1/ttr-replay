@@ -351,12 +351,14 @@ export function column(l: Ladder, k: Stat): Float64Array {
   }
   return c;
 }
-/** Share of ranked players with a higher value, 0..100. */
-export function topShare(l: Ladder, k: Stat, v: number): number {
+/** The place this value has among everyone ranked. */
+export function placeOf(l: Ladder, k: Stat, v: number): number {
   let above = 0;
   for (const x of column(l, k)) if (x > v) above++;
-  return ((above + 1) / (l.size + 1)) * 100;
+  return above + 1;
 }
+/** Share of ranked players down to this value, 0..100. */
+export const topShare = (l: Ladder, k: Stat, v: number) => (placeOf(l, k, v) / (l.size + 1)) * 100;
 
 /** Between which TR the middle half of those with about the same value stand; null when too few have it. */
 export function usualTr(l: Ladder, k: Stat, v: number): [number, number] | null {

@@ -5,6 +5,7 @@ export interface Run {
   p: number; // PPS
   k: number; // key presses per piece
   f: number; // % perfect finesse
+  ff?: number; // finesse faults; missing in what was kept before
   n?: number; // pieces (40L)
   l?: number; // lines (blitz)
   q?: number;

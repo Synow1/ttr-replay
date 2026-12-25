@@ -5,11 +5,11 @@ import type { Match, Mode, Profile, Run } from "../shape.mjs";
 import { achText } from "./achtext";
 import { lineChart, radar } from "./chart";
 import {
-  addRecent, column, FRESH, hasLive, loadAch, loadField, loadHome, loadLadder, loadProfile, loadRuns, met, rowNumbers, showable, stars, stat, STATS, toggleStar, topShare, usualTr,
+  addRecent, column, FRESH, hasLive, loadAch, loadField, loadHome, loadLadder, loadProfile, loadRuns, met, rowNumbers, showable, stars, stat, STATS, toggleStar, usualTr,
   type AchMeta, type Field, type Found, type Home, type Ladder, type Numbers, type Piece, type RecordMode, type Stat
 } from "./data";
 import {
-  achValue, ago, avatar, bigResult, CATEGORIES, countryName, day, duration, flag, MEDALS, minutes, MODE_NAME, mods, newsText, num, outcome, placeMark, playButton, rankBadge, replayLink, result, short, showStat, skeleton, topText
+  achValue, ago, among, avatar, bigResult, CATEGORIES, countryName, day, duration, flag, MEDALS, minutes, MODE_NAME, mods, newsText, num, outcome, placeMark, placeTag, playButton, rankBadge, replayLink, result, short, showStat, skeleton, tier, topText
 } from "./format";
 import { everyone, find, ladderRow, near } from "./find";
 import { form, LAST, usual } from "./mine";
@@ -57,9 +57,11 @@ export async function userPage(el: HTMLElement, raw: string, page: Page) {
   let graph = "";
   const tab = (): Tab => (x ? page.state.tab ?? "sum" : "sum");
 
-  const show = () => {
+  /** Draws the open tab. Only what the player asked for fades in; what merely arrives later takes its place in silence. */
+  const show = (asked = true) => {
     const body = el.querySelector<HTMLElement>(".tab-body")!;
     const t = tab();
+    body.classList.toggle("still", !asked);
     shown = part(t, ctx);
     graph = flowPart(ctx);
     el.querySelectorAll<HTMLElement>("[data-t]").forEach((b) => (b.classList.toggle("on", b.dataset.t === t), b.setAttribute("aria-pressed", String(b.dataset.t === t))));
@@ -68,7 +70,7 @@ export async function userPage(el: HTMLElement, raw: string, page: Page) {
     else if (ctx.missing.has(pieceOf(t))) body.innerHTML = skeleton(4);
     else if (t === "games") void games(body, ctx);
     else if (t === "records") records(body, ctx);
-    else if (t === "ach") achievements(body, ctx).catch(() => tab() === t && failure(body, show));
+    else if (t === "ach") achievements(body, ctx).catch(() => tab() === t && failure(body, () => show()));
     else info(body, ctx);
     foot();
   };
@@ -126,7 +128,7 @@ export async function userPage(el: HTMLElement, raw: string, page: Page) {
       <div class="tab-body"></div><p class="note end-note"></p>`;
     if (!head) addRecent(name);
     if (html === head) {
-      if (part(tab(), ctx) !== shown) show();
+      if (part(tab(), ctx) !== shown) show(false);
       else if (flowPart(ctx) !== graph) {
         graph = flowPart(ctx);
         const flow = el.querySelector<HTMLElement>(".flow");
@@ -134,8 +136,13 @@ export async function userPage(el: HTMLElement, raw: string, page: Page) {
       }
       return foot();
     }
+    const first = !head;
     head = html;
+    const was = el.querySelector(".ava");
     el.innerHTML = html;
+    // The same picture is not loaded again
+    const now = el.querySelector(".ava");
+    if (!first && was && now && was.outerHTML === now.outerHTML) now.replaceWith(was);
     el.querySelector(".star")!.addEventListener("click", (e) => {
       const b = e.currentTarget as HTMLElement;
       const on = toggleStar(name);
@@ -158,7 +165,7 @@ export async function userPage(el: HTMLElement, raw: string, page: Page) {
         show();
       })
     );
-    show();
+    show(first);
     // From now on it can be left and come back to, wherever the lookup was
     page.refresh = () => {
       void compare().catch(() => {}); // with a newer ladder, if there is one
@@ -239,13 +246,13 @@ function summary(el: HTMLElement, x: Ctx) {
   if (me) {
     const where = r === "z"
       ? x.hiddenPlace ? `예상 세계 <b>≈${num(x.hiddenPlace)}위</b> <small>공식 순위 없음</small>` : `<small>${(g?.gp ?? 0) < 10 ? `배치 ${g?.gp ?? 0}/10` : "공식 순위 없음"}</small>`
-      : `${place > 0 ? `세계 <b>${num(place)}위</b>` : ""}${g && g.sl > 0 ? ` · ${flag(p!.c)}<b>${num(g.sl)}위</b>` : ""} <small>${l.size && place > 0 ? topText((place / l.size) * 100) : ""}</small>`;
+      : `${place > 0 ? `<b>${placeTag(place)}</b>` : ""}${g && g.sl > 0 ? ` ${flag(p!.c)}<b class="${tier(g.sl)}">${num(g.sl)}위</b>` : ""} <small>${l.size && place > 0 ? topText((place / l.size) * 100) : ""}</small>`;
     league = `<section class="card"><h2>테트라 리그 ${g?.dc ? `<i class="warn">오래 쉬어서 오차 커지는 중</i>` : ""}</h2>
       <div class="league">${rankBadge(r, true)}<div><b class="tr">${num(me.tr, g ? 1 : 0)}</b><i class="unit">TR</i><div class="where">${where}</div></div></div>
       ${r === "z" && me.gp >= 10 ? `<p class="note">랭크가 ?인 건 레이팅 오차(±${Math.round(x.rd)})가 100보다 커서예요. 몇 판 하면 다시 나와요.</p>` : nextRank(x)}
       <div class="stats">${wide.map((k) => {
         const v = stat(me, k);
-        return `<div><small>${STATS[k].label}</small><b>${showStat(k, v)}</b><em>${v && l.size ? topText(topShare(l, k, v)) : ""}</em></div>`;
+        return `<div><small>${STATS[k].label}</small><b>${showStat(k, v)}</b>${among(l, k, v)}</div>`;
       }).join("")}</div>
       ${g ? `<p class="note">Glicko ${num(g.gl)} ± ${Math.round(g.rd)}${g.br && g.br !== "z" ? ` · 최고 랭크 ${g.br.toUpperCase()}` : ""} · ${num(g.gp)}판 ${num(g.gw)}승</p>${g.dc && r !== "z" ? `<p class="note">오차가 100을 넘으면 랭크가 ?로 숨겨져요. TR은 그대로예요.</p>` : ""}` : ""}
     </section>
@@ -287,7 +294,7 @@ function placing(x: Ctx, g: Profile["league"]): string {
   const now: Numbers = { tr: 0, a: g.a || 0, p: g.p || 0, vs: g.vs || 0, gx: 0, gp: g.gp, gw: g.gw };
   const cells = (["a", "p", "vs", "win"] as Stat[]).map((k) => {
     const v = stat(now, k);
-    return `<div><small>${STATS[k].label}</small><b>${showStat(k, v)}</b><em>${v && l.size && k !== "win" ? topText(topShare(l, k, v)) : ""}</em></div>`;
+    return `<div><small>${STATS[k].label}</small><b>${showStat(k, v)}</b>${among(l, k, k === "win" ? 0 : v)}</div>`;
   });
   const about = l.size && now.vs && g.gp >= 3 ? usualTr(l, "vs", now.vs) : null;
   const ranks = Object.entries(home?.ranks || {}).filter(([k, v]) => k !== "total" && v.count).sort((a, b) => b[1].tr - a[1].tr);
@@ -307,7 +314,7 @@ function nextRank(x: Ctx): string {
   if (i < 0 || !ranks || !x.me) return "";
   const here = ranks[x.rank];
   const next = ranks[order[i + 1]];
-  if (!next || !here) return `<p class="note">제일 높은 랭크예요. ${here ? `X+ 커트라인보다 ${num(x.me.tr - here.tr)} TR 위예요.` : ""}</p>`;
+  if (!next || !here) return `<p class="note">제일 높은 랭크예요. ${here ? `X+ 커트라인(${num(here.tr)})보다 ${num(x.me.tr - here.tr)} TR 위예요.` : ""}</p>`;
   const k = Math.max(0, Math.min(1, (x.me.tr - here.tr) / (next.tr - here.tr)));
   const gap = next.tr - x.me.tr;
   return `<div class="progress"><i style="width:${(k * 100).toFixed(1)}%"></i></div><p class="note">${gap > 0 ? `${order[i + 1].toUpperCase()}까지 약 ${num(Math.ceil(gap))} TR` : `${order[i + 1].toUpperCase()} 커트라인을 넘었어요`} <span>(${num(here.tr)} → ${num(next.tr)})</span></p>`;
@@ -320,7 +327,7 @@ function versusAverage(me: Numbers, r: { apm: number; pps: number; vs: number; t
       const [m, o] = [stat(me, k), stat(avg, k)];
       const diff = o ? (m / o - 1) * 100 : 0;
       const w = Math.min(50, Math.abs(diff));
-      return `<div><span>${STATS[k].label}</span><div class="mid"><i class="${diff < 0 ? "neg" : ""}" style="width:${w.toFixed(1)}%"></i></div><b>${diff >= 0 ? "+" : "−"}${Math.abs(diff).toFixed(0)}%</b><small>평균 ${showStat(k, o)}</small></div>`;
+      return `<div><span>${STATS[k].label}</span><b>${showStat(k, m)}</b><div class="mid"><i class="${diff < 0 ? "neg" : ""}" style="width:${w.toFixed(1)}%"></i></div><em>${diff >= 0 ? "+" : "−"}${Math.abs(diff).toFixed(0)}%</em><small>평균 ${showStat(k, o)}</small></div>`;
     })
     .join("")}</div>`;
 }
@@ -351,7 +358,7 @@ function modeCard(m: RecordMode, d: Mode | undefined): string {
   const r = d?.cur || d?.best;
   if (!d || !r) return `<section class="card mode"><h3>${MODE_NAME[m]}</h3><p class="note">기록 없음</p></section>`;
   const week = m.startsWith("zenith");
-  const place = d.cur && d.rank > 0 ? `세계 ${num(d.rank)}위` : "";
+  const place = d.cur && d.rank > 0 ? placeTag(d.rank) : "";
   return `<section class="card mode"><h3>${MODE_NAME[m]}${playButton(m, r.r)}</h3><b class="big">${bigResult(m, r.v)}</b>
     <small>${week ? (d.cur ? "이번 주" : "역대 최고") : ""} ${place}</small><small>${r.p.toFixed(2)} PPS${week ? ` · ${num(r.a || 0)} APM` : ""}</small>
     ${week && d.cur && d.best ? `<small>역대 최고 ${result(m, d.best.v)}</small>` : ""}</section>`;
@@ -370,14 +377,14 @@ async function fillTop(el: HTMLElement, name: string) {
   const metas = new Map((await loadAch()).list.map((m) => [m.k, m]));
   const top: Profile["ach"] = JSON.parse(box.dataset.top!);
   box.removeAttribute("data-top");
-  box.innerHTML = top.map((a) => achRow(metas.get(a[0]), a, name, true)).join("");
+  box.innerHTML = top.map((a) => achRow(metas.get(a[0]), a, name)).join("");
 }
 
-function achRow(m: AchMeta | undefined, [k, v, a, pos, total, rank]: Profile["ach"][number], who: string, share = false): string {
+function achRow(m: AchMeta | undefined, [k, v, a, pos, total, rank]: Profile["ach"][number], who: string): string {
   if (!m) return "";
   const [cls, name] = MEDALS[rank] || MEDALS[0];
   return `<a class="ach" href="#/ach/${k}?u=${encodeURIComponent(who)}"><i class="medal ${cls}" title="${name}"></i><span><b>${esc(m.name)}${placeMark(m, pos)}</b><small>${esc(achText(m))}</small></span>
-    <span class="val"><b>${achValue(m, v, a)}</b>${pos >= 0 && total ? `<small>${share && pos >= 100 ? topText(((pos + 1) / total) * 100) : `${num(pos + 1)}위 / ${short(total)}명`}</small>` : ""}</span></a>`;
+    <span class="val"><b>${achValue(m, v, a)}</b>${pos >= 0 && total ? `<small>${pos >= 100 ? `${num(pos + 1)}위 · ${topText(((pos + 1) / total) * 100)}` : `${num(pos + 1)}위 / ${short(total)}명`}</small>` : ""}</span></a>`;
 }
 
 // ---------------------------------------------------------------- matches
@@ -438,7 +445,7 @@ function matchRow(m: Match, name: string): string {
   const how = outcome(m);
   const l = replayLink("league", m.r);
   const d = how !== "none" && m.tr && m.tr[0] != null && m.tr[1] != null ? m.tr[1] - m.tr[0] : null;
-  const gain = d == null ? "" : Math.abs(d) < 0.05 ? " · TR 그대로" : ` · <span class="${d > 0 ? "up" : "down"}">${d > 0 ? "+" : "−"}${Math.abs(d).toFixed(1)} TR</span>`;
+  const gain = d == null ? "" : Math.abs(d) < 0.05 ? ` · ${num(m.tr![1]!)} TR 그대로` : ` · ${num(m.tr![1]!)} TR <span class="${d > 0 ? "up" : "down"}">${d > 0 ? "+" : "−"}${Math.abs(d).toFixed(1)}</span>`;
   const show = [(v: number) => num(v), (v: number) => v.toFixed(2), (v: number) => num(v)];
   const three = (a: Match["me"], b: Match["me"]) => show.map((f, i) => `<b class="${a[i + 1] > b[i + 1] ? "more" : ""}">${f(a[i + 1])}</b>`).join(" / ");
   const inner = `<i class="wl ${{ win: "w", loss: "l", none: "" }[how]}">${{ win: "승", loss: "패", none: "무효" }[how]}</i><span class="who"><b>${esc(m.o)}${m.ot ? rankBadge(m.ot[1]) : ""}</b><small>${ago(m.t)}${gain}${m.ot ? ` · 상대 ${num(m.ot[0])}` : ""}</small>
@@ -515,15 +522,18 @@ async function lately(box: HTMLElement, x: Ctx) {
   });
 }
 
+/** Keys pressed right, and how often not. */
+const finesse = (r: Run) => `${r.f}%${r.ff == null ? "" : ` <small>실수 ${num(r.ff)}</small>`}`;
+
 function runCard(m: RecordMode, r: Run, label: string, rank: number, local: number, c: string, thatWeek = false): string {
   const cells: [string, string][] =
-    m === "40l" ? [["PPS", r.p.toFixed(2)], ["블록", `${r.n}`], ["KPP", r.k.toFixed(2)], ["피네스", `${r.f}%`]]
-    : m === "blitz" ? [["PPS", r.p.toFixed(2)], ["줄", `${r.l}`], ["쿼드", `${r.q}`], ["T스핀", `${r.ts}`], ["KPP", r.k.toFixed(2)], ["피네스", `${r.f}%`]]
+    m === "40l" ? [["PPS", r.p.toFixed(2)], ["블록", `${r.n}`], ["KPP", r.k.toFixed(2)], ["피네스", finesse(r)]]
+    : m === "blitz" ? [["PPS", r.p.toFixed(2)], ["줄", `${r.l}`], ["쿼드", `${r.q}`], ["T스핀", `${r.ts}`], ["KPP", r.k.toFixed(2)], ["피네스", finesse(r)]]
     : [["층", `F${r.fl}`], ["시간", minutes(r.d || 0)], ["APM", num(r.a || 0, 1)], ["PPS", r.p.toFixed(2)], ["VS", num(r.vs || 0, 1)], ["KO", `${r.ko}`], ["최대 B2B", `${r.b}`], ["최고 등반 속도", `${(r.sp || 0).toFixed(1)}`]];
   const splits = (r.x || []).filter(Boolean);
   return `<section class="card run"><h2>${MODE_NAME[m]} <small>${label}</small>${playButton(m, r.r)}</h2>
     <b class="big">${bigResult(m, r.v)}</b>${r.m?.length ? `<div class="mods">${mods(r.m)}</div>` : ""}
-    <p class="note">${rank > 0 ? `${thatWeek ? "역대 순위 " : "세계 "}${num(rank)}위` : ""}${local > 0 ? ` · ${flag(c)}${num(local)}위` : ""} ${rank > 0 ? "· " : ""}${day(r.t)}${r.r ? "" : " · 리플레이 만료"}</p>
+    <p class="note">${rank > 0 ? placeTag(rank, thatWeek ? "역대 " : "세계 ") : ""}${local > 0 ? ` ${flag(c)}<b class="${tier(local)}">${num(local)}위</b>` : ""} ${rank > 0 ? "· " : ""}${day(r.t)}${r.r ? "" : " · 리플레이 만료"}</p>
     <div class="stats ${m === "blitz" ? "six" : ""}">${cells.map(([k, v]) => `<div><small>${k}</small><b>${v}</b></div>`).join("")}</div>
     ${splits.length ? `<details><summary>층별 시간</summary><div class="splits">${splits.map((t, i) => `<span>F${i + 2}<b>${minutes(t)}</b><small>+${minutes(t - (splits[i - 1] || 0))}</small></span>`).join("")}</div></details>` : ""}</section>`;
 }
@@ -572,7 +582,7 @@ function info(el: HTMLElement, x: Ctx) {
   const first = badges.length > 8 ? 6 : badges.length;
   const news = p.news.filter((n) => n[0] !== "badge" || !p.badges.some((b) => b.label === n[2]?.label)); // those are listed above
   el.innerHTML = `<section class="card"><dl class="facts">${facts.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("")}</dl></section>
-    ${p.league.past.length ? `<section class="card"><h2>지난 시즌</h2>${p.league.past.map(([s, pl, r, tr, a, pp, vs]) => `<div class="past">${rankBadge(r)}<span><b>시즌 ${esc(s)} · ${pl > 0 ? `${num(pl)}위` : "순위 없음"}</b><small>${num(tr)} TR · ${num(a || 0, 1)} APM · ${(pp || 0).toFixed(2)} PPS · ${num(vs || 0, 1)} VS</small></span></div>`).join("")}</section>` : ""}
+    ${p.league.past.length ? `<section class="card"><h2>지난 시즌</h2>${p.league.past.map(([s, pl, r, tr, a, pp, vs]) => `<div class="past">${rankBadge(r)}<span><b>시즌 ${esc(s)} · ${pl > 0 ? placeTag(pl, "") : "순위 없음"}</b><small>${num(tr)} TR · ${num(a || 0, 1)} APM · ${(pp || 0).toFixed(2)} PPS · ${num(vs || 0, 1)} VS</small></span></div>`).join("")}</section>` : ""}
     ${p.badges.length ? `<section class="card"><h2>배지 ${p.badges.length}개</h2><ul class="badge-list">${badges.slice(0, first).join("")}</ul>${badges.length > first ? `<details><summary>나머지 ${badges.length - first}개</summary><ul class="badge-list">${badges.slice(first).join("")}</ul></details>` : ""}</section>` : ""}
     ${news.length ? `<section class="card"><h2>소식</h2><ul class="news">${news.map((n) => newsText(n, true)).join("")}</ul></section>` : ""}`;
 }

@@ -19,7 +19,8 @@ export function run(e, mode) {
     t: e.ts,
     p: n(g.pps, 2),
     k: n(s.piecesplaced ? s.inputs / s.piecesplaced : 0, 2),
-    f: n(s.piecesplaced ? (s.finesse?.perfectpieces / s.piecesplaced) * 100 : 0, 1)
+    f: n(s.piecesplaced ? (s.finesse?.perfectpieces / s.piecesplaced) * 100 : 0, 1),
+    ff: s.finesse?.faults
   };
   if (mode === "40l") return { ...base, v: n(s.finaltime), n: s.piecesplaced };
   if (mode === "blitz") return { ...base, v: s.score, l: s.lines, q: s.clears?.quads || 0, ts: s.tspins };

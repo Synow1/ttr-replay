@@ -1,7 +1,7 @@
 import { getRankStyle } from "../directory";
 import { me } from "../me";
-import { loadField, loadLadder, placeText, rowNumbers, stat, STAT_GROUPS, STATS, topShare, type Stat } from "./data";
-import { esc, flag, num, rankBadge, showStat, topText } from "./format";
+import { loadField, loadLadder, placeText, rowNumbers, stat, STAT_GROUPS, STATS, type Stat } from "./data";
+import { among, esc, flag, num, placeTag, rankBadge, showStat } from "./format";
 import { clamp, LadderMap, UNRANKED, VIEWS, type View } from "./map";
 
 // The map on its own page: drag, pinch, tap a point, or look someone up.
@@ -167,9 +167,9 @@ export async function mapPage(el: HTMLElement, query: URLSearchParams, alive: ()
     const v = map.view;
     const cell = (k: Stat) => {
       const x = stat(me, k);
-      return `<div><small>${STATS[k].label}</small><b>${showStat(k, x)}</b><em>${x && k !== "rd" ? topText(topShare(ranked, k, x)) : ""}</em></div>`;
+      return `<div><small>${STATS[k].label}</small><b>${showStat(k, x)}</b>${among(ranked, k, k === "rd" ? 0 : x)}</div>`;
     };
-    card.innerHTML = `<a href="#/u/${encodeURIComponent(l.u[i])}">${rankBadge(l.r[i])}<span><b>${flag(l.c[i])}${esc(l.u[i])}</b><small>세계 ${placeText(l, i)}위 · ${num(l.tr[i])} TR</small></span><i class="go">프로필</i></a><div class="map-nums">${cell(v.x)}${cell(v.y)}</div>`;
+    card.innerHTML = `<a href="#/u/${encodeURIComponent(l.u[i])}">${rankBadge(l.r[i])}<span><b>${flag(l.c[i])}${esc(l.u[i])}</b><small>${l.r[i] === "z" ? `세계 ${placeText(l, i)}위` : placeTag(l.place[i])} · ${num(l.tr[i])} TR</small></span><i class="go">프로필</i></a><div class="map-nums">${cell(v.x)}${cell(v.y)}</div>`;
   };
   /** Moves the map just as far as the card would cover the picked point. */
   const uncover = () => {

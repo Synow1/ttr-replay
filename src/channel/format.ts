@@ -1,7 +1,7 @@
 import { countryToFlag, getAvatarUrl, getRankStyle } from "../directory";
 import { esc } from "../duel";
 import type { Match, Run } from "../shape.mjs";
-import { STATS, type AchMeta, type RecordMode, type Stat } from "./data";
+import { placeOf, STATS, type AchMeta, type Ladder, type RecordMode, type Stat } from "./data";
 
 export { esc };
 
@@ -9,6 +9,17 @@ export { esc };
 const plain: Intl.NumberFormat[] = [];
 export const num = (v: number, d = 0) => (plain[d] ??= new Intl.NumberFormat("en-US", { minimumFractionDigits: d, maximumFractionDigits: d })).format(v);
 export const showStat = (k: Stat, v: number) => (v ? `${num(v, STATS[k].d)}${STATS[k].unit ?? ""}` : "—");
+
+/** TETRA CHANNEL's own colours for a place: the first violet, up to 10 gold, up to 100 silver. */
+export const tier = (place: number) => (place < 1 ? "" : place === 1 ? "pl1" : place <= 10 ? "pl10" : place <= 100 ? "pl100" : "");
+/** "세계 7위", on its colour within the first hundred. */
+export const placeTag = (place: number, before = "세계 ") => `<span class="${tier(place) && `pl ${tier(place)}`}">${before}${num(place)}위</span>`;
+/** How one number stands among everyone: the place itself within the first hundred, a share beyond. */
+export function among(l: Ladder, k: Stat, v: number): string {
+  if (!v || !l.size) return "<em></em>";
+  const place = placeOf(l, k, v);
+  return tier(place) ? `<em class="${tier(place)}">${place}위</em>` : `<em>${topText((place / (l.size + 1)) * 100)}</em>`;
+}
 
 export const topText = (v: number) => `상위 ${v < 0.1 ? v.toFixed(3) : v < 10 ? v.toFixed(1) : Math.round(v)}%`;
 
@@ -185,7 +196,7 @@ export function newsText([type, ts, d]: [string, string, any], own = false): str
   const [what, value] = ((): [string, string] => {
     switch (type) {
       case "leaderboard":
-        return [`${mode} 세계 ${num(d.rank)}위`, bigResult(d.gametype, d.result)];
+        return [`${mode} ${placeTag(d.rank)}`, bigResult(d.gametype, d.result)];
       case "personalbest":
         return [`${mode} 신기록`, bigResult(d.gametype, d.result)];
       case "badge":
