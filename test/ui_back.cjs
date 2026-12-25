@@ -16,6 +16,25 @@ const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
       document.dispatchEvent(new Event("visibilitychange"));
     }, minutes * 60000);
 
+  /** Back from the viewer, and on to another page before this one is at its place again. */
+  const half = async () => {
+    const { page: p } = await lab.open("u/veteran", { app: true });
+    await p.waitForSelector(".flow .chart", { timeout: 12000 });
+    await has(p, "새로 받기", "the profile never ended", 12000);
+    await p.evaluate(() => scrollTo(0, 700));
+    await wait(200);
+    // Nothing of it is on the device any more, so it comes in pieces again
+    await p.evaluate(() => new Promise((ok) => (indexedDB.deleteDatabase("ttr_viewer_sounds").onsuccess = ok)));
+    await p.goto(`${base}watch.html`);
+    await p.evaluate(() => new Promise((ok) => (indexedDB.deleteDatabase("ttr_viewer_sounds").onsuccess = ok)));
+    await p.goBack({ waitUntil: "commit" });
+    await p.waitForSelector("[data-t=games]");
+    await p.tap("[data-tab=ach]");
+    await p.waitForSelector(".ach");
+    await p.goBack();
+    await until(p, () => Math.abs(scrollY - 700) < 3, "left before it was back at its place: another place", null, 14000);
+  };
+
   // The viewer is another document. What the page looked like is still there afterwards
   const viewer = async () => {
     const { page: p } = await lab.open("u/turtle");
@@ -146,7 +165,15 @@ const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
   };
 
   const published = async () => {
-    let at = "2026-12-24T00:00Z";
+    const hours = (n) => new Date(Date.now() + n * 3600000).toISOString().slice(0, 16) + "Z";
+    /** As the pages write it. */
+    const said = (at) => {
+      const d = new Date(Date.parse(at.replace("Z", ":00Z")) + 9 * 3600000).toISOString();
+      return `${+d.slice(5, 7)}/${+d.slice(8, 10)} ${d.slice(11, 16)}`;
+    };
+    let at = hours(-30);
+    let tr = 24001; // of the first, who has a star
+    let first;
     const asked = [];
     const { page: p, context } = await lab.open("lb/league", {
       before: async (c) => {
@@ -154,13 +181,14 @@ const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
           const name = /(\w+)\.json/.exec(r.request().url())[1];
           asked.push(name);
           const json = await (await r.fetch()).json();
+          if (name === "ladder") (json.tr[0] = tr), (first = json.u.split(" ")[0]);
           if (name === "home") return r.fulfill({ json: { ...json, at, ladder: at } });
           return r.fulfill({ json: { ...json, at } });
         });
       }
     });
     const date = async (text, what) => until(p, (t) => document.querySelector(".board .bar, .end-note")?.textContent.includes(t), what, text);
-    await date("12/24 09:00", "the list has no time");
+    await date(said(at), "the list has no time");
     const kept = async (at) => {
       for (let i = 0; i < 80; i++, await wait(100))
         if ((await p.evaluate(async () => (await (await (await caches.open("ttr-data-2")).match("data/ladder.json"))?.json())?.at)) === at) return wait(300);
@@ -169,7 +197,7 @@ const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
     await kept(at);
     // The next visit has the list at once, however long the network takes
     await context.route("**/data/ladder.json", async (r) => (await wait(4000), r.fallback()));
-    at = "2026-12-25T00:00Z";
+    at = hours(-20);
     asked.length = 0;
     const t0 = Date.now();
     await p.reload();
@@ -180,18 +208,99 @@ const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
     await p.goto(`${base}#/lb/xp`);
     await p.waitForSelector(".rows .row");
     await p.goto(`${base}#/lb/league?c=KR`);
-    await date("12/25 09:00", "the newer ladder is not shown on the next page");
+    await date(said(at), "the newer ladder is not shown on the next page");
     // Half an hour on: only the small file that says whether anything has changed, until something has
     asked.length = 0;
     await away(p, 20);
     await away(p, 20);
     await wait(500);
     check(asked.join() === "home", `back after 40 minutes with nothing new: ${asked}`);
-    at = "2026-12-26T00:00Z";
+    await p.evaluate((u) => localStorage.setItem("ttr_ch_stars", JSON.stringify([u])), first);
     await p.evaluate(() => (location.hash = "#/"));
-    await date("12/25 09:00", "home has no time");
+    await date(said(at), "home has no time");
+    await has(p, "24,001", "no favourite at home");
+    await p.evaluate(() => (location.hash = "#/lb/league?c="));
+    await date(said(at), "the list has no time");
+    // The new ladder takes a while. The list at its top gets it, and so does home when it is gone back to
+    await context.route("**/data/ladder.json", async (r) => (await wait(1500), r.fallback()));
+    [at, tr] = [hours(-10), 24002];
     await away(p, 40);
-    await date("12/26 09:00", "home stays as it was when the app was opened");
+    await date(said(at), "the list on screen stays as it was when the app was opened");
+    await has(p, "24,002", "a new date over the old list");
+    await p.goBack();
+    await has(p, "24,002", "the favourite at home stays as it was");
+    await date(said(at), "home stays as it was when the app was opened");
+    // Home itself on screen
+    [at, tr] = [hours(-1), 24003];
+    await away(p, 40);
+    await date(said(at), "home on screen stays as it was");
+    await has(p, "24,003", "the favourite on screen stays as it was");
+  };
+
+  // In a browser the ladder is all there is of most players
+  const listed = async () => {
+    const [DAY, now] = [86400000, Date.now()];
+    let [age, tr] = [1, 17001];
+    let name;
+    const { page: p, context } = await lab.open(undefined, {
+      before: async (c) => {
+        const at = () => new Date(now - age * DAY).toISOString().slice(0, 16) + "Z";
+        await c.route("**/data/home.json", async (r) => r.fulfill({ json: { ...(await (await r.fetch()).json()), at: at(), ladder: at() } }));
+        await c.route("**/data/ladder.json", async (r) => {
+          const json = await (await r.fetch()).json();
+          json.tr[4999] = tr;
+          name = json.u.split(" ")[4999];
+          await r.fulfill({ json: { ...json, at: at() } });
+        });
+      }
+    });
+    await p.goto(`${base}#/lb/league`);
+    await p.waitForSelector(".rows .row");
+    await p.goto(`${base}#/u/${name}`);
+    await has(p, "17,001", "no TR from the ladder");
+    [age, tr] = [0, 17002];
+    await p.reload();
+    await has(p, "17,002", "a player who was not collected keeps yesterday's numbers");
+    // Last seen long ago: not even at first
+    [age, tr] = [9, 17003];
+    await p.evaluate(() => caches.delete("ttr-data-2"));
+    await p.reload();
+    await has(p, "17,003", "no TR from the ladder");
+    [age, tr] = [0, 17004];
+    await context.route("**/data/ladder.json", async (r) => (await wait(1000), r.fallback()));
+    await p.reload();
+    await p.waitForSelector(".tr");
+    check((await p.textContent(".tr")) === "17,004", "shows numbers of nine days ago first");
+    // Without a connection they are better than nothing
+    await p.evaluate(async () => {
+      const store = await caches.open("ttr-data-2");
+      const d = await (await store.match("data/ladder.json")).json();
+      await store.put("data/ladder.json", new Response(JSON.stringify({ ...d, at: "2026-01-01T00:00Z" })));
+    });
+    await context.route("**/data/ladder.json", (r) => r.abort());
+    await p.reload();
+    await has(p, "17,004", "without a connection the kept ladder is not used");
+  };
+
+  // A star given on the player's page is there wherever that page was opened from
+  const starred = async () => {
+    const { page: p } = await lab.open("", { app: true });
+    await p.waitForSelector(".tiles");
+    await p.tap("[data-tab=search]");
+    await p.waitForSelector(".search input");
+    await p.evaluate(() => (location.hash = "#/u/turtle"));
+    await p.tap(".star");
+    await p.goBack();
+    await until(p, () => document.querySelector(".found .head")?.textContent === "즐겨찾기", "a new star is not in the search");
+    await p.tap("[data-tab=home]");
+    await until(p, () => document.querySelector(".starred a")?.getAttribute("href") === "#/u/turtle", "a new star is not at home");
+    await p.goto(`${base}#/lb/league`);
+    const first = await p.getAttribute(".board .row > a", "href");
+    await p.evaluate((to) => (location.hash = to), first);
+    await p.waitForSelector(".star:not(.on)");
+    await p.tap(".star");
+    await p.goBack();
+    await until(p, () => document.querySelector(".row .fav"), "a new star is not in the list");
   };
 
   // What the pages say without a connection
@@ -233,8 +342,18 @@ const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
     await p.waitForSelector(".modes", { timeout: 6000 }).catch(() => check(false, "a profile waits for the ladder"));
     await p.goto(`${base}#/ach`);
     await has(p, "연결이 느려요", "a slow page says nothing");
+    check((await p.locator("p[role=status]").boundingBox()).y < 200, "that it is slow is said below the screen");
+    // Home does without the ladder
+    await p.evaluate(() => localStorage.setItem("ttr_ch_stars", '["turtle"]'));
+    await p.goto(`${base}#/`);
+    await p.waitForSelector(".starred .lost .btn");
+    check(await p.isVisible(".play-card"), "home goes away when the ladder does not come");
+    await lab.shot(p, "home_lost");
+    await context.unroute("**/data/ladder.json");
+    await p.tap(".starred .btn");
+    await p.waitForSelector(".starred .row", { timeout: 5000 }).catch(() => check(false, "trying again did not bring the favourites"));
   };
 
-  await Promise.all([viewer(), tabs(), renew(), published(), broken()].map((x) => x.catch((e) => check(false, e.message.split("\n").slice(0, 3).join(" ") + (e.stack.match(/ui_back\.cjs:\d+/) || [""])[0]))));
+  await Promise.all([viewer(), half(), tabs(), renew(), published(), listed(), starred(), broken()].map((x) => x.catch((e) => check(false, e.message.split("\n").slice(0, 3).join(" ") + (e.stack.match(/ui_back\.cjs:\d+/) || [""])[0]))));
   await lab.done("back to the same place, tabs, renewing, no connection");
 })();
