@@ -23,6 +23,8 @@ import android.view.WindowInsets;
 import android.view.WindowManager;
 import android.webkit.CookieManager;
 import android.webkit.RenderProcessGoneDetail;
+import android.webkit.ServiceWorkerClient;
+import android.webkit.ServiceWorkerController;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceError;
@@ -35,7 +37,10 @@ import android.widget.FrameLayout;
 import android.widget.Toast;
 import android.window.OnBackInvokedDispatcher;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 import java.util.HashMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -196,7 +201,7 @@ public final class MainActivity extends Activity {
         stalls.trimmed();
     }
 
-    private boolean hot;
+    boolean hot;
     private PowerManager.OnThermalStatusChangedListener warmth;
 
     /** A phone that slows itself down against the heat stutters: fewer pictures a second then, until it is cool again. */
@@ -462,9 +467,48 @@ public final class MainActivity extends Activity {
         return prefs.getBoolean("quiet", true);
     }
 
-    /** Only if the player wants it so: they are what TETR.IO lives on. */
+    /** On unless the player lets them come. (It was off in 2.2.0, under the name "plain".) */
     boolean plain() {
-        return prefs.getBoolean("plain", false);
+        return prefs.getBoolean("noads", true);
+    }
+
+    // Whom the page asked since it was loaded: {let through, kept out}. Only names of servers, for the player to look at and send
+    private final Map<String, int[]> asked = new TreeMap<>();
+
+    /** The empty answer for what is not wanted, null for everything else, which loads as it would. */
+    private WebResourceResponse answer(WebResourceRequest r) {
+        String host = r.getUrl().getHost();
+        stalls.fetching(host);
+        boolean out = unwanted(host);
+        if (host != null) synchronized (asked) {
+            if (asked.size() < 500 || asked.containsKey(host)) asked.computeIfAbsent(host, h -> new int[2])[out ? 1 : 0]++;
+        }
+        return out ? nothing(r) : null;
+    }
+
+    /** The servers that were let through, or those kept out, with how often. */
+    List<String> asked(boolean out) {
+        List<String> l = new ArrayList<>();
+        synchronized (asked) {
+            asked.forEach((host, n) -> {
+                if (n[out ? 1 : 0] > 0) l.add(host + " " + n[out ? 1 : 0]);
+            });
+        }
+        return l;
+    }
+
+    /** Whether the page that is open now was loaded without advertisements. */
+    boolean plainNow() {
+        return plain;
+    }
+
+    /** Before the page is loaded: what the settings say now. */
+    private void begin() {
+        quiet = quiet();
+        plain = plain();
+        synchronized (asked) {
+            asked.clear();
+        }
     }
 
     private boolean unwanted(String host) {
@@ -487,8 +531,14 @@ public final class MainActivity extends Activity {
     }
 
     private void openGame(String url) {
-        quiet = quiet();
-        plain = plain();
+        begin();
+        // What a page's service worker fetches does not come by the client of the WebView
+        ServiceWorkerController.getInstance().setServiceWorkerClient(new ServiceWorkerClient() {
+            @Override
+            public WebResourceResponse shouldInterceptRequest(WebResourceRequest r) {
+                return answer(r);
+            }
+        });
         game = web(this);
         WebSettings s = game.getSettings();
         s.setMediaPlaybackRequiresUserGesture(false);
@@ -515,8 +565,7 @@ public final class MainActivity extends Activity {
 
             @Override
             public WebResourceResponse shouldInterceptRequest(WebView w, WebResourceRequest r) {
-                stalls.fetching(r.getUrl().getHost());
-                return unwanted(r.getUrl().getHost()) ? nothing(r) : null; // everything else loads as it would
+                return answer(r);
             }
 
             @Override
@@ -549,8 +598,7 @@ public final class MainActivity extends Activity {
     }
 
     void reload() {
-        quiet = quiet();
-        plain = plain();
+        begin();
         game.reload();
     }
 

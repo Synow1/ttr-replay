@@ -253,7 +253,7 @@ function summary(el: HTMLElement, x: Ctx) {
       ${r === "z" && me.gp >= 10 ? `<p class="note">랭크가 ?인 건 레이팅 오차(±${Math.round(x.rd)})가 100보다 커서예요. 몇 판 하면 다시 나와요.</p>` : nextRank(x)}
       <div class="stats">${wide.map((k) => {
         const v = stat(me, k);
-        return `<div><small>${STATS[k].label}</small><b>${showStat(k, v)}</b>${among(l, k, v)}</div>`;
+        return `<div><small>${STATS[k].label}</small><b>${showStat(k, v)}</b>${among(l, k, v, x.name)}</div>`;
       }).join("")}</div>
       ${g ? `<p class="note">Glicko ${num(g.gl)} ± ${Math.round(g.rd)}${g.br && g.br !== "z" ? ` · 최고 랭크 ${g.br.toUpperCase()}` : ""} · ${num(g.gp)}판 ${num(g.gw)}승</p>${g.dc && r !== "z" ? `<p class="note">오차가 100을 넘으면 랭크가 ?로 숨겨져요. TR은 그대로예요.</p>` : ""}` : ""}
     </section>
@@ -295,7 +295,7 @@ function placing(x: Ctx, g: Profile["league"]): string {
   const now: Numbers = { tr: 0, a: g.a || 0, p: g.p || 0, vs: g.vs || 0, gx: 0, gp: g.gp, gw: g.gw };
   const cells = (["a", "p", "vs", "win"] as Stat[]).map((k) => {
     const v = stat(now, k);
-    return `<div><small>${STATS[k].label}</small><b>${showStat(k, v)}</b>${among(l, k, k === "win" ? 0 : v)}</div>`;
+    return `<div><small>${STATS[k].label}</small><b>${showStat(k, v)}</b>${among(l, k, k === "win" ? 0 : v, x.name)}</div>`;
   });
   const about = l.size && now.vs && g.gp >= 3 ? usualTr(l, "vs", now.vs) : null;
   const ranks = Object.entries(home?.ranks || {}).filter(([k, v]) => k !== "total" && v.count).sort((a, b) => b[1].tr - a[1].tr);

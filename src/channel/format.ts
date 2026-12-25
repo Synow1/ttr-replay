@@ -2,7 +2,7 @@ import { countryToFlag, getAvatarUrl, getRankStyle } from "../directory";
 import { esc } from "../duel";
 import { loadRenderSettings } from "../presets";
 import type { Match, Run } from "../shape.mjs";
-import { placeOf, STATS, type AchMeta, type Ladder, type RecordMode, type Stat } from "./data";
+import { placeOf, topShare, STATS, type AchMeta, type Ladder, type RecordMode, type Stat } from "./data";
 
 export { esc };
 
@@ -16,10 +16,10 @@ export const tier = (place: number) => (place < 1 ? "" : place === 1 ? "pl1" : p
 /** "세계 7위", on its colour within the first hundred. */
 export const placeTag = (place: number, before = "세계 ") => `<span class="${tier(place) && `pl ${tier(place)}`}">${before}${num(place)}위</span>`;
 /** How one number stands among everyone: the place itself within the first hundred, a share beyond. */
-export function among(l: Ladder, k: Stat, v: number): string {
+export function among(l: Ladder, k: Stat, v: number, own?: string): string {
   if (!v || !l.size) return "<em></em>";
-  const place = placeOf(l, k, v);
-  return tier(place) ? `<em class="${tier(place)}">${place}위</em>` : `<em>${topText((place / (l.size + 1)) * 100)}</em>`;
+  const place = placeOf(l, k, v, own);
+  return tier(place) ? `<em class="${tier(place)}">${place}위</em>` : `<em>${topText(topShare(l, k, v, own))}</em>`;
 }
 
 export const topText = (v: number) => `상위 ${v < 0.1 ? v.toFixed(3) : v < 10 ? v.toFixed(1) : Math.round(v)}%`;

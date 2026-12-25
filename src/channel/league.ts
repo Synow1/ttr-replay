@@ -40,7 +40,7 @@ export async function leaguePage(el: HTMLElement, page: Page) {
     box.querySelectorAll<HTMLElement>("[data-b]").forEach((b) => b.addEventListener("click", () => ((best.v = b.dataset.b === "1"), countries(box))));
   };
   el.innerHTML = `<h1 class="page">테트라 리그 한눈에</h1>
-    <section class="card"><h2>랭크별 커트라인이랑 평균</h2><div class="table"><table><thead><tr><th>랭크</th><th>커트라인</th><th>상위</th><th>APM</th><th>PPS</th><th>VS</th><th>인원</th></tr></thead>
+    <section class="card"><h2>랭크별 커트라인과 평균</h2><div class="table"><table><thead><tr><th>랭크</th><th>커트라인</th><th>상위</th><th>APM</th><th>PPS</th><th>VS</th><th>인원</th></tr></thead>
       <tbody>${ranks.map(([r, v]) => `<tr><th><a href="#/lb/league?rank=${enc(r)}">${rankBadge(r)}</a></th><td><b>${num(v.tr)}</b></td><td>${(v.percentile * 100).toFixed(1).replace(/\.0$/, "")}%</td><td>${num(v.apm, 1)}</td><td>${v.pps.toFixed(2)}</td><td>${num(v.vs, 1)}</td><td>${num(v.count)}</td></tr>`).join("")}</tbody></table></div>
       <p class="note">커트라인은 지금 그 랭크 맨 아래 TR이라 계속 움직여요. 랭크를 누르면 그 랭크 유저만 보여요.</p></section>
     <section class="card dist"></section>

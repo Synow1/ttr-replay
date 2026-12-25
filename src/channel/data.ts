@@ -351,14 +351,17 @@ export function column(l: Ladder, k: Stat): Float64Array {
   }
   return c;
 }
-/** The place this value has among everyone ranked. */
-export function placeOf(l: Ladder, k: Stat, v: number): number {
+/** The place this value has among everyone ranked. The row of `own` is up to a day old, so the player is not measured against it. */
+export function placeOf(l: Ladder, k: Stat, v: number, own?: string): number {
+  const c = column(l, k);
   let above = 0;
-  for (const x of column(l, k)) if (x > v) above++;
+  for (const x of c) if (x > v) above++;
+  const row = own === undefined ? undefined : l.row.get(own);
+  if (row !== undefined && c[row] > v) above--;
   return above + 1;
 }
 /** Share of ranked players down to this value, 0..100. */
-export const topShare = (l: Ladder, k: Stat, v: number) => (placeOf(l, k, v) / (l.size + 1)) * 100;
+export const topShare = (l: Ladder, k: Stat, v: number, own?: string) => (placeOf(l, k, v, own) / (l.size + (own !== undefined && l.row.has(own) ? 0 : 1))) * 100;
 
 /** Between which TR the middle half of those with about the same value stand; null when too few have it. */
 export function usualTr(l: Ladder, k: Stat, v: number): [number, number] | null {

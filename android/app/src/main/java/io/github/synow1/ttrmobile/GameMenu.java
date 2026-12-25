@@ -5,6 +5,7 @@ import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.PackageInfo;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
@@ -17,6 +18,7 @@ import android.view.HapticFeedbackConstants;
 import android.view.Gravity;
 import android.view.View;
 import android.view.inputmethod.EditorInfo;
+import android.webkit.WebView;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
@@ -52,7 +54,10 @@ final class GameMenu {
         open.setGravity(Gravity.CENTER);
         open.setContentDescription("메뉴");
         open.setBackground(ripple(0, 14));
-        open.setOnClickListener(v -> open());
+        open.setOnClickListener(v -> {
+            if (faint) bright(); // as below
+            else open();
+        });
         handle.addView(open, new LinearLayout.LayoutParams(px(48), px(36)));
         // TETR.IO's own menus lie under the buttons, so hiding them is one tap
         toggle = text("", 12, TEXT);
@@ -164,7 +169,7 @@ final class GameMenu {
         }));
         left.addView(row("저장·공유", app.pad.inUse(), v -> show(this::setups)));
         right.addView(heading("화면과 느낌"));
-        right.addView(row("버튼 보이기", app.pad.peek ? "칠 때만" : "항상", v -> {
+        right.addView(row("버튼 표시", app.pad.peek ? "칠 때만" : "항상", v -> {
             app.pad.peek = !app.pad.peek;
             app.pad.save();
             redo();
@@ -189,17 +194,22 @@ final class GameMenu {
             redo();
         }));
         (wide ? left : both).addView(line());
-        left.addView(row("테트리오 새로고침", null, v -> {
+        LinearLayout again = row("테트리오 새로고침", null, v -> sure("테트리오를 새로고침할까요?\n하던 판은 끝나요", () -> {
             close();
             app.reload();
         }));
+        TextView sign = (TextView) again.getChildAt(0);
+        sign.setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_again, 0, 0, 0);
+        sign.setCompoundDrawablePadding(px(6));
+        left.addView(again);
         left.addView(row("← 사이트로 나가기", null, v -> app.leave()));
         if (wide) right.addView(line());
-        right.addView(row("광고 막기", app.plain() ? "켜짐" : "꺼짐", v -> {
-            app.prefs.edit().putBoolean("plain", !app.plain()).apply();
-            say("테트리오 새로고침을 누르면 바뀌어요");
-            redo();
-        }));
+        // Loads the game anew by itself: a switch that waits for another button looks broken
+        right.addView(row("광고 막기", app.plain() ? "켜짐" : "꺼짐", v -> sure("광고 막기를 " + (app.plain() ? "끌" : "켤") + "까요?\n테트리오를 새로고침해서 하던 판은 끝나요", () -> {
+            app.prefs.edit().putBoolean("noads", !app.plain()).apply();
+            close();
+            app.reload();
+        })));
         right.addView(row("문제 해결", null, v -> show(this::repairs)));
         return both;
     }
@@ -249,11 +259,12 @@ final class GameMenu {
             app.prefs.edit().putBoolean("probe", on).apply();
             if (on) app.stalls.probe.start();
             else app.stalls.probe.stop();
-            say(on ? "멈출 때마다 이유까지 남겨요. 찾고 나면 꺼 주세요" : "이제 이유는 안 남겨요");
+            say(on ? "멈출 때마다 이유까지 남겨요. 조금 느려질 수 있으니 찾고 나면 꺼 주세요" : "이제 이유는 안 남겨요");
             redo();
         }));
+        list.addView(row("광고 기록", null, v -> show(this::adverts)));
         boolean sixty = app.prefs.getBoolean("sixty", false);
-        list.addView(row("화면 주사율", sixty ? "60Hz" : "최대", v -> {
+        list.addView(row("화면 주사율", sixty ? "60Hz" : app.hot ? "발열로 60Hz" : "최대", v -> {
             app.prefs.edit().putBoolean("sixty", !sixty).apply();
             app.applyWindow();
             redo();
@@ -367,8 +378,14 @@ final class GameMenu {
         list.addView(row("코드 붙여넣기", null, v -> {
             ClipData c = clipboard().getPrimaryClip();
             CharSequence t = c == null || c.getItemCount() == 0 ? null : c.getItemAt(0).coerceToText(app);
-            say(t != null && pad.paste(t.toString()) ? "배치를 추가했어요" : "복사해 둔 배치 코드가 없어요");
+            if (t == null || !pad.paste(t.toString())) {
+                say("복사해 둔 배치 코드가 없어요");
+                return;
+            }
             redo();
+            int added = pad.setups().size() - 1;
+            if (pad.isNow(added)) say("배치를 추가했어요. 지금 쓰는 것과 같아요");
+            else sure("배치를 추가했어요: " + pad.setups().get(added) + "\n바로 쓸까요?", () -> pad.use(added));
         }));
         return list;
     }
@@ -411,7 +428,7 @@ final class GameMenu {
                 if (i == 1) name(name, to -> pad.rename(at, to));
                 if (i == 2) {
                     clipboard().setPrimaryClip(ClipData.newPlainText("버튼 배치", pad.code(at)));
-                    say("복사했어요. 메모장에 붙여두세요");
+                    say("복사했어요. 메모장 같은 곳에 붙여 두세요");
                 }
                 if (i == 3) app.startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,
                     "TTR Mobile 버튼 배치: " + name + "\n이 글을 통째로 복사하고 앱에서 ≡ → 저장·공유 → 코드 붙여넣기\n\n" + pad.code(at)), null));
@@ -423,12 +440,38 @@ final class GameMenu {
     private void sure(String what, Runnable then) {
         dialog = new AlertDialog.Builder(app)
             .setMessage(what)
-            .setNegativeButton("취소", null)
+            .setNegativeButton("아니요", null)
             .setPositiveButton("네", (d, i) -> {
                 then.run();
-                redo();
+                if (shade != null) redo();
             })
             .show();
+    }
+
+    // ---------------------------------------------------------------- where advertisements come from
+
+    private View adverts() {
+        List<String> out = app.asked(true), in = app.asked(false);
+        LinearLayout list = list();
+        list.addView(row("← 문제 해결", null, v -> show(this::repairs)));
+        TextView how = text("광고 막기 " + (app.plainNow() ? "켜짐" : "꺼짐") + " · 막은 곳 " + out.size() + " · 통과한 곳 " + in.size()
+            + "\n광고가 보일 때 바로 복사해서 보내 주세요. 서버 이름만 들어 있어요", 13, ACCENT);
+        how.setPadding(px(14), px(4), px(14), px(8));
+        list.addView(how);
+        list.addView(row("복사", null, v -> {
+            PackageInfo web = WebView.getCurrentWebViewPackage();
+            clipboard().setPrimaryClip(ClipData.newPlainText("광고 기록", "앱 " + BuildConfig.VERSION_NAME + " · 웹뷰 " + (web == null ? "?" : web.versionName)
+                + " · 광고 막기 " + (app.plainNow() ? "켜짐" : "꺼짐") + "\n막음: " + String.join(", ", out) + "\n통과: " + String.join(", ", in)));
+            say("복사했어요");
+        }));
+        for (List<String> some : List.of(out, in)) {
+            if (some.isEmpty()) continue;
+            list.addView(heading(some == out ? "막음" : "통과"));
+            TextView t = text(String.join("\n", some), 12, MUTED);
+            t.setPadding(px(14), px(2), px(14), px(6));
+            list.addView(t);
+        }
+        return list;
     }
 
     // ---------------------------------------------------------------- when the game stood still
@@ -447,10 +490,7 @@ final class GameMenu {
                 clipboard().setPrimaryClip(ClipData.newPlainText("멈춤 기록", s));
                 say("복사했어요");
             }));
-            list.addView(row("지우기", null, v -> {
-                app.stalls.clear();
-                redo();
-            }));
+            list.addView(row("지우기", null, v -> sure("멈춤 기록을 모두 지울까요?", app.stalls::clear)));
         }
         for (int i = all.size() - 1; i >= Math.max(0, all.size() - 20); i--) {
             TextView t = text(Stalls.line(all.get(i), true), 12, MUTED);
@@ -464,7 +504,7 @@ final class GameMenu {
 
     // X turns the same way as ↑, so it is not asked for
     private static final String[][] FINGERS = {{"flip", "왼손 새끼"}, {"ccw", "왼손 약지"}, {"hold", "홀드 치는 손가락"},
-        {"hard", "스페이스 치는 손가락"}, {"left", "오른손 검지"}, {"soft", "오른손 중지"}, {"right", "오른손 약지"}, {"cw", "오른손 중지"}};
+        {"hard", "스페이스 치는 손가락"}, {"left", "오른손 검지"}, {"soft", "오른손 중지"}, {"right", "오른손 약지"}, {"cw", "위로 뻗은 오른손 중지"}};
     private int step = -1;
     private boolean hands; // both hands at once, before or instead of the steps
 
@@ -593,7 +633,7 @@ final class GameMenu {
                 return String.valueOf(app.pad.size());
             }));
             bar.addView(actions(
-                chip("처음 배치로", v -> app.pad.reset()),
+                chip("기본 배치로", v -> sure("기본 배치로 바꿀까요?\n저장해 둔 배치는 그대로 있어요", app.pad::reset)),
                 chip("완료", v -> close())));
             return;
         }

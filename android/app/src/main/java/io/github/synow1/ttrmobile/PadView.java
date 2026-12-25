@@ -118,10 +118,10 @@ final class PadView extends View {
         if (wide) {
             l.add(new Button("flip", "180 회전", Keys.A, .134, .185, 90 * k, true));
             l.add(new Button("ccw", "반시계 회전", Keys.Z, .188, .449, 90 * k, true));
-            l.add(new Button("cw2", "시계 회전", Keys.X, .115, .856, 84 * k, false));
+            l.add(new Button("cw2", "시계 회전 하나 더", Keys.X, .115, .856, 84 * k, false));
             l.add(new Button("hold", "홀드", Keys.C, .286, .67, 90 * k, true));
             l.add(new Button("hard", "하드드롭", Keys.SPACE, .484, .855, 96 * k, true).ratio(2.6f));
-            l.add(new Button("cw", "위 (시계 회전)", Keys.UP, .779, .519, 76 * k, true));
+            l.add(new Button("cw", "시계 회전", Keys.UP, .779, .519, 76 * k, true));
             l.add(new Button("left", "왼쪽", Keys.LEFT, .729, .765, 90 * k, true));
             l.add(new Button("soft", "소프트드롭", Keys.DOWN, .847, .72, 88 * k, true));
             l.add(new Button("right", "오른쪽", Keys.RIGHT, .912, .457, 88 * k, true));
@@ -132,10 +132,10 @@ final class PadView extends View {
             l.add(new Button("retry", "다시", Keys.R, .58, .645, 44 * k, true));
             l.add(new Button("flip", "180 회전", Keys.A, .09, .705, 50 * k, true));
             l.add(new Button("ccw", "반시계 회전", Keys.Z, .09, .785, 58 * k, true));
-            l.add(new Button("cw2", "시계 회전", Keys.X, .242, .785, 58 * k, true));
+            l.add(new Button("cw2", "시계 회전 하나 더", Keys.X, .242, .785, 58 * k, true));
             l.add(new Button("hold", "홀드", Keys.C, .394, .785, 58 * k, true));
             l.add(new Button("hard", "하드드롭", Keys.SPACE, .242, .868, 66 * k, true).ratio(2.6f));
-            l.add(new Button("cw", "위 (시계 회전)", Keys.UP, .758, .785, 60 * k, true));
+            l.add(new Button("cw", "시계 회전", Keys.UP, .758, .785, 60 * k, true));
             l.add(new Button("left", "왼쪽", Keys.LEFT, .606, .864, 60 * k, true));
             l.add(new Button("soft", "소프트드롭", Keys.DOWN, .758, .864, 60 * k, true));
             l.add(new Button("right", "오른쪽", Keys.RIGHT, .91, .864, 60 * k, true));

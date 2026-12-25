@@ -211,6 +211,10 @@ public class AppTest {
         in.runOnMainSync(app::back);
         shot("menu_first");
         in.runOnMainSync(() -> assertTrue(tapText(app.play, "테트리오 새로고침")));
+        answer(false);
+        assertEquals("loaded without a yes", "1", js(app.game, "window.mark"));
+        in.runOnMainSync(() -> assertTrue(tapText(app.play, "테트리오 새로고침")));
+        answer(true);
         until(app.game, "window.log&&!window.mark", 20);
     }
 
@@ -590,6 +594,64 @@ public class AppTest {
         in.runOnMainSync(app::back);
     }
 
+    /** An arrangement from a friend is used only after a yes, and so are the first ones. */
+    @Test
+    public void given() throws Exception {
+        openPlay(false);
+        in.runOnMainSync(() -> {
+            app.pad.setKeyboard(false);
+            app.pad.keep("친구");
+        });
+        String code = app.pad.code(0);
+        in.runOnMainSync(() -> {
+            app.pad.forget(0);
+            app.pad.setKeyboard(true);
+            ((android.content.ClipboardManager) app.getSystemService(android.content.Context.CLIPBOARD_SERVICE)).setPrimaryClip(android.content.ClipData.newPlainText("", "여기 " + code));
+            app.back();
+            assertTrue(tapText(app.play, "저장·공유"));
+            assertTrue(tapText(app.play, "코드 붙여넣기"));
+        });
+        SystemClock.sleep(500);
+        shot("given");
+        answer(false);
+        assertEquals(java.util.Arrays.asList("친구"), app.pad.setups());
+        assertTrue(app.pad.keyboard);
+        in.runOnMainSync(() -> assertTrue(tapText(app.play, "코드 붙여넣기")));
+        answer(true);
+        assertTrue(app.pad.isNow(1) && !app.pad.keyboard);
+        in.runOnMainSync(app.menu::close);
+        in.runOnMainSync(app::back);
+        in.runOnMainSync(() -> assertTrue(tapText(app.play, "직접 옮기기")));
+        float first = app.pad.button("ccw").size;
+        in.runOnMainSync(() -> app.pad.scale(1));
+        float larger = app.pad.button("ccw").size;
+        assertTrue(larger > first);
+        in.runOnMainSync(() -> assertTrue(tapSelf(app.play, "기본 배치로")));
+        answer(false);
+        assertEquals(larger, app.pad.button("ccw").size, 0);
+        in.runOnMainSync(() -> assertTrue(tapSelf(app.play, "기본 배치로")));
+        answer(true);
+        assertEquals(first, app.pad.button("ccw").size, .01);
+    }
+
+    /** The menu says so when a hot phone has the game drawn less often. */
+    @Test
+    public void heat() throws Exception {
+        openPlay(false);
+        try {
+            shell("cmd thermalservice override-status 3");
+            for (int i = 0; i < 20 && !app.hot; i++) SystemClock.sleep(250);
+            assertTrue(app.hot);
+            in.runOnMainSync(() -> {
+                app.back();
+                assertTrue(tapText(app.play, "문제 해결"));
+                assertTrue(tapText(app.play, "발열로 60Hz"));
+            });
+        } finally {
+            shell("cmd thermalservice reset");
+        }
+    }
+
     /** The bar at the top is faint while keys are pressed, and a finger on it then does not take the buttons away. */
     @Test
     public void bar() throws Exception {
@@ -601,6 +663,11 @@ public class AppTest {
         SystemClock.sleep(500);
         assertEquals(.15f, handle.getAlpha(), .01);
         shot("faint");
+        in.runOnMainSync(() -> assertTrue(tapSelf(app.play, "≡")));
+        assertFalse("the menu opened over a game", app.menu.close());
+        in.runOnMainSync(() -> assertTrue(tapSelf(app.play, "≡")));
+        in.runOnMainSync(() -> assertTrue("the menu did not open", app.menu.close()));
+        tap(z[0], z[1], "KeyZ");
         in.runOnMainSync(() -> assertTrue(tapSelf(app.play, "버튼 숨기기")));
         assertEquals(android.view.View.VISIBLE, app.pad.getVisibility());
         tap(z[0], z[1], "KeyZ");
@@ -695,6 +762,13 @@ public class AppTest {
         in.runOnMainSync(() -> assertTrue(tapText(app.play, "문제 해결")));
         in.runOnMainSync(() -> assertTrue(tapText(app.play, "멈춤 기록")));
         shot("stalls");
+        int kept = app.stalls.all().size();
+        in.runOnMainSync(() -> assertTrue(tapText(app.play, "지우기")));
+        answer(false);
+        assertEquals(kept, app.stalls.all().size());
+        in.runOnMainSync(() -> assertTrue(tapText(app.play, "지우기")));
+        answer(true);
+        assertEquals(0, app.stalls.all().size());
     }
 
     /** What the page was busy with during a standstill is found out, a loop as well as a full memory being tidied. */
@@ -789,19 +863,35 @@ public class AppTest {
     /** Advertisements come as always until the player has them kept out in the menu; then their servers hear nothing, and others still do. */
     @Test
     public void adverts() throws Exception {
-        assertFalse(app.plain());
+        assertTrue(app.plain());
         openPlay(false);
         in.runOnMainSync(app::back);
         shot("menu_ads");
-        in.runOnMainSync(() -> assertTrue(tapText(app.play, "광고 막기")));
-        assertTrue(app.plain());
-        in.runOnMainSync(() -> assertTrue(tapText(app.play, "테트리오 새로고침")));
-        SystemClock.sleep(3000);
+        // Switching it loads the game anew, both ways
+        for (boolean on : new boolean[]{false, true}) {
+            js(app.game, "window.mark=1");
+            in.runOnMainSync(() -> assertTrue(tapText(app.play, "광고 막기")));
+            answer(true);
+            until(app.game, "window.log&&!window.mark", 20);
+            assertEquals(on, app.plain());
+            assertEquals(on, app.plainNow());
+            if (!on) in.runOnMainSync(app::back);
+        }
         in.runOnMainSync(() -> app.game.evaluateJavascript("window.got=[];"
             + "for(const [n,h] of [['a','a.pub.network'],['b','securepubads.g.doubleclick.net'],['c','notpub.network.invalid']]){"
             + "const s=document.createElement('script');s.src='https://'+h+'/x.js';s.onload=()=>got.push(n);s.onerror=()=>got.push(n+' none');document.head.append(s)}", null));
         SystemClock.sleep(4000);
         assertEquals("\"a,b,c none\"", js(app.game, "got.sort().join()"));
+        assertTrue(app.asked(true).toString(), app.asked(true).contains("a.pub.network 1") && app.asked(true).contains("securepubads.g.doubleclick.net 1"));
+        assertTrue(app.asked(false).toString(), app.asked(false).contains("notpub.network.invalid 1"));
+        in.runOnMainSync(app::back);
+        in.runOnMainSync(() -> assertTrue(tapText(app.play, "문제 해결")));
+        in.runOnMainSync(() -> assertTrue(tapText(app.play, "광고 기록")));
+        shot("ads");
+        in.runOnMainSync(() -> assertTrue(tapText(app.play, "복사")));
+        CharSequence[] copied = new CharSequence[1];
+        in.runOnMainSync(() -> copied[0] = ((android.content.ClipboardManager) app.getSystemService(android.content.Context.CLIPBOARD_SERVICE)).getPrimaryClip().getItemAt(0).getText());
+        assertTrue(String.valueOf(copied[0]), copied[0].toString().contains("광고 막기 켜짐") && copied[0].toString().contains("a.pub.network 1"));
     }
 
     /** Pressing Space shows nothing, for the board lies under it; where buttons show only when pressed it is never there. */
@@ -917,6 +1007,16 @@ public class AppTest {
         assertTrue(app.prefs.getString("keys_tall", "").contains("left"));
         in.runOnMainSync(app::leave);
         assertFalse(app.playing());
+    }
+
+    /** Yes or no to the question on the screen. */
+    private void answer(boolean yes) {
+        SystemClock.sleep(500);
+        in.runOnMainSync(() -> {
+            assertTrue("nothing was asked", app.menu.dialog.isShowing());
+            app.menu.dialog.getButton(yes ? android.app.AlertDialog.BUTTON_POSITIVE : android.app.AlertDialog.BUTTON_NEGATIVE).performClick();
+        });
+        SystemClock.sleep(500);
     }
 
     private boolean tapText(android.view.View v, String text) {
@@ -1163,20 +1263,23 @@ public class AppTest {
     public void real() throws Exception {
         assumeTrue("1".equals(InstrumentationRegistry.getArguments().getString("real")));
         MainActivity.testPage = null;
-        in.runOnMainSync(() -> app.play(null));
-        SystemClock.sleep(30000);
-        shot("real_wide");
-        String hosts = "[...new Set(performance.getEntriesByType('resource').map(e=>new URL(e.name).host))].join(' ')";
-        Log.i("TTRTEST", "hosts: " + js(app.game, hosts));
-        app.prefs.edit().putBoolean("plain", true).commit();
-        in.runOnMainSync(app::reload);
+        in.runOnMainSync(() -> app.play(null)); // as it is after installing: without advertisements
         SystemClock.sleep(30000);
         shot("real_plain");
-        Log.i("TTRTEST", "hosts without ads: " + js(app.game, hosts));
         Log.i("TTRTEST", "real: " + js(app.game, "document.title+' '+location.href+' '+innerWidth+'x'+innerHeight"));
+        Log.i("TTRTEST", "kept out: " + app.asked(true));
+        Log.i("TTRTEST", "let through: " + app.asked(false));
         app.prefs.edit().putBoolean("tall", true).commit();
         in.runOnMainSync(app::applyWindow);
         SystemClock.sleep(5000);
         shot("real_tall");
+        app.prefs.edit().putBoolean("tall", false).putBoolean("noads", false).commit();
+        in.runOnMainSync(() -> {
+            app.applyWindow();
+            app.reload();
+        });
+        SystemClock.sleep(30000);
+        shot("real_wide");
+        Log.i("TTRTEST", "with ads: " + app.asked(false));
     }
 }
