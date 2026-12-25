@@ -81,7 +81,7 @@ button { cursor: pointer; }
 .play-card b { display: block; font-size: 18px; }
 .play-card small { color: inherit; opacity: 0.8; }
 .slot { flex: none; width: 84px; overflow: visible; fill: rgba(26, 13, 2, 0.24); }
-.slot .t { fill: #a63da0; animation: slot 1.5s 0.5s steps(5) backwards; }
+.slot .t { fill: #1a0d02; animation: slot 1.5s 0.5s steps(5) backwards; }
 @keyframes slot { from { transform: translateY(-5px); } }
 .play-card { overflow: hidden; }
 
