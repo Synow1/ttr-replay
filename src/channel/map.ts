@@ -44,6 +44,8 @@ void main() {
   o = vec4(c.rgb * a, a * mix(.6, 1., step(.7, c.a)));
 }`;
 
+const DEEP = 60; // the closest look
+const still = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 const quantile = (v: Float64Array, q: number) => v[Math.min(v.length - 1, Math.floor(v.length * q))];
 
 interface Scale {
@@ -53,11 +55,12 @@ interface Scale {
 }
 interface Line extends Scale {
   at: Float32Array;
+  ends: [number, number]; // the first and last player, but no further out than half a picture
 }
 interface Placed {
   xy: Float32Array;
-  x: Scale;
-  y: Scale;
+  x: Line;
+  y: Line;
 }
 
 export class LadderMap {
@@ -166,7 +169,8 @@ export class LadderMap {
     const log = LOG.has(k);
     const f = (x: number) => (log ? Math.log(Math.max(x, 1e-3)) : x);
     const s = { lo: f(quantile(sorted, 0.003)), hi: f(WILD.has(k) ? quantile(sorted, 0.998) : sorted[sorted.length - 1]), log };
-    line = { ...s, at: Float32Array.from(raw, (v) => unit(s, v)) };
+    const ends: [number, number] = [clamp(unit(s, sorted[0]), -0.5, 0), clamp(unit(s, sorted[sorted.length - 1]), 1, 1.5)];
+    line = { ...s, ends, at: Float32Array.from(raw, (v) => unit(s, v)) };
     this.#lines.set(k, line);
     return line;
   }
@@ -193,6 +197,7 @@ export class LadderMap {
     this.#from = this.#to;
     this.#to = this.#place(v);
     this.view = v;
+    this.hold();
     this.#t = matchMedia("(prefers-reduced-motion: reduce)").matches ? 1 : 0;
     this.#upload("a", this.#from.xy);
     this.#upload("b", this.#to.xy);
@@ -256,31 +261,116 @@ export class LadderMap {
     return out.filter((v) => v > lo && v < hi).map((v) => [v, pixel(unit(s, v))]);
   }
 
+  // Moving it feels like a map app: it stays under the fingers, gives way softly past its edges, glides on when let go
+  // and comes back by itself when it was pulled too far.
+  #glide = 0;
+  /** From where to where the middle may go: nowhere when all is in sight, and up to the last player when close. */
+  #range(axis: "x" | "y", zoom = this.zoom): [number, number] {
+    const [lo, hi] = this.#to[axis].ends;
+    const close = 1 - 1 / Math.max(1, zoom) ** 2;
+    return [0.5 + (lo - 0.5) * close, 0.5 + (hi - 0.5) * close];
+  }
+  /** Past an edge a step of `d` gets shorter the further out it already is. */
+  #pull(at: number, d: number, [lo, hi]: [number, number]): number {
+    const out = d < 0 ? lo - at : at - hi;
+    return at + (out > 0 ? d / (2 + 8 * out * this.zoom) : d);
+  }
+
   move(dx: number, dy: number) {
     const b = this.box();
-    this.cx = clamp(this.cx - dx / (b.w * this.zoom), 0, 1);
-    this.cy = clamp(this.cy + dy / (b.h * this.zoom), 0, 1);
+    this.cx = this.#pull(this.cx, -dx / (b.w * this.zoom), this.#range("x"));
+    this.cy = this.#pull(this.cy, dy / (b.h * this.zoom), this.#range("y"));
     this.draw();
   }
   zoomAt(factor: number, px: number, py: number) {
     const [ux, uy] = this.toUnit(px, py);
-    this.zoom = clamp(this.zoom * factor, 1, 60);
+    const tight = (factor < 1 && this.zoom <= 1) || (factor > 1 && this.zoom >= DEEP);
+    this.zoom = clamp(this.zoom * (tight ? factor ** 0.35 : factor), 0.7, DEEP * 1.3);
     const [vx, vy] = this.toUnit(px, py);
-    this.cx = clamp(this.cx + ux - vx, 0, 1);
-    this.cy = clamp(this.cy + uy - vy, 0, 1);
-    if (this.zoom === 1) this.cx = this.cy = 0.5;
+    this.cx += ux - vx;
+    this.cy += uy - vy;
     this.draw();
   }
   /** Stops a glide: a finger is on the map. */
   hold() {
     this.#glide++;
+    this.#wheel = 0;
   }
-  #glide = 0;
+  /** Let go at this speed, in pixels a millisecond; `px`, `py` is where the fingers were. */
+  release(vx = 0, vy = 0, px = this.box().x, py = this.box().y) {
+    const mine = ++this.#glide;
+    let last = performance.now();
+    if (still()) [vx, vy] = [0, 0];
+    const step = (now: number) => {
+      if (mine !== this.#glide || !this.canvas.isConnected) return;
+      const dt = Math.min(40, Math.max(1, now - last));
+      last = now;
+      const b = this.box();
+      const back = 1 - Math.exp(-dt / 90);
+      // First to a size that is allowed, about the place where the fingers were
+      const size = clamp(this.zoom, 1, DEEP);
+      if (this.zoom !== size) {
+        const [ux, uy] = this.toUnit(px, py);
+        this.zoom = Math.abs(this.zoom / size - 1) < 0.002 ? size : this.zoom * (size / this.zoom) ** back;
+        const [wx, wy] = this.toUnit(px, py);
+        this.cx += ux - wx;
+        this.cy += uy - wy;
+      }
+      const slow = Math.exp(-dt / 325);
+      const glide = 325 * (1 - slow);
+      let busy = this.zoom !== size;
+      const along = (at: number, v: number, unit: number, [lo, hi]: [number, number]): [number, number] => {
+        at -= (v * glide) / unit;
+        v *= slow;
+        const to = clamp(at, lo, hi);
+        if (at !== to) {
+          v *= Math.exp(-dt / 45);
+          at = Math.abs(at - to) * Math.abs(unit) < 0.3 ? to : at + (to - at) * back;
+        }
+        if (Math.abs(v) < 0.015) v = 0;
+        busy ||= v !== 0 || at !== clamp(at, lo, hi);
+        return [at, v];
+      };
+      [this.cx, vx] = along(this.cx, vx, b.w * this.zoom, this.#range("x"));
+      [this.cy, vy] = along(this.cy, vy, -b.h * this.zoom, this.#range("y"));
+      this.draw();
+      if (busy) requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  }
+  #wheel = 0; // what a wheel or a double tap still has to zoom, as a logarithm
+  /** Zooms about a place in a few pictures instead of at once. */
+  ease(factor: number, px: number, py: number) {
+    const left = this.#wheel;
+    const mine = ++this.#glide;
+    this.#wheel = clamp(Math.log(clamp(this.zoom * Math.exp(left) * factor, 1, DEEP) / this.zoom), -4, 4);
+    let last = performance.now();
+    const step = (now: number) => {
+      if (mine !== this.#glide || !this.canvas.isConnected) return;
+      const dt = Math.min(40, Math.max(1, now - last));
+      last = now;
+      const part = still() || Math.abs(this.#wheel) < 0.003 ? this.#wheel : this.#wheel * (1 - Math.exp(-dt / 70));
+      this.#wheel -= part;
+      this.zoomAt(Math.exp(part), px, py);
+      // Zooming out, it comes to the middle on the way and not at the end
+      const [x, y] = [this.#range("x"), this.#range("y")];
+      const back = 1 - Math.exp(-dt / 70);
+      this.cx += (clamp(this.cx, ...x) - this.cx) * back;
+      this.cy += (clamp(this.cy, ...y) - this.cy) * back;
+      if (this.#wheel) requestAnimationFrame(step);
+      else this.release();
+    };
+    requestAnimationFrame(step);
+  }
   /** Glides to one player. */
   focus(i: number, zoom = 9) {
     this.picked = i;
     const { xy } = this.#to;
-    this.#glideTo([xy[i * 2], xy[i * 2 + 1], zoom], 900);
+    const [x, y] = (["x", "y"] as const).map((axis, k) => {
+      const [lo, hi] = this.#range(axis, zoom);
+      return clamp(xy[i * 2 + k], lo, hi);
+    });
+    this.#glideTo([x, y, zoom], 900);
   }
   /** Glides back to where everyone is in sight. */
   reset() {
@@ -290,6 +380,7 @@ export class LadderMap {
     const from = [this.cx, this.cy, this.zoom];
     const start = performance.now();
     const mine = ++this.#glide;
+    this.#wheel = 0;
     const step = (now: number) => {
       if (mine !== this.#glide) return;
       const k = matchMedia("(prefers-reduced-motion: reduce)").matches ? 1 : Math.min(1, (now - start) / ms);

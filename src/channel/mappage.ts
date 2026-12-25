@@ -86,6 +86,11 @@ export async function mapPage(el: HTMLElement, query: URLSearchParams, alive: ()
   const all = el.querySelector<HTMLElement>(".map-all")!;
   all.addEventListener("click", () => map.reset());
   const own = l.row.get(me()) ?? -1;
+  interface Name {
+    left: boolean;
+    seen: number; // since when it is there
+  }
+  const names = new Map<number, Name>();
   map.onDraw = () => {
     all.hidden = map.zoom < 1.3;
     if (measure()) return map.draw(); // the browser moved its own bars
@@ -116,14 +121,19 @@ export async function mapPage(el: HTMLElement, query: URLSearchParams, alive: ()
     g.stroke();
 
     // Names of the best players in sight, as many as fit
+    const now = performance.now();
+    let fading = false;
     const boxes: [number, number, number, number][] = [];
-    const put = (i: number, strong: boolean) => {
+    const put = (i: number, strong: boolean, was?: Name) => {
       const [x, y] = map.at(i);
       if (x < 4 || x > w - 4 || y < head + 2 || y > h - room[3] + 6) return false;
       g.font = strong ? '600 15px "Pretendard Variable", sans-serif' : '12px "Pretendard Variable", sans-serif';
       const tw = g.measureText(l.u[i]).width;
       const gap = 4 + map.dot / 2 + (strong ? 5 : 0);
-      const bx = x + gap + tw > w - room[2] ? x - tw - gap : x + gap;
+      // It stays on its side of the point while there is room, and does not hop across at every step
+      const [fits, free] = [x + gap + tw <= w - room[2], x - gap - tw >= 4];
+      const left = was ? (was.left ? free || !fits : !fits) : !fits;
+      const bx = left ? x - tw - gap : x + gap;
       const b: [number, number, number, number] = [bx - 3, y - 9, tw + 6, 18];
       if (!strong && boxes.some((o) => b[0] < o[0] + o[2] && o[0] < b[0] + b[2] && b[1] < o[1] + o[3] && o[1] < b[1] + b[3])) return false;
       boxes.push(b);
@@ -143,17 +153,29 @@ export async function mapPage(el: HTMLElement, query: URLSearchParams, alive: ()
         g.stroke();
         boxes.push([x - map.dot / 2 - 6, y - map.dot / 2 - 6, map.dot + 12, map.dot + 12]);
       }
+      const seen = was?.seen ?? now;
+      if (!strong) names.set(i, { left, seen });
+      g.globalAlpha = strong ? 1 : Math.min(1, 0.1 + (now - seen) / 180);
+      fading ||= g.globalAlpha < 1;
       g.lineWidth = 3;
       g.strokeStyle = "rgba(0,0,0,.8)";
       g.strokeText(l.u[i], bx, y + 4);
       g.fillStyle = strong ? "#fff" : "rgba(255,255,255,.82)";
       g.fillText(l.u[i], bx, y + 4);
+      g.globalAlpha = 1;
       return true;
     };
     if (map.picked >= 0) put(map.picked, true);
     if (own >= 0 && own !== map.picked) put(own, true);
-    const max = map.zoom < 1.4 ? 7 : 26;
-    for (let i = 0, n = 0; i < l.size && n < max; i++) if (i !== map.picked && i !== own && map.shown(i) && put(i, false)) n++;
+    // The names already there come first: while it moves, others only join where there is room
+    const max = Math.round(clamp(7 + (map.zoom - 1) * 24, 7, 26));
+    let n = 0;
+    const before = [...names].sort((a, b) => a[0] - b[0]);
+    names.clear();
+    const may = (i: number) => n < max && i !== map.picked && i !== own && map.shown(i);
+    for (const [i, was] of before) if (may(i) && put(i, false, was)) n++;
+    for (let i = 0; i < l.size && n < max; i++) if (!names.has(i) && may(i) && put(i, false)) n++;
+    if (fading) map.draw();
   };
   map.draw();
   void document.fonts?.ready.then(() => map.draw());
@@ -186,15 +208,22 @@ export async function mapPage(el: HTMLElement, query: URLSearchParams, alive: ()
     map.draw();
   };
 
-  // One finger drags, two pinch, a tap picks
+  // One finger drags, two pinch, a tap picks, two taps zoom in
   const down = new Map<number, [number, number]>();
   let moved = 0;
   let tapAt = 0;
+  let trail: [at: number, x: number, y: number][] = []; // where the finger was lately, for its speed when it lets go
   const spot = (e: PointerEvent | WheelEvent): [number, number] => {
     const r = ink.getBoundingClientRect();
     return [e.clientX - r.left, e.clientY - r.top];
   };
+  /** The middle of the fingers and how far apart they are. */
+  const hand = (): [number, number, number] => {
+    const [a, b = a] = [...down.values()];
+    return [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, Math.hypot(a[0] - b[0], a[1] - b[1])];
+  };
   ink.addEventListener("pointerdown", (e) => {
+    if (down.size === 2) return; // a third finger, or the palm
     try {
       ink.setPointerCapture(e.pointerId);
     } catch {
@@ -203,40 +232,51 @@ export async function mapPage(el: HTMLElement, query: URLSearchParams, alive: ()
     if (!down.size) moved = 0;
     map.hold();
     down.set(e.pointerId, spot(e));
+    trail = [];
   });
   ink.addEventListener("pointermove", (e) => {
-    const was = down.get(e.pointerId);
-    if (!was) return;
-    const now = spot(e);
-    const other = [...down].find(([id]) => id !== e.pointerId)?.[1];
-    if (other) {
-      const d = (p: [number, number]) => Math.hypot(p[0] - other[0], p[1] - other[1]);
-      map.zoomAt(d(now) / Math.max(1, d(was)), (now[0] + other[0]) / 2, (now[1] + other[1]) / 2);
-      map.move((now[0] - was[0]) / 2, (now[1] - was[1]) / 2);
+    if (!down.has(e.pointerId)) return;
+    const [x, y, wide] = hand();
+    down.set(e.pointerId, spot(e));
+    const [nx, ny, now] = hand();
+    map.move(nx - x, ny - y);
+    if (down.size > 1) {
+      map.zoomAt(Math.max(24, now) / Math.max(24, wide), nx, ny); // side by side, fingers are a poor measure
       moved = 99;
-    } else {
-      map.move(now[0] - was[0], now[1] - was[1]);
-      moved += Math.hypot(now[0] - was[0], now[1] - was[1]);
-    }
-    down.set(e.pointerId, now);
+    } else moved += Math.hypot(nx - x, ny - y);
+    trail.push([e.timeStamp, nx, ny]);
+    while (trail.length > 2 && e.timeStamp - trail[0][0] > 90) trail.shift();
   });
   const up = (e: PointerEvent) => {
-    if (!down.delete(e.pointerId) || down.size || moved > 8 || e.type === "pointercancel") return;
+    const [x, y] = down.size ? hand() : [0, 0];
+    if (!down.delete(e.pointerId)) return;
+    if (down.size) {
+      trail = []; // the finger that stays goes on dragging
+      return;
+    }
+    const [from, to] = [trail[0], trail[trail.length - 1]];
+    trail = [];
+    if (moved > 8 || e.type === "pointercancel") {
+      const ms = from && to ? to[0] - from[0] : 0;
+      const quick = ms > 8 && e.timeStamp - to[0] < 60; // held still before letting go: it stays
+      return map.release(quick ? (to[1] - from[1]) / ms : 0, quick ? (to[2] - from[2]) / ms : 0, x, y);
+    }
     const at = spot(e);
     const now = performance.now();
     if (now - tapAt < 320) {
-      map.zoomAt(2.5, ...at);
+      map.ease(2.5, ...at);
       tapAt = 0;
       return;
     }
     tapAt = now;
+    map.release();
     pick(map.nearest(...at));
   };
   ink.addEventListener("pointerup", up);
   ink.addEventListener("pointercancel", up);
   ink.addEventListener("wheel", (e) => {
     e.preventDefault();
-    map.zoomAt(clamp(Math.exp(-e.deltaY / 400), 0.5, 2), ...spot(e));
+    map.ease(clamp(Math.exp((-e.deltaY * (e.deltaMode ? 30 : 1)) / (e.ctrlKey ? 100 : 400)), 0.5, 2), ...spot(e));
   }, { passive: false });
 
   const axes = { x: el.querySelector<HTMLSelectElement>(".map-axis.x select")!, y: el.querySelector<HTMLSelectElement>(".map-axis.y select")! };
