@@ -8,6 +8,10 @@ import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.content.res.ColorStateList;
+import android.os.SystemClock;
+import android.text.InputFilter;
+import android.text.TextUtils;
+import android.view.HapticFeedbackConstants;
 import android.view.Gravity;
 import android.view.View;
 import android.view.inputmethod.EditorInfo;
@@ -16,7 +20,9 @@ import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
-import android.widget.Toast;
+
+import java.util.List;
+import java.util.function.Consumer;
 
 /** The ≡ over the game: its menu, and the bar for arranging the buttons. */
 final class GameMenu {
@@ -27,7 +33,9 @@ final class GameMenu {
     private final LinearLayout handle; // stays on top of the game
     private final TextView toggle;
     private View shade; // behind the open menu
-    private LinearLayout bar; // while arranging
+    private ScrollView scroll; // in it
+    private Page page; // what it shows
+    private LinearLayout bar; // in place of the menu where the game has to be seen: arranging, fitting, looks
     private PadView.Button picked;
 
     GameMenu(MainActivity app, FrameLayout over) {
@@ -37,6 +45,7 @@ final class GameMenu {
         handle = new LinearLayout(app);
         handle.setBackground(round(0xCC1C1712, 14));
         handle.setAlpha(.8f);
+        handle.setBaselineAligned(false); // the two texts differ in size, and each is centred by itself
         TextView open = text("≡", 22, TEXT);
         open.setGravity(Gravity.CENTER);
         open.setContentDescription("메뉴");
@@ -49,6 +58,7 @@ final class GameMenu {
         toggle.setBackground(ripple(0, 14));
         toggle.setOnClickListener(v -> {
             if (app.watching) app.leave();
+            else if (faint) bright(); // a stray finger in the middle of a game must not take the buttons away
             else app.showPad(app.pad.getVisibility() != View.VISIBLE);
         });
         handle.addView(toggle, new LinearLayout.LayoutParams(px(72), px(36)));
@@ -57,13 +67,44 @@ final class GameMenu {
         over.addView(handle, p);
     }
 
-    /** Over a replay there is only the way out; it is faint so that it does not cover the names. */
+    /** Over a replay there is only the way out. */
     void watching(boolean on) {
         handle.getChildAt(0).setVisibility(on ? View.GONE : View.VISIBLE);
-        handle.setAlpha(on ? .5f : .8f);
+    }
+
+    /** The bar would lie over the page while something is written in it. */
+    void typing(boolean on) {
+        handle.setVisibility(on ? View.GONE : View.VISIBLE);
+    }
+
+    private static final int REST = 4000;
+    private boolean faint;
+    private final Runnable rested = this::rested;
+
+    /** New pieces come in under the bar, so it fades while the game is played. Called with every key, so it does next to nothing. */
+    void pressed(Keys k) {
+        if (k == Keys.ESC) bright();
+        if (faint || app.watching || k == Keys.ESC || k == Keys.R) return;
+        faint = true;
+        handle.animate().alpha(.15f).setDuration(150);
+        handle.postDelayed(rested, REST);
+    }
+
+    private void rested() {
+        long left = app.pad.pressed + REST - SystemClock.uptimeMillis();
+        if (left > 0) handle.postDelayed(rested, left);
+        else bright();
+    }
+
+    /** Over a replay it stays a little faint, for it covers the names. */
+    private void bright() {
+        faint = false;
+        handle.removeCallbacks(rested);
+        handle.animate().alpha(app.watching ? .5f : .8f).setDuration(150);
     }
 
     void padShown(boolean on) {
+        bright();
         if (app.watching) {
             toggle.setText("← 나가기");
             toggle.setTextColor(TEXT);
@@ -75,93 +116,141 @@ final class GameMenu {
 
     // ---------------------------------------------------------------- menu
 
+    /** Builds what the open menu shows; built again after every change. */
+    private interface Page {
+        View build();
+    }
+
     void open() {
         if (shade != null) return;
         app.pad.releaseAll();
-        LinearLayout list = list();
-        list.addView(row("사이트로 돌아가기", null, v -> app.leave()));
-        boolean on = app.pad.getVisibility() == View.VISIBLE;
-        list.addView(row("버튼 배치 바꾸기", null, v -> {
-            close();
-            app.showPad(true);
-            arrange();
-        }));
-        list.addView(row("손가락에 맞추기", null, v -> {
+        bright();
+        show(this::menu);
+    }
+
+    /** Side by side on a wide screen, so that nothing is out of sight there. */
+    private View menu() {
+        boolean wide = over.getWidth() > over.getHeight();
+        LinearLayout both = list(), left = both, right = both;
+        if (wide) {
+            both.setOrientation(LinearLayout.HORIZONTAL);
+            both.setMinimumWidth(px(600));
+            for (int i = 0; i < 2; i++) {
+                LinearLayout half = new LinearLayout(app);
+                half.setOrientation(LinearLayout.VERTICAL);
+                LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, -2, 1);
+                p.setMarginStart(px(i * 16));
+                both.addView(half, p);
+            }
+            left = (LinearLayout) both.getChildAt(0);
+            right = (LinearLayout) both.getChildAt(1);
+        }
+        left.addView(row("사이트로 돌아가기", null, v -> app.leave()));
+        left.addView(row("배치 저장·불러오기", app.pad.inUse(), v -> show(this::setups)));
+        left.addView(row("손가락에 맞추기", null, v -> {
             close();
             app.showPad(true);
             fit();
         }));
-        int kept = app.pad.setups().size();
-        list.addView(row("키 세팅 저장·불러오기", kept > 0 ? kept + "개" : null, v -> setups()));
-        list.addView(row("버튼 모양", app.pad.keyboard ? "키보드" : "엄지 두 개", v -> {
+        left.addView(row("버튼 배치 바꾸기", null, v -> {
+            close();
+            app.showPad(true);
+            arrange();
+        }));
+        left.addView(row("배치 종류", app.pad.keyboard ? "키보드" : "엄지 두 개", v -> {
             app.pad.setKeyboard(!app.pad.keyboard);
             redo();
         }));
-        list.addView(row("터치 버튼", on ? "보임" : "숨김", v -> {
-            app.showPad(!on);
-            redo();
-        }));
-        list.addView(row("버튼 표시", app.pad.peek ? "칠 때만 잠깐" : "항상", v -> {
+        if (!wide) {
+            View line = new View(app);
+            line.setBackgroundColor(0x22FFECD6);
+            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, px(1));
+            p.setMargins(px(14), px(6), px(14), px(6));
+            both.addView(line, p);
+        }
+        right.addView(row("버튼 그림", app.pad.peek ? "칠 때만 잠깐" : "항상 보임", v -> {
             app.pad.peek = !app.pad.peek;
             app.pad.save();
             redo();
         }));
-        list.addView(stepper("버튼 진하기", Math.round(app.pad.opacity * 100) + "%", d -> {
-            app.pad.opacity = Math.max(.15f, Math.min(1, app.pad.opacity + d * .1f));
-            app.pad.save();
-            redo();
-        }));
-        list.addView(stepper("게임 화면 크기", app.zoomPercent() + "%", d -> {
-            app.prefs.edit().putInt("zoom", Math.max(30, Math.min(120, app.zoomPercent() + d * 10))).apply();
-            app.zoom();
-            redo();
+        right.addView(row("진하기·화면 크기", null, v -> {
+            close();
+            looks();
         }));
         boolean tall = app.prefs.getBoolean("tall", false);
-        list.addView(row("화면 방향", tall ? "세로" : "가로", v -> {
+        right.addView(row("화면 방향", tall ? "세로" : "가로", v -> {
             app.prefs.edit().putBoolean("tall", !tall).apply();
             app.applyWindow();
             redo();
         }));
-        list.addView(row("진동", app.pad.haptics ? "켜짐" : "꺼짐", v -> {
+        right.addView(row("진동", app.pad.haptics ? "켜짐" : "꺼짐", v -> {
             app.pad.haptics = !app.pad.haptics;
             app.pad.save();
+            if (app.pad.haptics && !app.pad.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)) say("폰 설정에서 터치 진동이 꺼져 있어요");
             redo();
         }));
-        list.addView(row("테트리오 방문 통계", app.quiet() ? "막음" : "보냄", v -> {
-            app.prefs.edit().putBoolean("quiet", !app.quiet()).apply();
-            app.say("테트리오 새로고침을 누르면 바뀌어요");
-            redo();
-        }));
-        int stood = app.stalls.all().size();
-        list.addView(row("멈춤 기록", stood > 0 ? stood + "번" : "없음", v -> stalls()));
+        right.addView(row("문제 해결", null, v -> show(this::repairs)));
+        return both;
+    }
+
+    private View repairs() {
+        LinearLayout list = list();
+        list.addView(row("← 메뉴", null, v -> show(this::menu)));
         list.addView(row("테트리오 새로고침", null, v -> {
             close();
             app.reload();
         }));
-        show(list);
+        int stood = app.stalls.all().size();
+        list.addView(row("멈춤 기록", stood > 0 ? stood + "번" : "없음", v -> show(this::stalls)));
+        list.addView(row("테트리오 방문 통계", app.quiet() ? "막음" : "보냄", v -> {
+            app.prefs.edit().putBoolean("quiet", !app.quiet()).apply();
+            say("테트리오 새로고침을 누르면 바뀌어요");
+            redo();
+        }));
+        return list;
     }
 
     private LinearLayout list() {
         LinearLayout list = new LinearLayout(app);
         list.setOrientation(LinearLayout.VERTICAL);
+        list.setMinimumWidth(px(320));
         list.setPadding(px(8), px(8), px(8), px(8));
-        list.setBackground(round(0xF51C1712, 24));
         list.setClickable(true); // a miss between the rows does not close it
         return list;
     }
 
-    private void show(LinearLayout list) {
-        ScrollView scroll = new ScrollView(app);
-        scroll.setVerticalScrollBarEnabled(false);
-        scroll.addView(list);
-        FrameLayout back = new FrameLayout(app);
-        back.setBackgroundColor(0x99000000);
-        back.setOnClickListener(v -> close());
-        FrameLayout.LayoutParams p = new FrameLayout.LayoutParams(px(320), -2, Gravity.CENTER);
-        p.setMargins(px(12), px(12), px(12), px(12));
-        back.addView(scroll, p);
-        over.addView(back, new FrameLayout.LayoutParams(-1, -1));
-        shade = back;
+    private void show(Page p) {
+        if (shade == null) {
+            FrameLayout back = new FrameLayout(app);
+            back.setBackgroundColor(0x99000000);
+            back.setOnClickListener(v -> close());
+            scroll = new ScrollView(app);
+            scroll.setBackground(round(0xF51C1712, 24));
+            scroll.setVerticalScrollBarEnabled(false);
+            scroll.setVerticalFadingEdgeEnabled(true);
+            scroll.setFadingEdgeLength(px(28));
+            FrameLayout.LayoutParams at = new FrameLayout.LayoutParams(0, -2, Gravity.CENTER);
+            at.setMargins(px(12), px(12), px(12), px(12));
+            back.addView(scroll, at);
+            over.addView(back, new FrameLayout.LayoutParams(-1, -1));
+            shade = back;
+        }
+        page = p;
+        redo();
+        scroll.scrollTo(0, 0);
+    }
+
+    /** Only the rows are exchanged: the place scrolled to stays. */
+    private void redo() {
+        scroll.removeAllViews();
+        scroll.addView(page.build());
+        scroll.getLayoutParams().width = Math.min(over.getWidth() - px(24), scroll.getChildAt(0).getMinimumWidth());
+        scroll.requestLayout();
+    }
+
+    /** The screen has another shape now. */
+    void turned() {
+        if (shade != null) redo();
     }
 
     /** Closes whatever is open; false if nothing was. */
@@ -173,9 +262,7 @@ final class GameMenu {
         if (bar != null) {
             app.pad.save();
             app.pad.setEditing(false);
-            over.removeView(bar);
-            bar = null;
-            handle.setVisibility(View.VISIBLE);
+            shut();
             return true;
         }
         if (shade == null) return false;
@@ -185,39 +272,48 @@ final class GameMenu {
         return true;
     }
 
-    private void redo() {
-        over.removeView(shade);
-        shade = null;
-        open();
-    }
-
     // ---------------------------------------------------------------- kept arrangements
 
     AlertDialog dialog; // the last one opened
 
-    private void setups() {
-        over.removeView(shade);
-        shade = null;
+    private View setups() {
         PadView pad = app.pad;
         LinearLayout list = list();
-        list.addView(row("← 메뉴", null, v -> redo()));
-        list.addView(row("지금 세팅 저장", "+", v -> name()));
+        list.addView(row("← 메뉴", null, v -> show(this::menu)));
+        List<String> names = pad.setups();
+        list.addView(row("지금 배치 저장", "+", v -> {
+            int n = 1;
+            while (names.contains("배치 " + n)) n++;
+            name("배치 " + n, pad::keep);
+        }));
         if (pad.hasPrevious()) list.addView(row("바꾸기 전으로 되돌리기", null, v -> {
             pad.previous();
-            setups();
+            redo();
         }));
-        java.util.List<String> names = pad.setups();
         for (int i = 0; i < names.size(); i++) {
             int at = i;
-            list.addView(row(names.get(i), pad.isNow(i) ? "쓰는 중" : "", v -> choose(at, names.get(at))));
+            String name = names.get(i);
+            LinearLayout l = row(name, pad.isNow(i) ? "쓰는 중" : null, v -> {
+                pad.use(at);
+                close();
+                say("배치를 바꿨어요: " + name);
+            });
+            l.setPadding(px(14), 0, 0, 0);
+            TextView more = text("⋯", 20, MUTED);
+            more.setGravity(Gravity.CENTER);
+            more.setContentDescription(name + " 더보기");
+            more.setBackground(ripple(0, 16));
+            more.setOnClickListener(v -> choose(at, name));
+            l.addView(more, new LinearLayout.LayoutParams(px(48), px(48)));
+            list.addView(l);
         }
         list.addView(row("코드 붙여넣기", null, v -> {
             ClipData c = clipboard().getPrimaryClip();
             CharSequence t = c == null || c.getItemCount() == 0 ? null : c.getItemAt(0).coerceToText(app);
-            say(t != null && pad.paste(t.toString()) ? "세팅을 추가했어요" : "복사해 둔 세팅 코드가 없어요");
-            setups();
+            say(t != null && pad.paste(t.toString()) ? "배치를 추가했어요" : "복사해 둔 배치 코드가 없어요");
+            redo();
         }));
-        show(list);
+        return list;
     }
 
     private ClipboardManager clipboard() {
@@ -225,38 +321,42 @@ final class GameMenu {
     }
 
     private void say(String s) {
-        Toast.makeText(app, s, Toast.LENGTH_SHORT).show();
+        app.say(s);
     }
 
-    private void name() {
+    private void name(String at, Consumer<String> then) {
         EditText e = new EditText(app);
         e.setSingleLine();
         e.setImeOptions(EditorInfo.IME_FLAG_NO_EXTRACT_UI | EditorInfo.IME_ACTION_DONE);
-        e.setText("세팅 " + (app.pad.setups().size() + 1));
+        e.setFilters(new InputFilter[]{new InputFilter.LengthFilter(20)});
+        e.setText(at);
         e.selectAll();
+        FrameLayout box = new FrameLayout(app);
+        box.setPadding(px(20), 0, px(20), 0);
+        box.addView(e);
         dialog = new AlertDialog.Builder(app)
             .setTitle("이름")
-            .setView(e)
+            .setView(box)
             .setNegativeButton("취소", null)
             .setPositiveButton("저장", (d, i) -> {
-                app.pad.keep(e.getText().toString());
-                setups();
+                then.accept(e.getText().toString());
+                redo();
             })
             .show();
     }
 
     private void choose(int at, String name) {
+        PadView pad = app.pad;
         dialog = new AlertDialog.Builder(app)
             .setTitle(name)
-            .setItems(new String[]{"불러오기", "지금 세팅으로 덮어쓰기", "코드 복사 (앱을 지워도 남게)", "지우기"}, (d, i) -> {
-                if (i == 0) app.pad.use(at);
-                if (i == 1) sure("'" + name + "'을(를) 지금 세팅으로 덮어쓸까요?", () -> app.pad.replace(at));
+            .setItems(new String[]{"지금 배치로 덮어쓰기", "이름 바꾸기", "코드 복사 (앱을 지워도 남게)", "지우기"}, (d, i) -> {
+                if (i == 0) sure(name + "\n지금 배치로 덮어쓸까요?", () -> pad.replace(at));
+                if (i == 1) name(name, to -> pad.rename(at, to));
                 if (i == 2) {
-                    clipboard().setPrimaryClip(ClipData.newPlainText("키 세팅", app.pad.code(at)));
+                    clipboard().setPrimaryClip(ClipData.newPlainText("버튼 배치", pad.code(at)));
                     say("복사했어요. 메모장에 붙여두세요");
                 }
-                if (i == 3) sure("'" + name + "'을(를) 지울까요?", () -> app.pad.forget(at));
-                setups();
+                if (i == 3) sure(name + "\n지울까요?", () -> pad.forget(at));
             })
             .show();
     }
@@ -267,61 +367,51 @@ final class GameMenu {
             .setNegativeButton("취소", null)
             .setPositiveButton("네", (d, i) -> {
                 then.run();
-                setups();
+                redo();
             })
             .show();
     }
 
     // ---------------------------------------------------------------- when the game stood still
 
-    private void stalls() {
-        over.removeView(shade);
-        shade = null;
-        java.util.List<org.json.JSONObject> all = app.stalls.all();
+    private View stalls() {
+        List<org.json.JSONObject> all = app.stalls.all();
         LinearLayout list = list();
-        list.addView(row("← 메뉴", null, v -> redo()));
-        TextView sum = text(all.isEmpty() ? "치는 중에 0.4초 넘게 멈추면 여기 남아요" : app.stalls.summary(), 13, ACCENT);
+        list.addView(row("← 문제 해결", null, v -> show(this::repairs)));
+        TextView sum = text(all.isEmpty() ? "치는 중에 0.4초 넘게 멈추면 여기 남아요" : app.stalls.summary(true), 13, ACCENT);
         sum.setPadding(px(14), px(4), px(14), px(8));
         list.addView(sum);
         if (!all.isEmpty()) {
             list.addView(row("복사", null, v -> {
-                StringBuilder s = new StringBuilder(app.stalls.summary());
-                for (org.json.JSONObject o : all) s.append('\n').append(Stalls.line(o));
+                StringBuilder s = new StringBuilder(app.stalls.summary(false));
+                for (org.json.JSONObject o : all) s.append('\n').append(Stalls.line(o, false));
                 clipboard().setPrimaryClip(ClipData.newPlainText("멈춤 기록", s));
                 say("복사했어요");
             }));
             list.addView(row("지우기", null, v -> {
                 app.stalls.clear();
-                stalls();
+                redo();
             }));
         }
         for (int i = all.size() - 1; i >= Math.max(0, all.size() - 20); i--) {
-            TextView t = text(Stalls.line(all.get(i)), 12, MUTED);
+            TextView t = text(Stalls.line(all.get(i), true), 12, MUTED);
             t.setPadding(px(14), px(4), px(14), px(4));
             list.addView(t);
         }
-        show(list);
+        return list;
     }
 
     // ---------------------------------------------------------------- fitting the buttons to the fingers
 
     // X turns the same way as ↑, so it is not asked for
-    private static final String[][] FINGERS = {{"flip", "왼손 새끼"}, {"ccw", "왼손 약지"}, {"hold", "왼손 검지"},
-        {"hard", "엄지"}, {"left", "오른손 검지"}, {"soft", "오른손 중지"}, {"right", "오른손 약지"}, {"cw", "오른손 중지"}};
+    private static final String[][] FINGERS = {{"flip", "왼손 새끼"}, {"ccw", "왼손 약지"}, {"hold", "홀드 치는 손가락"},
+        {"hard", "스페이스 치는 손가락"}, {"left", "오른손 검지"}, {"soft", "오른손 중지"}, {"right", "오른손 약지"}, {"cw", "오른손 중지"}};
     private int step = -1;
     private boolean hands; // both hands at once, before or instead of the steps
 
     private void fit() {
         if (!app.pad.keyboard) app.pad.setKeyboard(true);
-        handle.setVisibility(View.GONE);
-        bar = new LinearLayout(app);
-        bar.setOrientation(LinearLayout.VERTICAL);
-        bar.setPadding(px(10), px(6), px(10), px(6));
-        bar.setBackground(round(0xF51C1712, 20));
-        bar.setClickable(true);
-        FrameLayout.LayoutParams p = new FrameLayout.LayoutParams(px(300), -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
-        p.topMargin = px(8);
-        over.addView(bar, p);
+        bar();
         hands = true;
         app.pad.placeHands();
         hands(0);
@@ -352,8 +442,9 @@ final class GameMenu {
                 }),
                 chip("취소", v -> endFit(false))));
         }
-        ((TextView) bar.getChildAt(0)).setText(fingers == 0 ? "양손을 치는 자세로 올려놔" : fingers < 6 ? "손가락 " + fingers + "개, " + (6 - fingers) + "개 더" : fingers > 9 ? "너무 많아, 9개까지" : "그대로 잠깐만");
-        ((TextView) bar.getChildAt(1)).setText("왼손 2~4개 + 엄지 + 오른손 3개, 한꺼번에");
+        ((TextView) bar.getChildAt(0)).setText(fingers == 0 ? "양손을 치는 자세로 올려 주세요" : fingers < 6 ? "손가락 " + fingers + "개, " + (6 - fingers) + "개 더 올려 주세요"
+            : fingers > 9 ? "너무 많아요, 9개까지예요" : "그대로 잠깐만요");
+        ((TextView) bar.getChildAt(1)).setText("왼손 2~4개 + 스페이스 칠 손가락 + 오른손 3개, 한꺼번에");
     }
 
     void fitted() {
@@ -370,7 +461,7 @@ final class GameMenu {
         t.setGravity(Gravity.CENTER);
         t.setPadding(0, px(4), 0, 0);
         bar.addView(t);
-        TextView how = text("양손을 치는 자세로 두고 " + FINGERS[step][1] + "로 톡", 13, MUTED);
+        TextView how = text("양손을 치는 자세로 두고 " + FINGERS[step][1] + (FINGERS[step][1].endsWith("락") ? "으로" : "로") + " 톡 눌러 주세요", 13, MUTED);
         how.setGravity(Gravity.CENTER);
         how.setPadding(0, px(2), 0, px(6));
         bar.addView(how);
@@ -394,7 +485,8 @@ final class GameMenu {
 
     // ---------------------------------------------------------------- arranging the buttons
 
-    private void arrange() {
+    /** A bar at the top, with the rest of the screen free. */
+    private void bar() {
         handle.setVisibility(View.GONE);
         bar = new LinearLayout(app);
         bar.setOrientation(LinearLayout.VERTICAL);
@@ -404,8 +496,28 @@ final class GameMenu {
         FrameLayout.LayoutParams p = new FrameLayout.LayoutParams(px(330), -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
         p.topMargin = px(8);
         over.addView(bar, p);
+    }
+
+    private void looks() {
+        bar();
+        PadView pad = app.pad;
+        bar.addView(stepper("버튼 진하기", Math.round(pad.opacity * 100) + "%", d -> {
+            pad.opacity = Math.max(.15f, Math.min(1, pad.opacity + d * .1f));
+            pad.save();
+            pad.reveal();
+            return Math.round(pad.opacity * 100) + "%";
+        }));
+        bar.addView(stepper("게임 화면 크기", app.zoomPercent() + "%", d -> {
+            app.prefs.edit().putInt("zoom", Math.max(30, Math.min(120, app.zoomPercent() + d * 10))).apply();
+            app.zoom();
+            return app.zoomPercent() + "%";
+        }));
+        bar.addView(actions(chip("완료", v -> close())));
+    }
+
+    private void arrange() {
+        bar();
         app.pad.setEditing(true);
-        picked(null);
     }
 
     void picked(PadView.Button b) {
@@ -415,18 +527,21 @@ final class GameMenu {
         if (b == null) {
             TextView t = text("버튼을 끌어서 옮기고, 눌러서 고르세요", 14, MUTED);
             t.setGravity(Gravity.CENTER);
-            t.setPadding(0, px(10), 0, px(10));
+            t.setPadding(0, px(8), 0, px(4));
             bar.addView(t);
+            bar.addView(stepper("전체 크기", String.valueOf(app.pad.size()), d -> {
+                app.pad.scale(d);
+                return String.valueOf(app.pad.size());
+            }));
             bar.addView(actions(
                 chip("처음 배치로", v -> app.pad.reset()),
                 chip("완료", v -> close())));
             return;
         }
-        LinearLayout head = stepper(b.name + " 크기", String.valueOf(Math.round(b.size)), d -> {
-            b.size = Math.max(36, Math.min(130, b.size + d * 6));
-            changed();
-        });
-        bar.addView(head);
+        bar.addView(stepper(b.name + " 크기", String.valueOf(Math.round(b.size)), d -> {
+            app.pad.resize(b, d);
+            return String.valueOf(Math.round(b.size));
+        }));
         bar.addView(actions(
             chip("키: " + b.key.label, v -> chooseKey(b)),
             chip(b.on ? "숨기기" : "보이기", v -> {
@@ -457,8 +572,9 @@ final class GameMenu {
 
     // ---------------------------------------------------------------- pieces
 
+    /** Changes something by one step and says what it is then. */
     private interface Step {
-        void by(int d);
+        String by(int d);
     }
 
     private LinearLayout row(String name, String value, View.OnClickListener tap) {
@@ -467,7 +583,13 @@ final class GameMenu {
         l.setPadding(px(14), 0, px(14), 0);
         l.setMinimumHeight(px(48));
         l.addView(text(name, 15, TEXT), new LinearLayout.LayoutParams(0, -2, 1));
-        if (value != null) l.addView(text(value, 15, ACCENT));
+        if (value != null) {
+            TextView v = text(value, 15, ACCENT);
+            v.setMaxWidth(px(120));
+            v.setSingleLine();
+            v.setEllipsize(TextUtils.TruncateAt.END);
+            l.addView(v);
+        }
         if (tap != null) {
             l.setBackground(ripple(0, 16));
             l.setOnClickListener(tap);
@@ -480,9 +602,9 @@ final class GameMenu {
         l.setPadding(px(14), 0, px(4), 0);
         TextView v = text(value, 15, ACCENT);
         v.setGravity(Gravity.CENTER);
-        l.addView(small("−", x -> step.by(-1)));
+        l.addView(small("−", x -> v.setText(step.by(-1))));
         l.addView(v, new LinearLayout.LayoutParams(px(52), -2));
-        l.addView(small("+", x -> step.by(1)));
+        l.addView(small("+", x -> v.setText(step.by(1))));
         return l;
     }
 

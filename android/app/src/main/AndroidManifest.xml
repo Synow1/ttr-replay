@@ -9,7 +9,9 @@
         android:label="TTR Mobile"
         android:icon="@mipmap/ic_launcher"
         android:theme="@style/App"
-        android:allowBackup="false"
+        android:allowBackup="true"
+        android:dataExtractionRules="@xml/keep"
+        android:fullBackupContent="@xml/keep_old"
         android:hardwareAccelerated="true"
         android:appCategory="game">
         <activity
@@ -21,6 +23,11 @@
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <intent-filter android:label="TTR Mobile에서 보기">
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
             </intent-filter>
         </activity>
         <receiver android:name=".Updater$Answer" android:exported="false" />

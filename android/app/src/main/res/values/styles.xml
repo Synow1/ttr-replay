@@ -6,5 +6,10 @@
         <item name="android:windowBackground">@color/bg</item>
         <item name="android:colorAccent">#FF9A3C</item>
         <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
+        <item name="android:alertDialogTheme">@style/Ask</item>
+    </style>
+    <style name="Ask" parent="android:Theme.Material.Dialog.Alert">
+        <item name="android:colorAccent">#FF9A3C</item>
+        <item name="android:windowBackground">@drawable/ask</item>
     </style>
 </resources>

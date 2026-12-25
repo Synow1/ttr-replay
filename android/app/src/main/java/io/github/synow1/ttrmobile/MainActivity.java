@@ -12,7 +12,7 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.SystemClock;
-import android.view.Gravity;
+import android.view.Display;
 import android.view.InputDevice;
 import android.view.KeyCharacterMap;
 import android.view.KeyEvent;
@@ -36,6 +36,8 @@ import android.window.OnBackInvokedDispatcher;
 
 import java.util.Map;
 import java.util.HashMap;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.io.ByteArrayInputStream;
 
 /** Two pages, one shown at a time: the TTR Mobile site, and TETR.IO itself with buttons over it. */
@@ -61,7 +63,10 @@ public final class MainActivity extends Activity {
     private View full; // what a page shows full screen
     private WebChromeClient.CustomViewCallback fullDone;
     private ValueCallback<Uri[]> picking;
-    private long backAt;
+    private boolean resumed;
+    private boolean typing; // the keyboard is up over the game
+    private boolean forget; // home is the bottom again: what was opened before it goes from the history
+    private long pausedAt, crashedAt;
 
     @Override
     protected void onCreate(Bundle saved) {
@@ -78,18 +83,67 @@ public final class MainActivity extends Activity {
             return Build.VERSION.SDK_INT >= 30 ? WindowInsets.CONSUMED : in.consumeSystemWindowInsets();
         });
         if (Build.VERSION.SDK_INT >= 33) getOnBackInvokedDispatcher().registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::back);
-        openSite(SITE);
+        // Android may have ended the app in the background: it comes back where it was
+        String at = saved == null ? null : saved.getString("at");
+        boolean fresh = saved == null && (getIntent().getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) == 0;
+        String sent = fresh ? sent(getIntent()) : null;
+        openSite(sent != null ? sent : at != null && isSite(Uri.parse(at)) ? at : SITE);
+        if (saved != null && saved.getBoolean("play")) root.post(() -> play(null));
     }
+
+    @Override
+    protected void onSaveInstanceState(Bundle out) {
+        super.onSaveInstanceState(out);
+        out.putString("at", site.getUrl());
+        out.putBoolean("play", playing() && !watching);
+    }
+
+    // ---------------------------------------------------------------- links sent from other apps
+
+    private static final Pattern REPLAY = Pattern.compile("[#?&]R:([\\w-]{8,64})"), USER = Pattern.compile("(?:tetr\\.io|ttr-replay)/(?:#/)?u/([\\w-]{1,32})");
+
+    /** The page of ours for the replay or player in a text shared with the app; null if there is none in it. */
+    private String sent(Intent i) {
+        if (!Intent.ACTION_SEND.equals(i.getAction())) return null;
+        CharSequence text = i.getCharSequenceExtra(Intent.EXTRA_TEXT);
+        Matcher replay = REPLAY.matcher(text == null ? "" : text), user = USER.matcher(text == null ? "" : text);
+        if (replay.find()) return SITE + "watch.html#R:" + replay.group(1);
+        if (user.find()) return SITE + "#/u/" + user.group(1);
+        say("리플레이나 프로필 링크가 아니에요");
+        return null;
+    }
+
+    @Override
+    protected void onNewIntent(Intent i) {
+        super.onNewIntent(i);
+        String url = sent(i);
+        if (url == null) return;
+        if (playing()) leave();
+        String at = site.getUrl();
+        load(site, url);
+        if (at != null && at.contains("watch.html") && url.contains("watch.html")) site.reload(); // only the part after the # differs
+    }
+
+    // ---------------------------------------------------------------- the window
 
     /** Keeps the site clear of the system bars and both pages clear of the keyboard. The game uses the whole screen. */
     private void fit(WindowInsets in) {
         if (Build.VERSION.SDK_INT >= 30) {
             Insets bars = in.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
             int ime = in.getInsets(WindowInsets.Type.ime()).bottom;
+            type(playing() && ime > 0);
             if (playing() || full != null) root.setPadding(0, 0, 0, ime);
             else root.setPadding(bars.left, bars.top, bars.right, Math.max(bars.bottom, ime));
         } else if (playing() || full != null) root.setPadding(0, 0, 0, 0);
         else root.setPadding(in.getSystemWindowInsetLeft(), in.getSystemWindowInsetTop(), in.getSystemWindowInsetRight(), in.getSystemWindowInsetBottom());
+    }
+
+    /** What the keyboard leaves of the screen is for the page: the touch buttons would lie over the field written in. */
+    private void type(boolean on) {
+        if (on == typing) return;
+        typing = on;
+        menu.typing(on);
+        setPad(!watching && prefs.getBoolean("pad", true));
     }
 
     boolean playing() {
@@ -115,11 +169,28 @@ public final class MainActivity extends Activity {
         if (full != null) turn = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE;
         else if (playing()) turn = prefs.getBoolean("tall", false) ? ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT : ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE;
         setRequestedOrientation(turn);
+        WindowManager.LayoutParams a = getWindow().getAttributes();
+        float hz = playing() ? fastest() : 0;
+        if (a.preferredRefreshRate != hz) {
+            a.preferredRefreshRate = hz;
+            getWindow().setAttributes(a);
+        }
         String at = site == null ? null : site.getUrl();
         boolean awake = whole || (at != null && at.contains("watch.html"));
         if (awake) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         root.requestApplyInsets();
+    }
+
+    /** From Android 15 on, a game gets 60 pictures a second unless it asks for what the screen can do. */
+    private float fastest() {
+        Display d = root.getDisplay();
+        if (d == null) return 0;
+        Display.Mode now = d.getMode();
+        float best = now.getRefreshRate();
+        for (Display.Mode m : d.getSupportedModes())
+            if (m.getPhysicalWidth() == now.getPhysicalWidth() && m.getPhysicalHeight() == now.getPhysicalHeight()) best = Math.max(best, m.getRefreshRate());
+        return best;
     }
 
     // ---------------------------------------------------------------- web pages
@@ -138,6 +209,12 @@ public final class MainActivity extends Activity {
         return w;
     }
 
+    /** Notes the whole address too: when it cannot be reached, WebView may name it without the part after the #. */
+    private static void load(WebView w, String url) {
+        w.setTag(url);
+        w.loadUrl(url);
+    }
+
     private void openSite(String url) {
         site = web(this);
         WebSettings s = site.getSettings();
@@ -145,7 +222,7 @@ public final class MainActivity extends Activity {
         site.addJavascriptInterface(new SiteBridge(this), "TTRApp"); // this view never leaves the site
         site.setWebViewClient(new SiteClient());
         root.addView(site, 0, new FrameLayout.LayoutParams(-1, -1));
-        site.loadUrl(url);
+        load(site, url);
     }
 
     static boolean isSite(Uri u) {
@@ -171,7 +248,11 @@ public final class MainActivity extends Activity {
         @Override
         public boolean shouldOverrideUrlLoading(WebView w, WebResourceRequest r) {
             Uri u = r.getUrl();
-            if (!r.isForMainFrame() || isSite(u)) return false;
+            if (!r.isForMainFrame()) return false;
+            if (isSite(u)) {
+                w.setTag(u.toString());
+                return false;
+            }
             if (isGame(u)) play(u.toString());
             else outside(u);
             return true;
@@ -187,6 +268,8 @@ public final class MainActivity extends Activity {
 
         @Override
         public void doUpdateVisitedHistory(WebView w, String url, boolean reload) {
+            if (forget) w.clearHistory();
+            forget = false;
             applyWindow();
         }
 
@@ -197,18 +280,27 @@ public final class MainActivity extends Activity {
 
         @Override
         public boolean onRenderProcessGone(WebView w, RenderProcessGoneDetail d) {
+            String at = w.getUrl();
             root.removeView(w);
             w.destroy();
-            openSite(SITE);
+            // back to the page it was on, unless that page is what does it
+            boolean again = crashedAt > 0 && SystemClock.elapsedRealtime() - crashedAt < 60_000;
+            crashedAt = SystemClock.elapsedRealtime();
+            openSite(!again && at != null && isSite(Uri.parse(at)) ? at : SITE);
+            if (playing() || !resumed) site.onPause();
+            if (playing()) site.setVisibility(View.GONE);
             return true;
         }
     }
 
     private void offline(WebView w, String url) {
+        String whole = (String) w.getTag();
+        if (whole != null && whole.split("#")[0].equals(url.split("#")[0])) url = whole;
         String to = url.replace("&", "&amp;").replace("\"", "&quot;").replace("<", "&lt;");
-        w.loadDataWithBaseURL(url, "<meta name=viewport content='width=device-width'><style>body{background:#060504;color:#fff;font:16px sans-serif;display:grid;place-content:center;text-align:center;height:90vh;margin:0}"
+        // The page has an address of its own: from the same one, a link that differs only after the # loads nothing
+        w.loadDataWithBaseURL(SITE + "offline", "<meta name=viewport content='width=device-width'><style>body{background:#060504;color:#fff;font:16px sans-serif;display:grid;place-content:center;text-align:center;height:90vh;margin:0}"
             + "p{color:#b3a697}a{color:#1a0f04;background:#ff9a3c;padding:14px 26px;border-radius:16px;text-decoration:none;font-weight:700}</style>"
-            + "<b>인터넷에 연결되지 않았어요</b><p>연결을 확인하고 다시 눌러 주세요</p><div><a href=\"" + to + "\">다시 시도</a></div>", "text/html", "utf-8", url);
+            + "<b>연결하지 못했어요</b><p>인터넷을 확인하고 다시 눌러 주세요</p><div><a href=\"" + to + "\">다시 시도</a></div>", "text/html", "utf-8", url);
     }
 
     private final class Chrome extends WebChromeClient {
@@ -302,7 +394,10 @@ public final class MainActivity extends Activity {
             play.addView(pad, new FrameLayout.LayoutParams(-1, -1));
             menu = new GameMenu(this, play);
             play.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
-                if (r - l != or - ol || b - t != ob - ot) v.post(this::place);
+                if (r - l != or - ol || b - t != ob - ot) v.post(() -> {
+                    place();
+                    menu.turned();
+                });
             });
         }
         play.setVisibility(View.VISIBLE);
@@ -313,7 +408,7 @@ public final class MainActivity extends Activity {
         else {
             game.onResume();
             if (url != null && !url.equals(GAME)) {
-                game.loadUrl(url);
+                load(game, url);
                 game.reload(); // the address differs only after the #, which alone loads nothing
             }
         }
@@ -349,22 +444,27 @@ public final class MainActivity extends Activity {
             head, new ByteArrayInputStream(new byte[0]));
     }
 
-    void openGame(String url) {
+    private void openGame(String url) {
         quiet = quiet();
-        if (game != null) {
-            if (url == null) url = game.getUrl();
-            play.removeView(game);
-            game.destroy();
-        }
         game = web(this);
         WebSettings s = game.getSettings();
         s.setMediaPlaybackRequiresUserGesture(false);
         CookieManager.getInstance().setAcceptThirdPartyCookies(game, true);
         zoom();
+        if (Build.VERSION.SDK_INT >= 35) game.setRequestedFrameRate(fastest());
+        // What the page makes itself (blob:, data:) could only be read by code put into it
+        game.setDownloadListener((from, agent, disposition, mime, size) -> {
+            if (from.startsWith("https:")) outside(Uri.parse(from));
+            else say("이 파일은 앱에서 받을 수 없어요. PC에서 받아 주세요");
+        });
         game.setWebViewClient(new WebViewClient() {
             @Override
             public boolean shouldOverrideUrlLoading(WebView w, WebResourceRequest r) {
-                if (!r.isForMainFrame() || isGame(r.getUrl())) return false;
+                if (!r.isForMainFrame()) return false;
+                if (isGame(r.getUrl())) {
+                    w.setTag(r.getUrl().toString());
+                    return false;
+                }
                 if (isSite(r.getUrl())) leave();
                 else outside(r.getUrl());
                 return true;
@@ -383,18 +483,26 @@ public final class MainActivity extends Activity {
 
             @Override
             public boolean onRenderProcessGone(WebView w, RenderProcessGoneDetail d) {
-                play.removeView(w);
-                w.destroy();
-                game = null;
-                openGame(GAME);
-                say("게임이 멈춰서 다시 열었어요");
+                String at = w.getUrl();
+                closeGame();
+                if (playing() && resumed) { // else it opens when it is looked at again
+                    openGame(watching ? at : GAME);
+                    game.requestFocus();
+                    say("게임이 멈춰서 다시 열었어요");
+                }
                 return true;
             }
         });
         play.addView(game, 0, new FrameLayout.LayoutParams(-1, -1));
         place();
         if (BuildConfig.DEBUG && testPage != null) game.loadDataWithBaseURL(GAME, testPage, "text/html", "utf-8", null);
-        else game.loadUrl(url == null ? GAME : url);
+        else load(game, url == null ? GAME : url);
+    }
+
+    private void closeGame() {
+        play.removeView(game);
+        game.destroy();
+        game = null;
     }
 
     void reload() {
@@ -429,7 +537,7 @@ public final class MainActivity extends Activity {
 
     private void setPad(boolean on) {
         pad.releaseAll();
-        pad.setVisibility(on ? View.VISIBLE : View.GONE);
+        pad.setVisibility(!on ? View.GONE : typing ? View.INVISIBLE : View.VISIBLE);
         pad.reveal();
         menu.padShown(on);
         place();
@@ -437,6 +545,7 @@ public final class MainActivity extends Activity {
 
     private void press(Keys k, boolean down) {
         if (game == null) return;
+        if (down) menu.pressed(k);
         long now = SystemClock.uptimeMillis();
         game.dispatchKeyEvent(new KeyEvent(now, now, down ? KeyEvent.ACTION_DOWN : KeyEvent.ACTION_UP, k.code, 0, 0,
             KeyCharacterMap.VIRTUAL_KEYBOARD, k.scan, 0, InputDevice.SOURCE_KEYBOARD));
@@ -447,12 +556,11 @@ public final class MainActivity extends Activity {
         stalls.stop();
         pad.releaseAll();
         menu.close();
-        if (watching) { // a replay would go on out of sight, and PLAY should open the game, not the replay
-            watching = false;
-            play.removeView(game);
-            game.destroy();
-            game = null;
-        } else game.onPause();
+        if (game != null) {
+            if (watching) closeGame(); // a replay would go on out of sight, and PLAY should open the game, not the replay
+            else game.onPause();
+        }
+        watching = false;
         play.setVisibility(View.GONE);
         site.setVisibility(View.VISIBLE);
         site.onResume();
@@ -469,12 +577,34 @@ public final class MainActivity extends Activity {
                 if (watching) leave();
                 else menu.open();
             }
-        } else if (site.canGoBack()) site.goBack();
-        else if (SystemClock.uptimeMillis() - backAt < 2500) finish();
-        else {
-            backAt = SystemClock.uptimeMillis();
-            say("한 번 더 누르면 꺼져요");
-        }
+        } else siteBack();
+    }
+
+    /** The page is asked first: it closes a sheet of its own, if one is open. One that does not answer is left all the same. */
+    private void siteBack() {
+        WebView w = site;
+        boolean[] done = {false};
+        Runnable go = () -> {
+            if (done[0] || w != site || playing()) return;
+            done[0] = true;
+            if (w.canGoBack()) w.goBack();
+            else if (w.getUrl() == null || atHome()) moveTaskToBack(true); // stays loaded, so coming back is quick
+            else { // opened here by a link or after a restart
+                forget = true;
+                load(w, SITE);
+            }
+        };
+        root.postDelayed(go, 300);
+        w.evaluateJavascript("!!(window.ttrBack&&ttrBack())", r -> {
+            if ("true".equals(r)) done[0] = true;
+            else go.run();
+        });
+    }
+
+    private boolean atHome() {
+        Uri u = Uri.parse(String.valueOf(site.getUrl()));
+        String page = u.getEncodedFragment();
+        return isSite(u) && !u.getPath().endsWith("watch.html") && (page == null || page.isEmpty() || page.equals("/"));
     }
 
     @Override
@@ -490,21 +620,31 @@ public final class MainActivity extends Activity {
     @Override
     protected void onPause() {
         super.onPause();
+        resumed = false;
+        pausedAt = SystemClock.elapsedRealtime();
         stalls.stop();
         if (pad != null) pad.releaseAll();
-        if (playing()) game.onPause();
-        else site.onPause();
+        if (!playing()) site.onPause();
+        else if (game != null) game.onPause();
         CookieManager.getInstance().flush();
     }
 
     @Override
     protected void onResume() {
         super.onResume();
+        resumed = true;
         updater.resumed();
         if (playing()) {
-            game.onResume();
-            stalls.start();
-        } else site.onResume();
+            if (game == null) play(null); // its process ended meanwhile
+            else {
+                game.onResume();
+                stalls.start();
+            }
+        } else {
+            site.onResume();
+            // The page would go on showing the numbers of that day
+            if (pausedAt > 0 && SystemClock.elapsedRealtime() - pausedAt > 6 * 3600_000 && atHome()) site.reload();
+        }
         applyWindow();
     }
 

@@ -4,6 +4,7 @@ import android.app.ActivityManager;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.content.SharedPreferences;
 import android.os.BatteryManager;
 import android.os.Build;
 import android.os.Handler;
@@ -46,6 +47,17 @@ final class Stalls {
 
     Stalls(MainActivity app) {
         this.app = app;
+    }
+
+    /** A file of their own, for the app's settings are backed up and these tell only about this phone. */
+    private SharedPreferences kept() {
+        SharedPreferences p = app.getSharedPreferences("stalls", Context.MODE_PRIVATE);
+        String old = app.prefs.getString("stalls", null); // where they were before 1.14
+        if (old != null) {
+            p.edit().putString("stalls", old).apply();
+            app.prefs.edit().remove("stalls").apply();
+        }
+        return p;
     }
 
     void start() {
@@ -152,13 +164,13 @@ final class Stalls {
         } catch (JSONException e) {
             return;
         }
-        app.prefs.edit().putString("stalls", new JSONArray(l.subList(Math.max(0, l.size() - KEEP), l.size())).toString()).apply();
+        kept().edit().putString("stalls", new JSONArray(l.subList(Math.max(0, l.size() - KEEP), l.size())).toString()).apply();
     }
 
     List<JSONObject> all() {
         List<JSONObject> l = new ArrayList<>();
         try {
-            JSONArray a = new JSONArray(app.prefs.getString("stalls", "[]"));
+            JSONArray a = new JSONArray(kept().getString("stalls", "[]"));
             for (int i = 0; i < a.length(); i++) l.add(a.getJSONObject(i));
         } catch (JSONException e) {
             l.clear();
@@ -167,10 +179,11 @@ final class Stalls {
     }
 
     void clear() {
-        app.prefs.edit().remove("stalls").apply();
+        kept().edit().remove("stalls").apply();
     }
 
-    String summary() {
+    /** What they have in common. For reading (`plain`) it says first whose fault most were and leaves out what never was; a copy keeps every number. */
+    String summary(boolean plain) {
         int page = 0, own = 0, hot = 0, low = 0, out = 0, plug = 0;
         for (JSONObject o : all()) {
             if (o.optString("who").equals("page")) page++;
@@ -180,30 +193,38 @@ final class Stalls {
             if (o.optInt("out") > 0) out++;
             if (o.optBoolean("plug")) plug++;
         }
-        return "테트리오 " + page + "번 · 앱 " + own + "번\n직전에 광고 같은 바깥 요청 " + out + "번 · 충전 중 " + plug + "번\n폰이 뜨거울 때 " + hot + "번 · 메모리 부족할 때 " + low + "번";
+        int hz = Math.round(app.pad.getDisplay().getRefreshRate());
+        if (!plain) return "테트리오 " + page + "번 · 앱 " + own + "번\n직전에 광고 같은 바깥 요청 " + out + "번 · 충전 중 " + plug + "번\n폰이 뜨거울 때 " + hot + "번 · 메모리 부족할 때 " + low + "번 · 화면 " + hz + "Hz";
+        int all = page + own;
+        return (page == own ? "테트리오 " + page + "번, 앱 " + own + "번" : (page > own ? "대부분 테트리오 페이지가" : "대부분 앱 쪽이") + " 멈췄어요 (" + all + "번 중 " + Math.max(page, own) + "번)")
+            + "\n직전에 바깥 요청 " + out + "번" + (plug > 0 ? " · 충전 중 " + plug + "번" : "") + (hot > 0 ? " · 폰이 뜨거울 때 " + hot + "번" : "") + (low > 0 ? " · 메모리 부족할 때 " + low + "번" : "")
+            + "\n지금 화면 " + hz + "Hz";
     }
 
-    static String line(JSONObject o) {
+    private static final String[] HEAT = {"발열 없음", "조금 따뜻함", "뜨거움", "매우 뜨거움"};
+
+    static String line(JSONObject o, boolean plain) {
         int heat = o.optInt("heat", -1);
         return new SimpleDateFormat("M/d HH:mm:ss", Locale.KOREA).format(new Date(o.optLong("at"))) + "  " + (o.optString("who").equals("page") ? "테트리오" : "앱")
             + String.format(Locale.KOREA, " %.1f초", o.optLong("ms") / 1000.0)
-            + (heat < 0 ? "" : " · 발열 " + heat) + " · 남은 메모리 " + o.optLong("free") + "MB" + (o.optBoolean("low") ? " (부족)" : "")
+            + (heat < 0 ? "" : " · " + (plain ? HEAT[Math.min(3, heat)] : "발열 " + heat)) + " · 남은 메모리 " + o.optLong("free") + "MB" + (o.optBoolean("low") ? " (부족)" : "")
             + (o.has("min") ? " · " + o.optInt("min") + "분째" : "") + (o.has("temp") ? " · 배터리 " + o.optDouble("temp") + "도" + (o.optBoolean("plug") ? " 충전 중" : "") : "")
             + (!o.has("key") ? "" : o.optDouble("key") < 0 ? " · 멈춘 중에도 침" : String.format(Locale.KOREA, " · 마지막 입력 %.1f초 전", o.optDouble("key")))
-            + (o.has("round") ? " · R 누르고 " + o.optInt("round") + "초" : "") + hosts(o)
+            + (o.has("round") ? " · R 누르고 " + o.optInt("round") + "초" : "") + hosts(o, plain)
             + (o.optBoolean("quiet") ? " · 통계 막음" : "");
     }
 
-    private static String hosts(JSONObject o) {
+    private static String hosts(JSONObject o, boolean plain) {
         JSONArray l = o.optJSONArray("hosts");
         if (l == null) return o.has("out") ? " · 바깥 요청 " + o.optInt("out") + (o.optInt("out") > 0 ? " (" + o.optString("host") + ")" : "") : ""; // written by 1.9
         if (l.length() == 0) return " · 직전 요청 없음";
         StringBuilder s = new StringBuilder(" · 직전 요청:");
         for (int i = 0; i < l.length(); i++) {
             JSONObject h = l.optJSONObject(i);
-            double before = h.optLong("before") / 1000.0;
+            double before = h.optLong("before") / 1000.0, often = h.optDouble("often");
             s.append(i > 0 ? ", " : " ").append(h.optString("host")).append(" ").append(h.optInt("n")).append("개 ")
-                .append(before < 0 ? "멈춘 중" : String.format(Locale.KOREA, "%.1f초 전", before)).append(" 평소 분당 ").append(h.optDouble("often"));
+                .append(before < 0 ? "멈춘 중" : String.format(Locale.KOREA, "%.1f초 전", before))
+                .append(!plain ? " 평소 분당 " + often : often < 1 ? " (평소 1분에 1번 미만)" : " (평소 1분에 " + Math.round(often) + "번)");
         }
         return s.toString();
     }

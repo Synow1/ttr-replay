@@ -6,6 +6,7 @@ import android.graphics.Canvas;
 import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.Path;
+import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.os.SystemClock;
@@ -227,6 +228,7 @@ final class PadView extends View {
         } catch (JSONException | IllegalArgumentException e) {
             buttons = defaults();
         }
+        edges();
         reveal();
     }
 
@@ -239,6 +241,7 @@ final class PadView extends View {
             return;
         }
         prefs.edit().putString(slot(), a.toString()).putFloat("opacity", opacity).putBoolean("haptics", haptics).putBoolean("peek", peek).apply();
+        edges();
         invalidate();
     }
 
@@ -263,8 +266,69 @@ final class PadView extends View {
         }
         editing = on;
         straighten();
+        edges();
         pick(null);
         reveal();
+    }
+
+    /** Swiping back does not start on the buttons at the sides, where a finger that slides would end up in the menu. */
+    private void edges() {
+        List<Rect> l = new ArrayList<>();
+        if (getVisibility() == VISIBLE && !editing)
+            for (Button b : buttons) {
+                if (!b.on || ends(b)) continue;
+                float x = b.x * getWidth(), y = b.y * getHeight(), w = b.half() * dp, h = (b.size / 2 + NEAR) * dp;
+                if (x - w < 32 * dp) l.add(new Rect(0, Math.round(y - h), Math.round(x + w), Math.round(y + h)));
+                if (x + w > getWidth() - 32 * dp) l.add(new Rect(Math.round(x - w), Math.round(y - h), getWidth(), Math.round(y + h)));
+            }
+        setSystemGestureExclusionRects(l);
+    }
+
+    @Override
+    protected void onVisibilityChanged(View changed, int visibility) {
+        super.onVisibilityChanged(changed, visibility);
+        edges();
+    }
+
+    // ------------------------------------------------------------ all of them larger or smaller
+
+    /** The size of a button in the middle of them, in dp. */
+    int size() {
+        float sum = 0;
+        int n = 0;
+        for (Button b : buttons)
+            if (b.on && !ends(b)) {
+                sum += b.size;
+                n++;
+            }
+        return n == 0 ? 0 : Math.round(sum / n);
+    }
+
+    /** One step larger or smaller, all in the same proportion; not past what a single one may be. */
+    void scale(int d) {
+        float by = d > 0 ? 1.06f : 1 / 1.06f;
+        for (Button b : buttons) if (b.on && !ends(b) && (b.size * by < LEAST_SIZE || b.size * by > MOST_SIZE)) return;
+        for (Button b : buttons)
+            if (!ends(b)) {
+                b.size = clamp(b.size * by, LEAST_SIZE, MOST_SIZE);
+                inside(b);
+            }
+        save();
+    }
+
+    void resize(Button b, int d) {
+        b.size = clamp(b.size + d * 6, LEAST_SIZE, MOST_SIZE);
+        inside(b);
+        save();
+    }
+
+    private static final int LEAST_SIZE = 36, MOST_SIZE = 130;
+
+    /** Keeps the whole button on the screen. */
+    private void inside(Button b) {
+        float w = Math.min(b.half() * dp, getWidth() / 2f), h = b.size * dp / 2;
+        b.x = clamp(b.x * getWidth(), w, getWidth() - w) / getWidth();
+        b.y = clamp(b.y * getHeight(), h, getHeight() - h) / getHeight();
     }
 
     // ------------------------------------------------------------ kept arrangements
@@ -329,13 +393,19 @@ final class PadView extends View {
         return list().get(i).optString("pad").equals(current());
     }
 
-    private String freeName(String name) {
+    /** The name of the one in use; how many are kept if it is none of them, null without any. */
+    String inUse() {
+        List<String> names = setups();
+        for (int i = 0; i < names.size(); i++) if (isNow(i)) return names.get(i);
+        return names.isEmpty() ? null : "저장 " + names.size() + "개";
+    }
+
+    private static String freeName(String name, List<String> had) {
         name = name.trim();
         if (name.length() > 20) name = name.substring(0, 20);
-        if (name.isEmpty()) name = "세팅";
-        List<String> had = setups();
+        if (name.isEmpty()) name = "배치";
         String free = name;
-        for (int i = 2; had.contains(free); i++) free = name + " " + i;
+        for (int i = 2; had.contains(free); i++) free = name + " (" + i + ")";
         return free;
     }
 
@@ -348,7 +418,19 @@ final class PadView extends View {
     private void add(String name, String pad) {
         List<JSONObject> l = list();
         try {
-            l.add(new JSONObject().put("name", freeName(name)).put("pad", pad));
+            l.add(new JSONObject().put("name", freeName(name, setups())).put("pad", pad));
+        } catch (JSONException e) {
+            return;
+        }
+        all(l);
+    }
+
+    void rename(int i, String name) {
+        List<JSONObject> l = list();
+        List<String> others = setups();
+        others.remove(i);
+        try {
+            l.get(i).put("name", freeName(name, others));
         } catch (JSONException e) {
             return;
         }
@@ -375,9 +457,14 @@ final class PadView extends View {
     void use(int i) {
         String now = current(), pad = list().get(i).optString("pad");
         if (pad.equals(now)) return;
+        List<String> named = new ArrayList<>();
+        for (JSONObject o : list()) named.add(o.optString("pad"));
+        String before = prefs.getString("previous", null);
+        // One without a name is only here: a switch between two with names does not push it out
+        boolean only = before != null && !named.contains(before) && named.contains(now);
         try {
             use(pad);
-            prefs.edit().putString("previous", now).apply();
+            if (!only) prefs.edit().putString("previous", now).apply();
         } catch (JSONException e) {
             load();
         }
@@ -420,7 +507,7 @@ final class PadView extends View {
                     JSONObject b = a.getJSONObject(i);
                     out.put(new JSONObject().put("id", b.getString("id")).put("key", Keys.valueOf(b.getString("key")).name())
                         .put("x", clamp((float) b.getDouble("x"), 0, 1)).put("y", clamp((float) b.getDouble("y"), 0, 1))
-                        .put("size", clamp((float) b.getDouble("size"), 36, 130)).put("on", b.getBoolean("on")));
+                        .put("size", clamp((float) b.getDouble("size"), LEAST_SIZE, MOST_SIZE)).put("on", b.getBoolean("on")));
                 }
                 clean.put(way, out);
             }
@@ -555,7 +642,7 @@ final class PadView extends View {
         removeCallbacks(settle);
         if (keep) {
             String was = current();
-            size();
+            fill();
             save();
             prefs.edit().putString("previous", was).apply();
         } else load();
@@ -568,16 +655,12 @@ final class PadView extends View {
     }
 
     /** As large as the places the fingers chose allow without one lying on another. */
-    private void size() {
+    private void fill() {
         float w = getWidth() / dp, h = getHeight() / dp;
         for (Button b : buttons) if (b.on && !ends(b)) b.size = 84;
         for (boolean again = true; again; ) {
             again = false;
-            for (Button b : buttons) {
-                if (!b.on || ends(b)) continue;
-                b.x = clamp(b.x * w, b.half(), w - b.half()) / w;
-                b.y = clamp(b.y * h, b.size / 2, h - b.size / 2) / h;
-            }
+            for (Button b : buttons) if (b.on && !ends(b)) inside(b);
             for (Button a : buttons)
                 for (Button b : buttons) {
                     if (a == b || !a.on || !b.on || ends(a) || a.size <= 40) continue;
@@ -614,6 +697,7 @@ final class PadView extends View {
             // Glass has no edges to feel, so a finger a little off still gets the nearest key; not the two that end a game
             d -= b.size * dp / 2;
             if (d < (editing || ends(b) || reach == 0 || SystemClock.uptimeMillis() - pressed > IDLE ? reach : NEAR) * dp && d < near) {
+                if (editing && b == picked && d < 0) return b; // it is drawn over the others
                 near = d;
                 best = b;
             }
@@ -734,9 +818,9 @@ final class PadView extends View {
                 break;
             case MotionEvent.ACTION_MOVE:
                 if (picked != null) {
-                    float r = picked.size * dp / 2, w = Math.min(picked.half() * dp, getWidth() / 2f);
-                    picked.x = clamp(x + grabX, w, getWidth() - w) / getWidth();
-                    picked.y = clamp(y + grabY, r, getHeight() - r) / getHeight();
+                    picked.x = (x + grabX) / getWidth();
+                    picked.y = (y + grabY) / getHeight();
+                    inside(picked);
                     invalidate();
                 }
                 break;
@@ -760,37 +844,42 @@ final class PadView extends View {
             c.drawCircle(hands.valueAt(i)[0], hands.valueAt(i)[1], 30 * dp, paint);
         }
         boolean fading = false;
-        for (Button b : buttons) {
-            if (!b.on && !editing) continue;
-            float m = seen(b);
-            if (m == 0) continue;
-            boolean clear = silent(b), down = !clear && held.indexOfValue(b) >= 0;
-            if (m < 1 || peek && !clear && held.indexOfValue(b) < 0 && SystemClock.uptimeMillis() - b.left < FADE) fading = true;
-            float cx = b.x * getWidth(), cy = b.y * getHeight(), r = b.size * dp / 2;
-            float a = editing ? (b.on ? 1 : .35f) : opacity;
-            box.set(cx - b.half() * dp, cy - r, cx + b.half() * dp, cy + r);
-            float round = r * .62f;
-            paint.setStyle(Paint.Style.FILL);
-            paint.setColor(down ? tint(0xFFF57206, Math.min(1, a + .35f)) : tint(0xFF1C1712, a * m * (clear ? .4f : 1)));
-            c.drawRoundRect(box, round, round, paint);
-            paint.setStyle(Paint.Style.STROKE);
-            paint.setStrokeWidth((b == picked ? 3 : 1.5f) * dp);
-            paint.setColor(b == picked ? 0xFFFF9A3C : tint(0xFFFFECD6, a * .45f * m));
-            c.drawRoundRect(box, round, round, paint);
-            float ink = clear ? .6f * m : m;
-            paint.setColor(tint(0xFFFFFFFF, Math.min(1, a + .3f) * ink));
-            // The key's own name in small below the picture, as on a keyboard
-            boolean named = keyboard && !b.slides() && !b.id.equals("esc") && !b.id.equals("retry");
-            icon(c, b, cx, named ? cy - r * .16f : cy, r * (named ? .36f : b.ratio > 1 ? .5f : .42f));
-            if (named) {
-                paint.setStyle(Paint.Style.FILL);
-                paint.setTextSize(r * .3f);
-                paint.setColor(tint(0xFFFFFFFF, Math.min(1, a + .1f) * ink));
-                c.drawText(b.key.label, cx, cy + r * .74f, paint);
-            }
-        }
+        for (Button b : buttons) if (b != picked) fading |= draw(c, b);
+        if (picked != null) fading |= draw(c, picked);
         if (fading) postInvalidateOnAnimation();
         else if (peek && shown > SystemClock.uptimeMillis()) postInvalidateDelayed(shown - SystemClock.uptimeMillis() + 1);
+    }
+
+    /** True while it is about to look different by itself. */
+    private boolean draw(Canvas c, Button b) {
+        if (!b.on && !editing) return false;
+        float m = seen(b);
+        if (m == 0) return false;
+        boolean clear = silent(b), down = !clear && held.indexOfValue(b) >= 0;
+        boolean fading = m < 1 || peek && !clear && held.indexOfValue(b) < 0 && SystemClock.uptimeMillis() - b.left < FADE;
+        float cx = b.x * getWidth(), cy = b.y * getHeight(), r = b.size * dp / 2;
+        float a = editing ? (b.on ? 1 : .35f) : opacity;
+        box.set(cx - b.half() * dp, cy - r, cx + b.half() * dp, cy + r);
+        float round = r * .62f;
+        paint.setStyle(Paint.Style.FILL);
+        paint.setColor(down ? tint(0xFFF57206, Math.min(1, a + .35f)) : tint(0xFF1C1712, a * m * (clear ? .4f : 1)));
+        c.drawRoundRect(box, round, round, paint);
+        paint.setStyle(Paint.Style.STROKE);
+        paint.setStrokeWidth((b == picked ? 3 : 1.5f) * dp);
+        paint.setColor(b == picked ? 0xFFFF9A3C : tint(0xFFFFECD6, a * .45f * m));
+        c.drawRoundRect(box, round, round, paint);
+        float ink = clear ? .6f * m : m;
+        paint.setColor(tint(0xFFFFFFFF, Math.min(1, a + .3f) * ink));
+        // The key's own name in small below the picture, as on a keyboard
+        boolean named = keyboard && !b.slides() && !b.id.equals("esc") && !b.id.equals("retry");
+        icon(c, b, cx, named ? cy - r * .16f : cy, r * (named ? .36f : b.ratio > 1 ? .5f : .42f));
+        if (named) {
+            paint.setStyle(Paint.Style.FILL);
+            paint.setTextSize(r * .3f);
+            paint.setColor(tint(0xFFFFFFFF, Math.min(1, a + .1f) * ink));
+            c.drawText(b.key.label, cx, cy + r * .74f, paint);
+        }
+        return fading;
     }
 
     private static int tint(int color, float alpha) {
