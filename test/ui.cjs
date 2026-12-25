@@ -24,8 +24,8 @@ const PIXEL = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQ
   const proxy = process.env.HTTPS_PROXY ? { server: process.env.HTTPS_PROXY, bypass: "127.0.0.1" } : undefined;
   const browser = await chromium.launch({ proxy });
   const bad = [];
-  const context = async (width, height) => {
-    const c = await browser.newContext({ viewport: { width, height }, hasTouch: width < 700, isMobile: width < 700, locale: "ko-KR", timezoneId: "Asia/Seoul" });
+  const context = async (width, height, more = {}) => {
+    const c = await browser.newContext({ viewport: { width, height }, hasTouch: width < 700, isMobile: width < 700, locale: "ko-KR", timezoneId: "Asia/Seoul", ...more });
     await c.route("https://tetr.io/**", (r) => r.fulfill({ body: PIXEL, contentType: "image/png" }));
     return c;
   };
@@ -111,7 +111,7 @@ const PIXEL = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQ
 
   // Inside the Android app: a stand-in for what the app hands to the page
   const inApp = async () => {
-    const c = await context(390, 844);
+    const c = await context(390, 844, { userAgent: "Mozilla/5.0 (Linux; Android 15) Chrome/140.0.0.0 Mobile Safari/537.36 TTRMobile/1.13" });
     await c.addInitScript(() => {
       const log = (window.log = []);
       window.TTRApp = { version: () => 1, play: () => log.push("play"), update: () => log.push("update"), saveStart: (n, m) => !!log.push(`${n} ${m}`), savePart: (b) => !!log.push(atob(b).length), saveEnd: (g) => (log.push(g), g) };
@@ -121,18 +121,31 @@ const PIXEL = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQ
     const p = await open(c, "app");
     const check = (ok, what) => ok || bad.push(`app: ${what}`);
     await c.route("**/app/version.json", (r) => r.fulfill({ json: { code: 9, name: "9.9", notes: ["test"] } }));
+    // The first of each list, each with a picture (data/ may lack them)
+    await c.route("https://tetr.io/user-content/**", (r) => r.fulfill({ contentType: "image/svg+xml", body: '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="320"><rect width="320" height="320" fill="#c55"/></svg>' }));
+    await c.route("**/data/tops.json", (r) => r.fulfill({ json: { list: ["league", "40l", "blitz"].map((m) => ({ m, i: "5e9d4eec530bc13f9fdcd2c0", u: "someone", c: "KR", av: 1, v: 24000 })) } }));
     await p.goto(`${base}#/`);
     await p.waitForSelector(".play-card");
     await p.waitForSelector(".update-card:not([hidden])");
     check((await p.textContent(".update-card")).includes("9.9"), "no word of the newer app");
     await p.waitForTimeout(700);
     await p.screenshot({ path: `${shots}/app_home.png` });
+    check((await p.textContent(".app-version")) === "앱 버전 1.13 · 새 버전 9.9 나옴", "does not say which version it is");
     await p.tap(".update-card .btn");
     await p.evaluate(() => onTTRUpdate("40"));
     check((await p.evaluate(() => log.shift())) === "update" && (await p.textContent(".update-card .btn")).includes("40%"), "the update button did nothing");
     await p.tap(".play-card");
     await p.tap(".tabbar button");
     check((await p.evaluate(() => log.join())) === "play,play", "the play buttons did not reach the app");
+    await c.route("**/app/version.json", (r) => r.fulfill({ json: { code: 1, name: "1.13", notes: [] } }));
+    await p.reload();
+    await p.waitForFunction(() => document.querySelector(".app-version")?.textContent === "앱 버전 1.13 · 최신", null, { timeout: 8000 }).catch(() => check(false, "does not say it is the newest"));
+    check(!(await p.isVisible(".update-card")), "offers what it already is");
+    await p.waitForSelector(".top .glow", { state: "attached" });
+    await p.waitForTimeout(500);
+    const tops = await p.$$eval(".top", (l) => l.map((x) => x.offsetHeight));
+    check(tops.length && Math.max(...tops) < 220, `the cards of the first are ${Math.max(...tops)} high`);
+    await p.screenshot({ path: `${shots}/app_home_newest.png` });
     await p.goto(`${base}#/search`);
     await p.waitForSelector(".search");
     check(!(await p.isVisible(".live")), "asks for a relay address it does not need");

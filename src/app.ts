@@ -16,11 +16,13 @@ export interface Release {
   notes: string[];
 }
 
-/** The newer version, if there is one. */
-export async function newerApp(app: App): Promise<Release | null> {
+/** The name of the app this runs in, such as 1.13: it stands in the browser name it gives. */
+export const APP_NAME = /TTRMobile\/([\d.]+)/.exec(navigator.userAgent)?.[1] ?? "";
+
+/** The newest version, or null if it could not be asked. */
+export async function newestApp(): Promise<Release | null> {
   const r = await fetch("app/version.json", { cache: "no-cache" }).catch(() => null);
-  const v = r?.ok ? ((await r.json().catch(() => null)) as Release | null) : null;
-  return v && v.code > app.version() ? v : null;
+  return r?.ok ? ((await r.json().catch(() => null)) as Release | null) : null;
 }
 
 const APK = "https://github.com/Synow1/ttr-replay/raw/main/app/ttr-mobile.apk";

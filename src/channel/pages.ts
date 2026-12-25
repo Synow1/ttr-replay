@@ -1,4 +1,4 @@
-import { APP, newerApp, updateApp, type App } from "../app";
+import { APP, APP_NAME, newestApp, updateApp, type App } from "../app";
 import { getAvatarUrl, getChProxyUrl, setChProxyUrl } from "../directory";
 import { duelRows, namesRow } from "../duel";
 import { extractReplayId } from "../presets";
@@ -33,7 +33,7 @@ export async function homePage(el: HTMLElement, alive: Alive) {
   el.innerHTML = `<section class="lead"><canvas class="lead-gl" aria-hidden="true"></canvas>
       <div class="lead-text"><h1><span class="count">${num(s.rankedcount)}</span>명의 랭커</h1><p>점 하나가 한 명, 색은 랭크. 흰 점은 랭크가 ?인 유저.</p><a class="lead-link" href="#/map">지도 열기</a></div>
       <a class="search-link" href="#/search">${SEARCH}<span>닉네임이나 리플레이 링크</span></a></section>
-    ${APP ? `<div class="update-card" hidden></div><button class="play-card"><span><b>테트리오 플레이</b><small>터치 버튼으로 바로 시작</small></span>${PAD}</button>` : ""}
+    ${APP ? `<div class="update-card" hidden></div><button class="play-card"><span><b>테트리오 플레이</b><small>터치 버튼으로 바로 시작</small></span>${PAD}</button>${APP_NAME ? `<p class="app-version">앱 버전 <b>${esc(APP_NAME)}</b><span></span></p>` : ""}` : ""}
     <section class="starred" ${mine.length ? "" : "hidden"}><h2 class="head">즐겨찾기</h2><ol class="rows"></ol></section>
     ${tops ? `<h2 class="head">지금 1위</h2><div class="tops scroll">${tops.list.map((t) => `<a class="top" href="#/lb/${t.m}">${t.i ? `<img class="glow" src="${esc(getAvatarUrl({ id: t.i, av: t.av }))}" alt="" data-pic data-who="${esc(t.i)}" />` : ""}<small>${MODE_NAME[t.m]}${t.m.startsWith("zenith") ? " · 주간" : ""}</small>${avatar(t, "lg")}<em>${t.m === "league" ? num(t.v) : result(t.m, t.v)}</em><b>${flag(t.c)}${esc(t.u)}</b></a>`).join("")}</div>` : ""}
     <div class="links"><a href="#/league"><b>랭크 커트라인과 분포</b><small>랭크별 평균, 나라별 랭커</small></a><a href="#/vs"><b>두 명 비교</b><small>스탯과 예상 승률</small></a></div>
@@ -307,8 +307,12 @@ export async function vsPage(el: HTMLElement, a: string, b: string, alive: Alive
 }
 
 async function offerUpdate(app: App, card: HTMLElement) {
-  const v = await newerApp(app);
+  const v = await newestApp();
   if (!v || !card.isConnected) return;
+  const newer = v.code > app.version();
+  const said = card.parentElement!.querySelector(".app-version span");
+  if (said) said.textContent = newer ? ` · 새 버전 ${v.name} 나옴` : " · 최신";
+  if (!newer) return;
   card.innerHTML = `<b>새 버전 ${esc(v.name)}</b><ul>${v.notes.map((n) => `<li>${esc(n)}</li>`).join("")}</ul><button class="btn primary">업데이트</button>`;
   const b = card.querySelector("button")!;
   b.addEventListener("click", () => updateApp(app, (t) => (b.textContent = t)));
