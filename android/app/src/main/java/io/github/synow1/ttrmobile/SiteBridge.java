@@ -1,7 +1,9 @@
 package io.github.synow1.ttrmobile;
 
+import android.content.ClipData;
 import android.content.ContentResolver;
 import android.content.ContentValues;
+import android.content.Intent;
 import android.net.Uri;
 import android.os.Environment;
 import android.provider.MediaStore;
@@ -16,6 +18,7 @@ final class SiteBridge {
     private final MainActivity app;
     private Uri file;
     private OutputStream out;
+    private Uri saved; // the last one finished
 
     SiteBridge(MainActivity app) {
         this.app = app;
@@ -83,10 +86,20 @@ final class SiteBridge {
                 ContentValues v = new ContentValues();
                 v.put(MediaStore.Downloads.IS_PENDING, 0);
                 r.update(file, v, null, null);
+                saved = file;
             } else r.delete(file, null, null);
         }
         out = null;
         file = null;
         return ok;
+    }
+
+    /** Offers the file saved last to other apps. */
+    @JavascriptInterface
+    public synchronized void share() {
+        if (saved == null) return;
+        Intent i = new Intent(Intent.ACTION_SEND).setType(app.getContentResolver().getType(saved)).putExtra(Intent.EXTRA_STREAM, saved).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        i.setClipData(ClipData.newRawUri(null, saved));
+        app.runOnUiThread(() -> app.startActivity(Intent.createChooser(i, null)));
     }
 }
