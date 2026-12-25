@@ -674,6 +674,45 @@ public class AppTest {
         shot("stalls");
     }
 
+    /** What the page was busy with during a standstill is found out, a loop as well as a full memory being tidied. */
+    @Test
+    public void probe() throws Exception {
+        app.prefs.edit().putBoolean("probe", true).commit();
+        openPlay(false);
+        SystemClock.sleep(3000);
+        in.runOnMainSync(app.stalls::clear);
+        String[] work = {"var t=Date.now();while(Date.now()-t<1500);1", "var t=Date.now();window.k=[];while(Date.now()-t<2500){for(var i=0;i<20000;i++)k.push({a:i,b:[i]});if(k.length>4e6)k=[]};1"};
+        for (int n = 0; n < work.length; n++) {
+            String code = work[n];
+            float[] z = middle("ccw");
+            org.json.JSONArray why = null;
+            for (int round = 0; round < 3 && why == null; round++) { // a small standstill of the emulator's own may be looked at instead
+                in.runOnMainSync(app.stalls::clear);
+                tap(z[0], z[1], "KeyZ");
+                in.runOnMainSync(() -> app.game.evaluateJavascript(code, null));
+                for (int i = 0; i < 40 && why == null; i++) {
+                    SystemClock.sleep(500);
+                    for (org.json.JSONObject o : app.stalls.all()) if (o.has("why") && o.getLong("ms") >= 1000) {
+                        why = o.getJSONArray("why");
+                        android.util.Log.i("TTRTEST", "why " + n + ": " + Stalls.line(o, false));
+                    }
+                }
+            }
+            assertNotNull(app.stalls.all().toString(), why);
+            String all = Probe.all(why);
+            assertTrue(all, all.contains("CrRendererMain"));
+            if (n == 0) assertEquals(all, "테트리오의 계산", Probe.guess(why, 1500));
+            else assertTrue(all, all.contains("GC"));
+            SystemClock.sleep(Probe.REST + 2000);
+            in.runOnMainSync(() -> assertTrue("not started again", android.webkit.TracingController.getInstance().isTracing()));
+        }
+        in.runOnMainSync(app::back);
+        in.runOnMainSync(() -> assertTrue(tapText(app.play, "문제 해결")));
+        shot("repairs");
+        in.runOnMainSync(app::leave);
+        in.runOnMainSync(() -> assertFalse(android.webkit.TracingController.getInstance().isTracing()));
+    }
+
     /** Buttons that show only when pressed. */
     @Test
     public void peek() throws Exception {

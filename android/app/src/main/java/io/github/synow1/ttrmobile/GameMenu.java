@@ -206,6 +206,20 @@ final class GameMenu {
         }));
         int stood = app.stalls.all().size();
         list.addView(row("멈춤 기록", stood > 0 ? stood + "번" : "없음", v -> show(this::stalls)));
+        list.addView(row("멈춤 원인 찾기", app.stalls.probe.on() ? "켜짐" : "꺼짐", v -> {
+            boolean on = !app.stalls.probe.on();
+            app.prefs.edit().putBoolean("probe", on).apply();
+            if (on) app.stalls.probe.start();
+            else app.stalls.probe.stop();
+            say(on ? "멈출 때마다 이유까지 남겨요. 찾고 나면 꺼 주세요" : "이제 이유는 안 남겨요");
+            redo();
+        }));
+        boolean sixty = app.prefs.getBoolean("sixty", false);
+        list.addView(row("화면 주사율", sixty ? "60Hz" : "최대", v -> {
+            app.prefs.edit().putBoolean("sixty", !sixty).apply();
+            app.applyWindow();
+            redo();
+        }));
         list.addView(row("테트리오 방문 통계", app.quiet() ? "막음" : "보냄", v -> {
             app.prefs.edit().putBoolean("quiet", !app.quiet()).apply();
             say("테트리오 새로고침을 누르면 바뀌어요");

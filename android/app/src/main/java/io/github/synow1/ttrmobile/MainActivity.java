@@ -177,7 +177,7 @@ public final class MainActivity extends Activity {
         else if (playing()) turn = prefs.getBoolean("tall", false) ? ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT : ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE;
         setRequestedOrientation(turn);
         WindowManager.LayoutParams a = getWindow().getAttributes();
-        float hz = playing() ? hot ? 60 : fastest() : 0;
+        float hz = playing() ? hz() : 0;
         if (a.preferredRefreshRate != hz) {
             a.preferredRefreshRate = hz;
             getWindow().setAttributes(a);
@@ -190,6 +190,12 @@ public final class MainActivity extends Activity {
         root.requestApplyInsets();
     }
 
+    @Override
+    public void onTrimMemory(int level) {
+        super.onTrimMemory(level);
+        stalls.trimmed();
+    }
+
     private boolean hot;
     private PowerManager.OnThermalStatusChangedListener warmth;
 
@@ -199,6 +205,11 @@ public final class MainActivity extends Activity {
         if (now == hot) return;
         hot = now;
         applyWindow();
+    }
+
+    /** Pictures a second for the game. */
+    private float hz() {
+        return hot || prefs.getBoolean("sixty", false) ? 60 : fastest();
     }
 
     /** From Android 15 on, a game gets 60 pictures a second unless it asks for what the screen can do. */
@@ -465,7 +476,7 @@ public final class MainActivity extends Activity {
         s.setMediaPlaybackRequiresUserGesture(false);
         CookieManager.getInstance().setAcceptThirdPartyCookies(game, true);
         zoom();
-        if (Build.VERSION.SDK_INT >= 35) game.setRequestedFrameRate(hot ? 60 : fastest());
+        if (Build.VERSION.SDK_INT >= 35) game.setRequestedFrameRate(hz());
         // What the page makes itself (blob:, data:) could only be read by code put into it
         game.setDownloadListener((from, agent, disposition, mime, size) -> {
             if (from.startsWith("https:")) outside(Uri.parse(from));

@@ -44,10 +44,13 @@ final class Stalls {
     private int question;
     private long since; // when this stretch of play began
     private final ArrayDeque<Object[]> fetched = new ArrayDeque<>(); // {when, host}, newest last
+    final Probe probe;
+    private long trimmed; // when Android last asked for memory back
     private final Map<String, Integer> often = new HashMap<>(); // host -> how many since then
 
     Stalls(MainActivity app) {
         this.app = app;
+        probe = new Probe(app);
     }
 
     /** A file of their own, for the app's settings are backed up and these tell only about this phone. */
@@ -72,11 +75,18 @@ final class Stalls {
         }
         due = since + STEP;
         main.postAtTime(tick, due);
+        probe.start();
     }
 
     void stop() {
         on = false;
         main.removeCallbacks(tick);
+        probe.stop();
+    }
+
+    /** Android wants memory back, upon which a page may tidy up all at once. */
+    void trimmed() {
+        trimmed = SystemClock.uptimeMillis();
     }
 
     /** The page fetches something. Comes from a thread of the WebView's own. */
@@ -162,10 +172,30 @@ final class Stalls {
             if (app.pad.retried > 0) o.put("round", (began - app.pad.retried) / 1000);
             Intent b = app.registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED)); // the last one sent, no receiver
             if (b != null) o.put("temp", b.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0) / 10.0).put("plug", b.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0);
+            if (trimmed > 0 && began - trimmed < 10_000) o.put("trim", (began - trimmed) / 1000.0);
+            if (probe.writing()) o.put("probe", true); // this one may be its doing
+            else if (ms >= 600) {
+                long at = o.getLong("at");
+                probe.look(began, ms, why -> explain(at, why));
+            }
             l.add(o);
         } catch (JSONException e) {
             return;
         }
+        keep(l);
+    }
+
+    private void explain(long at, JSONArray who) {
+        List<JSONObject> l = all();
+        try {
+            for (JSONObject o : l) if (o.optLong("at") == at) o.put("why", who);
+        } catch (JSONException e) {
+            return;
+        }
+        keep(l);
+    }
+
+    private void keep(List<JSONObject> l) {
         kept().edit().putString("stalls", new JSONArray(l.subList(Math.max(0, l.size() - KEEP), l.size())).toString()).apply();
     }
 
@@ -218,6 +248,8 @@ final class Stalls {
             + (o.has("min") ? " · " + o.optInt("min") + "분째" : "") + (o.has("temp") ? " · 배터리 " + o.optDouble("temp") + "도" + (o.optBoolean("plug") ? " 충전 중" : "") : "")
             + (!o.has("key") ? "" : o.optDouble("key") < 0 ? " · 멈춘 중에도 침" : String.format(Locale.KOREA, " · 마지막 입력 %.1f초 전", o.optDouble("key")))
             + (o.has("round") ? " · R 누르고 " + o.optInt("round") + "초" : "") + hosts(o, plain)
+            + (o.has("trim") ? String.format(Locale.KOREA, " · 메모리 반납 요청 %.1f초 전", o.optDouble("trim")) : "") + (o.optBoolean("probe") ? " · 원인 기록을 저장하던 중" : "")
+            + (o.optJSONArray("why") == null ? "" : " · 원인: " + Probe.guess(o.optJSONArray("why"), o.optLong("ms")) + (plain ? "" : " [" + Probe.all(o.optJSONArray("why")) + "]"))
             + (o.optBoolean("quiet") ? " · 통계 막음" : "");
     }
 
