@@ -8,7 +8,8 @@ import { fileURLToPath } from "node:url";
 const PLAYERS = [
   { id: "5e9d4eec530bc13f9fdcd2c0", u: "5han" },
   { id: "5e844b0868270e617d52c990", u: "czsmall0402" },
-  { id: "5e7cbb652932b46c9c671ce4", u: "icly" }
+  { id: "5e7cbb652932b46c9c671ce4", u: "icly" },
+  { id: "60fc068da2f6c832f63f1b7d", u: "miinhuyvcl" }
 ];
 const MODES = ["league", "40l", "blitz", "zenith", "zenithex"];
 const BUDGET_MS = Number(process.env.ARCHIVE_BUDGET_MS || 1200000); // a player added to the list has hundreds to begin with
