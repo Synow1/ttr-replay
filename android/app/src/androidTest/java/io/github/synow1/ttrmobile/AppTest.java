@@ -145,6 +145,7 @@ public class AppTest {
     @Test
     public void keyboard() throws Exception {
         openPlay(false);
+        assertTrue("an earlier player lost the keyboard", app.pad.keyboard);
         shot("play_wide");
         // Every button, as the key TETR.IO expects by default
         String[][] all = {{"left", "ArrowLeft"}, {"right", "ArrowRight"}, {"soft", "ArrowDown"}, {"hold", "KeyC"}, {"hard", "Space"},
@@ -195,7 +196,6 @@ public class AppTest {
     /** Someone new is asked how they play and has the two thumbs until then; who had the keyboard before keeps it. */
     @Test
     public void first() throws Exception {
-        assertTrue("an earlier player lost the keyboard", app.pad.keyboard);
         app.prefs.edit().remove("told").commit();
         openPlay(false);
         assertFalse(app.pad.keyboard);
