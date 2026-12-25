@@ -1,4 +1,3 @@
-import { getAvatarUrl, getRankStyle } from "../directory";
 import { esc } from "../duel";
 import {
   column, loadField, loadRecords, loadSeason1, loadUsers, placeText, rowNumbers, showable, stars, stat, STATS,
@@ -27,7 +26,6 @@ export interface Item {
   pic: { i?: string; u: string; av?: number };
   c: string;
   badge?: string;
-  tint?: string; // rank whose color lights the podium
   sub: string;
   value: string;
   unit?: string;
@@ -43,25 +41,8 @@ export function row(o: Item): string {
 
 const abc = (a: number, p: number, vs: number) => `${num(a, 1)} APM · ${p.toFixed(2)} PPS<span class="wide"> · ${num(vs, 1)} VS</span>`;
 
-/** The first three, large, lit by their own picture and rank color. */
-function podium(items: Item[]): string {
-  return `<ol class="podium">${items
-    .map(
-      (o, i) => `<li class="pod p${i + 1}" style="--c:${getRankStyle(o.tint || "z").fg}">${o.pic.i ? `<img class="glow" src="${esc(getAvatarUrl({ id: o.pic.i, av: o.pic.av }))}" alt="" data-pic data-who="${esc(o.pic.i)}" />` : ""}
-      <a href="${link(o.pic.u)}"><span class="place">${o.place}</span>${avatar(o.pic, "lg")}<b class="name">${flag(o.c)}${esc(o.pic.u)}${o.star ? `<i class="fav">★</i>` : ""}</b>
-      <span class="val"><b>${o.value}</b>${o.unit ? `<small>${o.unit}</small>` : ""}</span><small class="sub">${o.sub}</small>${o.badge ?? ""}</a>${o.extra ?? ""}</li>`
-    )
-    .join("")}</ol>`;
-}
-/** Fills a list whose first three stand on the podium above it. */
-function ranked(list: HTMLElement, count: number, item: (i: number) => Item) {
-  const top = count >= 3 ? 3 : 0;
-  if (top) list.insertAdjacentHTML("beforebegin", podium([0, 1, 2].map(item)));
-  endless(list, count - top, (i) => row(item(i + top)));
-}
-
 /** Adds rows as the end of the list comes near, so tens of thousands stay light. */
-function endless(list: HTMLElement, count: number, html: (i: number) => string, page = 60) {
+function endless(list: HTMLElement, count: number, item: (i: number) => Item, page = 60) {
   let shown = 0;
   const end = document.createElement("li");
   end.className = "end";
@@ -69,7 +50,7 @@ function endless(list: HTMLElement, count: number, html: (i: number) => string, 
   const more = () => {
     const to = Math.min(count, shown + page);
     let s = "";
-    for (; shown < to; shown++) s += html(shown);
+    for (; shown < to; shown++) s += row(item(shown));
     end.insertAdjacentHTML("beforebegin", s);
     if (shown >= count) seen.disconnect();
   };
@@ -112,9 +93,9 @@ export async function boardPage(el: HTMLElement, id: string, query: URLSearchPar
     const d = await loadSeason1();
     if (!alive()) return;
     box.innerHTML = `<p class="note">시즌 1 최종 순위 300위까지. 닉네임은 그때 이름이라 지금과 다를 수 있어요.</p><ol class="rows"></ol>`;
-    ranked(box.querySelector<HTMLElement>("ol.rows")!, d.all.length, (i) => {
+    endless(box.querySelector<HTMLElement>("ol.rows")!, d.all.length, (i) => {
       const p = d.all[i];
-      return { place: `${p.pl}`, pic: p, c: p.c, tint: p.rk, badge: rankBadge(p.rk), sub: abc(p.a, p.p, p.vs), value: num(p.v), unit: "TR" };
+      return { place: `${p.pl}`, pic: p, c: p.c, badge: rankBadge(p.rk), sub: abc(p.a, p.p, p.vs), value: num(p.v), unit: "TR" };
     });
   } else {
     const mode = id as RecordMode;
@@ -149,7 +130,7 @@ function regionBoard(box: HTMLElement, at: string, get: (kr: boolean) => [number
   const draw = () => {
     box.innerHTML = `<div class="bar"><div class="seg"><button data-k="0" class="${korea ? "" : "on"}">세계</button><button data-k="1" class="${korea ? "on" : ""}">한국</button></div><small>${esc(showable(at))} 기준</small></div>
       ${note ? `<p class="note">${note}</p>` : ""}<ol class="rows"></ol>`;
-    ranked(box.querySelector<HTMLElement>("ol.rows")!, ...get(korea));
+    endless(box.querySelector<HTMLElement>("ol.rows")!, ...get(korea));
     box.querySelectorAll<HTMLElement>("[data-k]").forEach((b) =>
       b.addEventListener("click", () => {
         korea = b.dataset.k === "1";
@@ -183,14 +164,6 @@ function leagueBoard(box: HTMLElement, f: Field) {
     for (const i of rows) nth.set(i, whole ? placeText(f, i) : guest(i) ? `≈${num((last = Math.max(last, n) + 1))}` : num(++n));
     if (league.low) rows.reverse();
     const open = rows.reduce((s, i) => s + (f.r[i] === "z" ? 1 : 0), 0);
-    // The podium is for official places; whoever is above the first stands over it
-    let above: number[] = [];
-    const top: number[] = [];
-    for (const i of rows) if (top.length < 3 && !guest(i)) top.push(i);
-    if (!league.low && top.length === 3) {
-      above = rows.splice(0, rows.indexOf(top[0]));
-      rows.splice(0, rows.length, ...top, ...rows.filter((i) => !top.includes(i)));
-    }
 
     box.innerHTML = `<div class="filters">
         <select data-f="sort" aria-label="정렬">${(Object.keys(STATS) as Stat[]).map((k) => `<option value="${k}" ${k === league.sort ? "selected" : ""}>${STATS[k].label} 순</option>`).join("")}</select>
@@ -198,19 +171,16 @@ function leagueBoard(box: HTMLElement, f: Field) {
         <select data-f="rank" aria-label="랭크"><option value="">모든 랭크</option>${RANKS.map((r) => `<option value="${r}" ${r === league.rank ? "selected" : ""}>${r === "z" ? "? (랭크 숨김)" : r.toUpperCase()}</option>`).join("")}</select>
         <button data-low class="${league.low ? "on" : ""}" title="거꾸로">${league.low ? "낮은 순" : "높은 순"}</button>
       </div>
-      <div class="bar"><small>${num(above.length + rows.length)}명 · ${esc(showable(f.at))} 기준</small><span><a href="#/map">지도</a><a href="#/league">분포</a></span></div>
+      <div class="bar"><small>${num(rows.length)}명 · ${esc(showable(f.at))} 기준</small><span><a href="#/map">지도</a><a href="#/league">분포</a></span></div>
       ${league.rank && league.rank !== "z" ? "" : `<label class="toggle"><input type="checkbox" data-hidden ${league.hidden || league.rank === "z" ? "checked" : ""} ${league.rank === "z" ? "disabled" : ""} /><span>? 유저도 보기${open ? ` <b>${num(open)}명</b>` : ""}<small>공식 순위가 없어서 TR로 잡은 예상 순위 ≈</small></span></label>`}
-      ${above.length ? `<ol class="rows above"></ol>` : ""}<ol class="rows main"></ol>`;
+      <ol class="rows"></ol>`;
     const item = (x: number): Item => {
       const me = rowNumbers(f, x);
       const est = f.r[x] === "z";
       const sub = whole ? abc(me.a, me.p, me.vs) : `세계 ${est ? "" : "#"}${placeText(f, x)}<span class="wide"> · ${abc(me.a, me.p, me.vs)}</span>`;
-      return { place: nth.get(x)!, cls: est ? "est" : "", pic: { i: f.id(x), u: f.u[x] }, c: f.c[x], tint: est ? f.br[x] : f.r[x], badge: rankBadge(f.r[x]), sub, value: showStat(league.sort, stat(me, league.sort)), unit: STATS[league.sort].label, star: fav.has(f.u[x]) };
+      return { place: nth.get(x)!, cls: est ? "est" : "", pic: { i: f.id(x), u: f.u[x] }, c: f.c[x], badge: rankBadge(f.r[x]), sub, value: showStat(league.sort, stat(me, league.sort)), unit: STATS[league.sort].label, star: fav.has(f.u[x]) };
     };
-    const ol = box.querySelector<HTMLElement>("ol.main")!;
-    if (above.length) box.querySelector("ol.above")!.innerHTML = above.map((x) => row(item(x))).join("");
-    if (league.low) endless(ol, rows.length, (k) => row(item(rows[k])));
-    else ranked(ol, rows.length, (k) => item(rows[k]));
+    endless(box.querySelector<HTMLElement>("ol.rows")!, rows.length, (k) => item(rows[k]));
     box.querySelector("[data-hidden]")?.addEventListener("change", () => {
       league.hidden = !league.hidden;
       draw();

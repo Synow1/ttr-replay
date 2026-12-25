@@ -79,7 +79,7 @@ function swap(change: () => void, who: string) {
   const marked: HTMLElement[] = [];
   const point = () => {
     if (!who || main.querySelector(".hero")) return; // the profile's own styles name its parts
-    const a = [...main.querySelectorAll<HTMLElement>(`.row > a, .pod > a`)].find((x) => {
+    const a = [...main.querySelectorAll<HTMLElement>(".row > a")].find((x) => {
       const r = x.getBoundingClientRect();
       return x.getAttribute("href") === `#/u/${encodeURIComponent(who)}` && r.bottom > 0 && r.top < innerHeight;
     });
