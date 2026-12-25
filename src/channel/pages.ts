@@ -127,6 +127,18 @@ export async function searchPage(el: HTMLElement, alive: Alive) {
     setChProxyUrl(el.querySelector<HTMLInputElement>(".proxy input")!.value);
     el.querySelector(".live summary")!.innerHTML = `모든 유저 실시간 조회 ${hasLive() ? "<b>켜짐</b>" : "(선택 설정)"}`;
   });
+  // Enter may come before the list of players does; it then counts once that is there
+  let ready = false;
+  let sent = false;
+  const open = () => {
+    const first = out.querySelector<HTMLAnchorElement>("a[href]");
+    if (input.value.trim() && first) location.href = first.href;
+  };
+  el.querySelector(".search")!.addEventListener("submit", (e) => {
+    e.preventDefault();
+    if (ready) open();
+    else sent = true;
+  });
   const [l, others, before] = await everyone();
   if (!alive()) return;
   let known = before;
@@ -147,12 +159,9 @@ export async function searchPage(el: HTMLElement, alive: Alive) {
     out.innerHTML = `<ol class="rows">${hits.map((u) => ladderRow(l, known, u)).join("")}</ol>${hits.includes(q) ? "" : `<p class="note pad"><a href="#/u/${enc(q)}">${esc(q)}</a> 이름 그대로 열기</p>`}`;
   };
   input.addEventListener("input", draw);
-  el.querySelector(".search")!.addEventListener("submit", (e) => {
-    e.preventDefault();
-    const first = out.querySelector<HTMLAnchorElement>("a[href]");
-    if (input.value.trim() && first) location.href = first.href;
-  });
   draw();
+  ready = true;
+  if (sent) open();
   void meetMissing([...stars(), ...recents()], alive, (u, k) => ((known = k), redraw(out, l, k, u)));
 }
 

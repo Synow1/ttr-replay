@@ -203,7 +203,18 @@ const PIXEL = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQ
     await p.waitForFunction(() => /배치 8\/10/.test(document.querySelector(".tab-body").textContent), null, { timeout: 4000 }).catch(() => check(false, "the old numbers stayed"));
   };
 
-  await Promise.all([inApp(), look([320, 568]), look([390, 844]), look([1280, 800]), use()]);
+  // On a slow line Enter comes before the list of players: it must not be lost
+  const slow = async () => {
+    const c = await context(390, 844);
+    await c.route(/data\/(ladder|index)\.json/, async (r) => (await new Promise((ok) => setTimeout(ok, 2500)), r.continue()));
+    const p = await open(c, "slow");
+    await p.goto(`${base}#/search`);
+    await p.fill("input[type=search]", "vexs");
+    await p.keyboard.press("Enter");
+    await p.waitForURL(/#\/u\/vexsery$/, { timeout: 15000 }).catch(() => bad.push(`slow: Enter while loading led to ${p.url()}`));
+  };
+
+  await Promise.all([inApp(), slow(), look([320, 568]), look([390, 844]), look([1280, 800]), use()]);
   await browser.close();
   server.close();
   console.log(bad.length ? bad.join("\n") : `ui: ${PAGES.length} pages at 3 sizes, list, search, map and viewer OK (${shots})`);
