@@ -9,6 +9,9 @@ on:
       real:
         description: "1 = also open tetr.io once and take its picture"
         default: ""
+      only:
+        description: "name of one test to run alone, such as probe"
+        default: ""
 
 permissions:
   contents: read
@@ -29,6 +32,9 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
       - uses: reactivecircus/android-emulator-runner@v2
+        env:
+          REAL: ${{ inputs.real }}
+          ONLY: ${{ inputs.only }}
         with:
           api-level: 35
           target: google_apis
@@ -36,7 +42,7 @@ jobs:
           profile: pixel_7
           disable-animations: true
           working-directory: android
-          script: REAL=${{ inputs.real }} bash test-on-device.sh
+          script: bash test-on-device.sh
       - uses: actions/upload-artifact@v7
         if: always()
         with:

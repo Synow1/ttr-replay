@@ -73,19 +73,21 @@ final class Probe {
                 @Override
                 public void close() throws IOException {
                     super.close();
-                    JSONArray who = null;
+                    long size = f.length(), written = SystemClock.uptimeMillis();
+                    JSONArray who;
                     try {
                         who = read(f, began * 1000, ms * 1000, now * 1000, asleep * 1000);
                     } catch (IOException | JSONException | RuntimeException e) {
-                        android.util.Log.w("TTR", "the record of the page's work cannot be read", e);
+                        who = failed(e);
                     }
                     f.delete();
                     JSONArray result = who;
+                    android.util.Log.i("TTRTEST", "record of " + size / 1000 + " kB, written in " + (written - now) + " ms, read in " + (SystemClock.uptimeMillis() - written) + " ms");
                     app.runOnUiThread(() -> {
                         if (!writing) return; // closed twice
                         writing = false;
                         rested = SystemClock.uptimeMillis() + REST;
-                        if (result != null) found.accept(result);
+                        found.accept(result);
                         if (wanted) start();
                     });
                 }
@@ -93,6 +95,17 @@ final class Probe {
         } catch (IOException e) {
             android.util.Log.w("TTR", "no room for the record", e);
         }
+    }
+
+    /** Says in the player's own list why there is nothing to see. */
+    private static JSONArray failed(Exception e) {
+        JSONArray l = new JSONArray();
+        try {
+            l.put(new JSONObject().put("who", "기록을 읽지 못함 " + e).put("busy", 0).put("cpu", 0));
+        } catch (JSONException never) {
+            // it is no number
+        }
+        return l;
     }
 
     private static final class Task {

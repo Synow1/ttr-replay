@@ -7,7 +7,7 @@ P=io.github.synow1.ttrmobile.debug
 case "$(adb shell getprop ro.kernel.qemu)$(adb shell getprop ro.boot.qemu)" in *1*) adb shell pm disable-user --user 0 com.google.android.apps.nexuslauncher ;; esac
 adb logcat -c
 adb shell settings put secure immersive_mode_confirmations confirmed # its first-time notice would cover the game
-adb shell am instrument -w ${REAL:+-e real 1} $P.test/androidx.test.runner.AndroidJUnitRunner | tee out.txt
+adb shell am instrument -w ${REAL:+-e real 1} ${ONLY:+-e class "io.github.synow1.ttrmobile.AppTest#$ONLY"} $P.test/androidx.test.runner.AndroidJUnitRunner | tee out.txt
 adb logcat -d -s TTRTEST:I AndroidRuntime:E chromium:E | tail -60
 rm -rf shots && adb pull /sdcard/Android/data/$P/files shots
 grep -q "^OK (" out.txt
