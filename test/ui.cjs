@@ -138,7 +138,7 @@ const PAGES = ["", "lb/league", "lb/40l", "lb/zenith", "lb/xp", "lb/s1", "league
     };
     const first = await page(() => p.goto(`${base}#/u/newcomer`));
     check(first.name < 2000 && first.numbers < 3200, `a new player took ${JSON.stringify(first)} ms`);
-    check(/배치 6\/10/.test(await p.textContent(".tab-body")), "placement games are not shown");
+    check(/배치 경기\s*6\/10/.test(await p.textContent(".tab-body")), "placement games are not shown");
     await lab.shot(p, "app_newcomer");
     await p.tap("[data-t=games]");
     check(await p.isVisible(".tab-body .skel"), "says there are no matches while they are on their way");
@@ -161,8 +161,8 @@ const PAGES = ["", "lb/league", "lb/40l", "lb/zenith", "lb/xp", "lb/s1", "league
     Object.assign(app.answers["users/5e9d4eec530bc13f9fdcd2c1/summaries"].league, { gamesplayed: 8 });
     await p.goto("about:blank");
     const later = await page(() => p.goto(`${base}#/u/newcomer`));
-    check(later.numbers < 1500 && /배치 6\/10/.test(await p.textContent(".tab-body")), `a player seen a while ago took ${JSON.stringify(later)} ms`);
-    await p.waitForFunction(() => /배치 8\/10/.test(document.querySelector(".tab-body").textContent), null, { timeout: 4000 }).catch(() => check(false, "the old numbers stayed"));
+    check(later.numbers < 1500 && /배치 경기\s*6\/10/.test(await p.textContent(".tab-body")), `a player seen a while ago took ${JSON.stringify(later)} ms`);
+    await p.waitForFunction(() => /배치 경기\s*8\/10/.test(document.querySelector(".tab-body").textContent), null, { timeout: 4000 }).catch(() => check(false, "the old numbers stayed"));
   };
 
   // On a slow line Enter comes before the list of players: it must not be lost

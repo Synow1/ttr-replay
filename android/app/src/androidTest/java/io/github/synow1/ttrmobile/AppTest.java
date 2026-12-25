@@ -597,6 +597,8 @@ public class AppTest {
         openPlay(false);
         float x = app.pad.button("ccw").x;
         android.view.View root = (android.view.View) app.play.getParent();
+        // The system's own word, that there is no keyboard, must not come in between
+        in.runOnMainSync(() -> app.getWindow().getDecorView().setOnApplyWindowInsetsListener((v, i) -> android.view.WindowInsets.CONSUMED));
         for (int ime : new int[]{600, 0}) {
             in.runOnMainSync(() -> root.dispatchApplyWindowInsets(new android.view.WindowInsets.Builder()
                 .setInsets(android.view.WindowInsets.Type.ime(), android.graphics.Insets.of(0, 0, 0, ime)).build()));
@@ -845,7 +847,7 @@ public class AppTest {
         until(app.site, "window.got", 30);
         assertEquals("\"turtle\"", js(app.site, "got.success&&got.data.username"));
         js(app.site, "fetch('live/api/../../../etc').then(r=>r.text()).catch(()=>0);location.hash='#/lb/league';0");
-        until(app.site, "document.querySelector('ol.main .place')", 40);
+        until(app.site, "document.querySelector('.board .row .place')", 40);
         painted("ranking");
         shot("site_ranking");
         // A file made in the page

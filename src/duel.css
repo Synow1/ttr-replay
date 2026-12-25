@@ -94,3 +94,7 @@
 .duel-bars span:first-child i {
   border-radius: 3px 0 0 3px;
 }
+
+.duel-bars i.less {
+  opacity: 0.4;
+}

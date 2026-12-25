@@ -7,6 +7,8 @@ export interface LineChart {
   sub?: string;
   points: [x: number, y: number][];
   h?: number;
+  dots?: [x: number, y: number][]; // the single values behind the line
+  most?: number; // nothing above this is drawn: one very bad value would flatten the rest
   invert?: boolean; // smaller is better: put it on top
   zero?: boolean; // start the axis at zero
   step?: boolean;
@@ -31,7 +33,8 @@ export function lineChart(el: HTMLElement, c: LineChart) {
   const W = Math.max(260, el.clientWidth);
   const H = c.h ?? 130;
   const [T, R, B] = [8, 8, 18];
-  const ys = pts.map((p) => p[1]);
+  const inside = (y: number) => c.most == null || y <= c.most;
+  const ys = [...pts, ...(c.dots || [])].map((p) => p[1]).filter(inside);
   let lo = c.zero ? 0 : Math.min(...ys);
   let hi = Math.max(...ys);
   if (hi === lo) hi = lo + 1;
@@ -42,7 +45,7 @@ export function lineChart(el: HTMLElement, c: LineChart) {
   for (let v = lo; v <= hi + step / 2; v += step) ticks.push(v);
   const label = c.tick || c.fmt;
   const L = 10 + Math.max(...ticks.map((t) => label(t).length)) * 6;
-  const [x0, x1] = [pts[0][0], pts[pts.length - 1][0]];
+  const [x0, x1] = [(c.dots || pts)[0][0], pts[pts.length - 1][0]];
   const X = (x: number) => L + ((x - x0) / (x1 - x0 || 1)) * (W - L - R);
   const Y = (y: number) => {
     const k = (y - lo) / (hi - lo);
@@ -55,11 +58,12 @@ export function lineChart(el: HTMLElement, c: LineChart) {
     <svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="${esc(c.title)}">
       ${ticks.map((t) => `<line class="grid" x1="${L}" x2="${W - R}" y1="${Y(t)}" y2="${Y(t)}"/><text x="${L - 5}" y="${Y(t) + 3.5}" text-anchor="end">${esc(label(t))}</text>`).join("")}
       <text x="${L}" y="${H - 3}">${esc(axis(x0))}</text><text x="${W - R}" y="${H - 3}" text-anchor="end">${esc(axis(x1))}</text>
-      ${c.step ? "" : `<path class="area" d="${d}L${X(x1).toFixed(1)} ${H - B}L${X(x0).toFixed(1)} ${H - B}Z"/>`}<path class="line" pathLength="1" d="${d}"/><line class="cur" y1="${T}" y2="${H - B}"/><circle r="4.5"/>
+      ${(c.dots || []).filter((p) => inside(p[1])).map(([x, y]) => `<circle class="dot" cx="${X(x).toFixed(1)}" cy="${Y(y).toFixed(1)}" r="1.8"/>`).join("")}
+      ${c.step || c.dots ? "" : `<path class="area" d="${d}L${X(x1).toFixed(1)} ${H - B}L${X(x0).toFixed(1)} ${H - B}Z"/>`}<path class="line" pathLength="1" d="${d}"/><line class="cur" y1="${T}" y2="${H - B}"/><circle class="at" r="4.5"/>
     </svg></figure>`;
   const read = el.querySelector(".read")!;
   const cur = el.querySelector(".cur")!;
-  const dot = el.querySelector("circle")!;
+  const dot = el.querySelector(".at")!;
   const place = ([x, y]: [number, number], live: boolean) => {
     read.innerHTML = `<b>${esc(c.fmt(y))}</b> <small>${esc(c.when(x))}</small>`;
     for (const a of ["x1", "x2"]) cur.setAttribute(a, String(X(x)));
@@ -105,14 +109,13 @@ export interface Bar {
   color?: string;
 }
 /** Columns side by side; touch one to read it. */
-export function columns(el: HTMLElement, title: string, sub: string, bars: Bar[], mark = -1) {
+export function columns(el: HTMLElement, title: string, sub: string, bars: Bar[], axis: string[]) {
   const max = Math.max(...bars.map((b) => b.v), 1);
   el.innerHTML = `<figure class="chart"><figcaption><span>${esc(title)} <small>${esc(sub)}</small></span><span class="read"></span></figcaption>
-    <div class="cols">${bars.map((b, i) => `<button data-i="${i}" class="${i === mark ? "mark" : ""}" aria-label="${esc(`${b.label} ${b.text}`)}"><i style="height:${Math.max(1, (b.v / max) * 100).toFixed(1)}%${b.color ? `;background:${b.color}` : ""}"></i></button>`).join("")}</div>
-    <div class="cols-axis"><span>${esc(bars[0]?.label ?? "")}</span><span>${esc(bars[bars.length - 1]?.label ?? "")}</span></div></figure>`;
+    <div class="cols">${bars.map((b, i) => `<button data-i="${i}" aria-label="${esc(`${b.label} ${b.text}`)}"><i style="height:${Math.max(1, (b.v / max) * 100).toFixed(1)}%${b.color ? `;background:${b.color}` : ""}"></i></button>`).join("")}</div>
+    <div class="cols-axis">${axis.map((t) => `<span>${esc(t)}</span>`).join("")}</div></figure>`;
   const read = el.querySelector(".read")!;
   const show = (i: number) => (read.innerHTML = bars[i] ? `<b>${esc(bars[i].text)}</b> <small>${esc(bars[i].label)}</small>` : "");
-  show(mark);
   const on = (e: Event) => {
     const b = (e.target as HTMLElement).closest<HTMLElement>("[data-i]");
     if (b) show(Number(b.dataset.i));

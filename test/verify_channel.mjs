@@ -58,7 +58,7 @@ for (let x = 0, l = 0; x < 1e9; x = x * 1.5 + 100) assert.ok(level(x) >= l && (l
 globalThis.window = globalThis;
 globalThis.document ??= {};
 const out = await esbuild.build({
-  stdin: { contents: 'export * from "./src/channel/format"; export { topShare, stat, loadRuns, loadProfile } from "./src/channel/data"; export { winChance } from "./src/channel/pages"; export { estimatedPlace, searchDirectory } from "./src/directory";', resolveDir: root },
+  stdin: { contents: 'export * from "./src/channel/format"; export { topShare, stat, loadRuns, loadProfile } from "./src/channel/data"; export { winChance } from "./src/channel/versus"; export { slips } from "./src/channel/find"; export { achText } from "./src/channel/achtext"; export { usual } from "./src/channel/mine"; export { estimatedPlace, searchDirectory } from "./src/directory";', resolveDir: root },
   bundle: true, format: "esm", write: false, logLevel: "error"
 });
 const m = await import(`data:text/javascript;base64,${Buffer.from(out.outputFiles[0].text).toString("base64")}`);

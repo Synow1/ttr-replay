@@ -1,4 +1,5 @@
 import { getRankStyle } from "../directory";
+import { me } from "../me";
 import { loadField, loadLadder, placeText, rowNumbers, stat, STATS, topShare } from "./data";
 import { esc, flag, num, rankBadge, showStat, topText } from "./format";
 import { clamp, LadderMap, UNRANKED, VIEWS } from "./map";
@@ -20,10 +21,10 @@ const GROUPS: [string, (r: string) => boolean][] = [
 
 export async function mapPage(el: HTMLElement, query: URLSearchParams, alive: () => boolean) {
   el.innerHTML = `<div class="map-page"><canvas class="map-gl" aria-label="랭커 지도"></canvas><canvas class="map-ink" aria-hidden="true"></canvas>
-    <div class="map-top"><div class="chips scroll views">${VIEWS.map((v, i) => `<button data-v="${i}" class="${i ? "" : "on"}">${v.label}</button>`).join("")}</div>
-      <form class="map-find"><input type="search" placeholder="닉네임으로 찾기" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="지도에서 닉네임 찾기" /></form></div>
+    <div class="map-top"><div class="chips scroll views">${VIEWS.map((v, i) => `<button data-v="${i}" class="${i ? "" : "on"}" aria-pressed="${!i}">${v.label}</button>`).join("")}</div>
+      <form class="map-find"><input type="search" placeholder="닉네임으로 찾기" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="지도에서 닉네임 찾기" /><button type="button" class="map-all" hidden>전체</button></form></div>
     <div class="map-side">${GROUPS.map(([g], i) => `<button data-g="${i}" style="--c:${g === "?" ? UNRANKED : getRankStyle(g.toLowerCase()).fg}" aria-pressed="false">${g}</button>`).join("")}</div>
-    <div class="map-card" hidden></div><p class="map-hint">벌려서 확대,<br />점을 눌러서 보기</p></div>`;
+    <div class="map-card" hidden></div><p class="map-hint">${matchMedia("(hover: hover)").matches ? "휠로 확대" : "벌려서 확대"},<br />점을 눌러서 보기</p></div>`;
   // Enter may come before the players do; it then counts once they are there
   let sent = false;
   let search = () => void (sent = true);
@@ -50,8 +51,8 @@ export async function mapPage(el: HTMLElement, query: URLSearchParams, alive: ()
     if (!r.height) return false;
     const was = room.join();
     const top = el.querySelector(".map-find")!.getBoundingClientRect().bottom - r.top;
-    const bar = document.querySelector(".tabbar")!.getBoundingClientRect().top - r.top;
-    const side = el.querySelector(".map-side")!.getBoundingClientRect().left - r.left;
+    const bar = Math.min(r.height, document.querySelector(".tabbar")!.getBoundingClientRect().top - r.top); // below the page while typing
+    const side = el.querySelector(".map-side")!.getBoundingClientRect().left - r.left || r.width;
     room = [40, top + 26, r.width - side + 10, r.height - bar + 34];
     el.querySelector<HTMLElement>(".map-page")!.style.setProperty("--floor", `${r.height - bar + 34}px`);
     return room.join() !== was;
@@ -65,7 +66,11 @@ export async function mapPage(el: HTMLElement, query: URLSearchParams, alive: ()
   map.inset = () => room;
 
   const g = ink.getContext("2d")!;
+  const all = el.querySelector<HTMLElement>(".map-all")!;
+  all.addEventListener("click", () => map.reset());
+  const own = l.row.get(me()) ?? -1;
   map.onDraw = () => {
+    all.hidden = map.zoom < 1.3;
     if (measure()) return map.draw(); // the browser moved its own bars
     const [w, h] = [ink.clientWidth, ink.clientHeight];
     const dpr = Math.min(devicePixelRatio || 1, 3);
@@ -111,6 +116,14 @@ export async function mapPage(el: HTMLElement, query: URLSearchParams, alive: ()
       if (!strong && boxes.some((o) => b[0] < o[0] + o[2] && o[0] < b[0] + b[2] && b[1] < o[1] + o[3] && o[1] < b[1] + b[3])) return false;
       boxes.push(b);
       if (strong) {
+        // The point itself too: among the others in the middle ranks it would not be seen
+        g.fillStyle = l.r[i] === "z" ? UNRANKED : getRankStyle(l.r[i]).fg;
+        g.strokeStyle = "#000";
+        g.lineWidth = 1;
+        g.beginPath();
+        g.arc(x, y, map.dot / 2 + 1, 0, 7);
+        g.fill();
+        g.stroke();
         g.strokeStyle = "#fff";
         g.lineWidth = 2;
         g.beginPath();
@@ -126,8 +139,9 @@ export async function mapPage(el: HTMLElement, query: URLSearchParams, alive: ()
       return true;
     };
     if (map.picked >= 0) put(map.picked, true);
+    if (own >= 0 && own !== map.picked) put(own, true);
     const max = map.zoom < 1.4 ? 7 : 26;
-    for (let i = 0, n = 0; i < l.size && n < max; i++) if (i !== map.picked && map.shown(i) && put(i, false)) n++;
+    for (let i = 0, n = 0; i < l.size && n < max; i++) if (i !== map.picked && i !== own && map.shown(i) && put(i, false)) n++;
   };
   map.draw();
   void document.fonts?.ready.then(() => map.draw());
@@ -143,12 +157,20 @@ export async function mapPage(el: HTMLElement, query: URLSearchParams, alive: ()
       const x = stat(me, k);
       return `<div><small>${STATS[k].label}</small><b>${showStat(k, x)}</b><em>${x ? topText(topShare(ranked, k, x)) : ""}</em></div>`;
     };
-    card.innerHTML = `<a href="#/u/${encodeURIComponent(l.u[i])}">${rankBadge(l.r[i])}<span><b>${flag(l.c[i])}${esc(l.u[i])}</b><small>세계 ${l.r[i] === "z" ? "" : "#"}${placeText(l, i)} · ${num(l.tr[i])} TR</small></span><i class="go">프로필</i></a><div class="map-nums">${cell(v.x.k)}${cell(v.y.k)}</div>`;
+    card.innerHTML = `<a href="#/u/${encodeURIComponent(l.u[i])}">${rankBadge(l.r[i])}<span><b>${flag(l.c[i])}${esc(l.u[i])}</b><small>세계 ${placeText(l, i)}위 · ${num(l.tr[i])} TR</small></span><i class="go">프로필</i></a><div class="map-nums">${cell(v.x.k)}${cell(v.y.k)}</div>`;
+  };
+  /** Moves the map just as far as the card would cover the picked point. */
+  const uncover = () => {
+    if (map.picked < 0) return;
+    const y = map.at(map.picked)[1];
+    const lid = card.offsetTop - 28;
+    if (y > lid && y < ink.clientHeight) map.move(0, lid - y);
   };
   const pick = (i: number) => {
     map.picked = i;
     hint.hidden = true;
     tell();
+    uncover();
     map.draw();
   };
 
@@ -207,9 +229,11 @@ export async function mapPage(el: HTMLElement, query: URLSearchParams, alive: ()
 
   el.querySelectorAll<HTMLElement>("[data-v]").forEach((b) =>
     b.addEventListener("click", () => {
-      el.querySelectorAll("[data-v]").forEach((x) => x.classList.toggle("on", x === b));
+      if (map.view === Number(b.dataset.v)) return map.reset();
+      el.querySelectorAll("[data-v]").forEach((x) => (x.classList.toggle("on", x === b), x.setAttribute("aria-pressed", String(x === b))));
       map.setView(Number(b.dataset.v));
       tell();
+      uncover();
     })
   );
   const only = new Set<number>();
@@ -222,11 +246,16 @@ export async function mapPage(el: HTMLElement, query: URLSearchParams, alive: ()
       map.filter(only.size ? (row) => ranks.has(l.r[row]) : null);
     })
   );
-  const find = (name: string) => {
+  const find = (name: string, zoom = 9) => {
     const i = l.row.get(name) ?? l.u.findIndex((u) => u.startsWith(name));
     if (i < 0) return false;
+    if (only.size && !map.shown(i)) {
+      only.clear();
+      el.querySelectorAll("[data-g]").forEach((b) => b.setAttribute("aria-pressed", "false"));
+      map.filter(null);
+    }
     pick(i);
-    map.focus(i);
+    map.focus(i, zoom);
     return true;
   };
   const input = el.querySelector<HTMLInputElement>(".map-find input")!;
@@ -234,11 +263,14 @@ export async function mapPage(el: HTMLElement, query: URLSearchParams, alive: ()
     const q = input.value.trim().toLowerCase();
     if (!q) return;
     input.blur();
-    if (find(q)) return;
+    if (!find(q)) miss(q);
+  };
+  const miss = (q: string) => {
+    pick(-1);
     hint.hidden = false;
-    hint.textContent = `${q}: 랭크 있는 유저 중에 없어요`;
+    hint.textContent = `'${q}'은(는) 지도에 없어요. TR이 있는 유저만 나와요.`;
   };
   const u = query.get("u");
   if (sent) search();
-  else if (u) find(u);
+  else if (u && !find(u, 3)) miss(u);
 }

@@ -273,13 +273,19 @@ export class LadderMap {
   focus(i: number, zoom = 9) {
     this.picked = i;
     const { xy } = this.#to;
+    this.#glideTo([xy[i * 2], xy[i * 2 + 1], zoom], 900);
+  }
+  /** Glides back to where everyone is in sight. */
+  reset() {
+    this.#glideTo([0.5, 0.5, 1], 500);
+  }
+  #glideTo(to: [cx: number, cy: number, zoom: number], ms: number) {
     const from = [this.cx, this.cy, this.zoom];
-    const to = [xy[i * 2], xy[i * 2 + 1], zoom];
     const start = performance.now();
     const mine = ++this.#glide;
     const step = (now: number) => {
       if (mine !== this.#glide) return;
-      const k = matchMedia("(prefers-reduced-motion: reduce)").matches ? 1 : Math.min(1, (now - start) / 900);
+      const k = matchMedia("(prefers-reduced-motion: reduce)").matches ? 1 : Math.min(1, (now - start) / ms);
       const e = 1 - (1 - k) ** 4;
       this.zoom = from[2] * (to[2] / from[2]) ** e;
       this.cx = from[0] + (to[0] - from[0]) * e;
@@ -316,6 +322,8 @@ export class LadderMap {
       this.#last = 0;
       return;
     }
+    // It sways slowly: 30 pictures a second look the same and cost a phone less
+    if (this.spin && this.#t === 1 && this.#last && now - this.#last < 30) return this.draw();
     const dt = this.#last ? Math.min(50, now - this.#last) : 16;
     this.#last = now;
     if (this.#t < 1) this.#t = Math.min(1, this.#t + dt / 1100);

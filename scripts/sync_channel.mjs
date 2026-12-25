@@ -124,14 +124,25 @@ for (const key of ["xp", "ar"])
   });
 await part("b/s1", 24 * 30, async () => {
   const list = await pages("users/history/league/1", 300);
-  write("b/s1.json", { at: now(), all: list.map((e) => ({ i: e._id, u: e.username, c: e.country || "", v: n(e.tr, 1), rk: e.rank, a: n(e.apm, 1), p: n(e.pps, 2), vs: n(e.vs, 1), pl: e.placement })) });
+  const names = new Map((read("b/s1.json")?.all || []).map((x) => [x.i, x.now]));
+  write("b/s1.json", { at: now(), all: list.map((e) => ({ now: names.get(e._id), i: e._id, u: e.username, c: e.country || "", v: n(e.tr, 1), rk: e.rank, a: n(e.apm, 1), p: n(e.pps, 2), vs: n(e.vs, 1), pl: e.placement })) });
 });
+
+/** Season 1 is listed with the names of then: notes today's of those who are met in another list. */
+function renamed(users) {
+  const s1 = read("b/s1.json");
+  if (!s1) return;
+  const names = new Map(users);
+  for (const x of s1.all) if (names.has(x.i)) x.now = names.get(x.i) === x.u ? undefined : names.get(x.i);
+  write("b/s1.json", s1);
+}
 
 // ---------------------------------------------------------------- everyone with a rank, column by column
 
 await part("ladder", 20, async () => {
   const list = await pages("users/by/league", Infinity);
   if (list.length < 5000) throw new Error(`only ${list.length} players`);
+  renamed(list.map((u) => [u._id, u.username]));
   const col = (f) => list.map(f);
   const L = (f) => col((u) => f(u.league));
   write("ladder.json", {
@@ -172,6 +183,7 @@ await part("scan", 24 * 7, async () => {
     }
   if (!seen.size) throw new Error("nobody found");
   write("scan.json", [...seen.values()]);
+  renamed([...seen.values()].map((x) => [x.i, x.u]));
 });
 
 // ---------------------------------------------------------------- achievements

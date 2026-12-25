@@ -137,7 +137,7 @@ const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
     await away(p, 5);
     await has(p, "새로 받는 중", "does not say that it is renewing");
     check(!(await p.isVisible(".skel")), "takes the old profile away while renewing");
-    await has(p, "배치 7/10", "the match just played is not there");
+    await until(p, () => /배치 경기\s*7\/10/.test(document.querySelector("#main").textContent), "the match just played is not there");
     await has(p, "새로 받기", "the renewing never ended", 12000);
     // Left half loaded, and back
     await p.goto(`${base}#/u/veteran`);
@@ -187,7 +187,7 @@ const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
         });
       }
     });
-    const date = async (text, what) => until(p, (t) => document.querySelector(".board .bar, .end-note")?.textContent.includes(t), what, text);
+    const date = async (text, what) => until(p, (t) => document.querySelector(".board .info, .end-note")?.textContent.includes(t), what, text);
     await date(said(at), "the list has no time");
     const kept = async (at) => {
       for (let i = 0; i < 80; i++, await wait(100))

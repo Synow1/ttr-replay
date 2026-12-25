@@ -3,10 +3,14 @@ import { noPicture } from "../identicon";
 import { getAvatarUrl } from "../directory";
 import { newer, onNewLadder } from "./data";
 import { boardPage, BOARDS } from "./lists";
-import { achOnePage, achPage, homePage, leaguePage, PAD, searchPage, vsPage } from "./pages";
+import { achOnePage, achPage } from "./achieve";
+import { homePage, PAD } from "./home";
+import { leaguePage } from "./league";
 import { mapPage } from "./mappage";
 import { admitSlow, failure, type Page } from "./page";
+import { searchPage } from "./search";
 import { userPage } from "./user";
+import { vsPage } from "./versus";
 
 // Pages by address: #/lb/league, #/u/name, …  Going back shows the page as it was left: the last few are kept as they
 // are, and what an older one looked like is remembered by the number each entry of the browser's history gets, which
@@ -78,7 +82,7 @@ function mark(hash: string) {
     else x.removeAttribute("aria-current");
   });
   document.documentElement.dataset.page = page || "home";
-  document.title = `${page === "u" ? a : TITLES[page] || "테트라 채널"} — 비공식 TETR.IO 모바일`;
+  document.title = page ? `${page === "u" ? a : TITLES[page] || "없는 페이지"} · TTR Mobile` : "TTR Mobile · 비공식 TETR.IO 채널";
 }
 
 function render(el: HTMLElement, hash: string, to: Page): Promise<void> {
@@ -95,7 +99,7 @@ function render(el: HTMLElement, hash: string, to: Page): Promise<void> {
     case "league":
       return leaguePage(el, to);
     case "ach":
-      return /^\d+$/.test(a) ? achOnePage(el, Number(a), to) : achPage(el, to);
+      return /^\d+$/.test(a) ? achOnePage(el, Number(a), new URLSearchParams(q).get("u") ?? "", to) : achPage(el, to);
     case "vs":
       return vsPage(el, a, b, to);
     default:
@@ -337,6 +341,15 @@ if (APP) {
   tab.innerHTML = `${PAD}플레이`;
   tab.addEventListener("click", () => APP!.play());
   document.querySelector(".tabbar")!.append(tab);
+  // The keyboard makes the page lower, and the tab bar would come up with it over what is being looked for
+  let [w, full] = [0, 0];
+  const fit = () => {
+    if (innerWidth !== w) [w, full] = [innerWidth, 0];
+    full = Math.max(full, innerHeight);
+    document.documentElement.classList.toggle("typing", innerHeight < full - 150);
+  };
+  addEventListener("resize", fit);
+  fit();
 }
 
 history.scrollRestoration = "manual";

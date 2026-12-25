@@ -30,7 +30,9 @@ export function duelRows(rows: DuelRow[]): string {
       const [a, b] = r.v;
       const tie = r.flat || a == null || b == null || txt(a) === txt(b);
       const aWins = !tie && (r.low ? a! < b! : a! > b!);
-      const bar = (x: number | null, i: number) => `<span><i style="width:${((Math.abs(x ?? 0) / max) * 100).toFixed(1)}%;background:${COLORS[i]}"></i></span>`;
+      // Where less is better the longer bar still belongs to the better one
+      const least = r.low && r.v.every((x) => x != null && x > 0) ? Math.min(...(r.v as number[])) : 0;
+      const bar = (x: number | null, i: number) => `<span><i class="${!tie && aWins === !!i ? "less" : ""}" style="width:${((least ? least / x! : Math.abs(x ?? 0) / max) * 100).toFixed(1)}%;background:${COLORS[i]}"></i></span>`;
       return `<div class="duel">
         <b class="num ${!tie && !aWins ? "less" : ""}">${txt(a)}</b>${name}<b class="num ${aWins ? "less" : ""}">${txt(b)}</b>
         <div class="duel-bars">${bar(a, 0)}${bar(b, 1)}</div>

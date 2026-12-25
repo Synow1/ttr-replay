@@ -20,6 +20,22 @@ export interface Page {
 }
 
 const last: Record<string, unknown> = {};
+const LASTING = "ttr_ch_choices";
+try {
+  Object.assign(last, JSON.parse(localStorage.getItem(LASTING) || "{}"));
+} catch {
+  // as if nothing had been chosen
+}
+/** Remembers a choice for the next time the site is opened too. */
+export function lasting(key: string, x: unknown) {
+  last[key] = x;
+  try {
+    localStorage.setItem(LASTING, JSON.stringify({ ...JSON.parse(localStorage.getItem(LASTING) || "{}"), [key]: x }));
+  } catch {
+    // private mode: until the page closes
+  }
+}
+export const lastChoice = <T>(key: string, first: T): T => (last[key] as T) ?? first;
 /** A choice such as 세계/한국: as this page had it, else as it was last made on any page, else `first`. */
 export function choice<T>(page: Page, key: string, first: T): { v: T } {
   const s = page.state;

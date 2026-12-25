@@ -55,6 +55,7 @@ export interface SeasonRow {
   p: number;
   vs: number;
   pl: number;
+  now?: string; // their name today, if it is another one
 }
 
 export interface AchMeta {
@@ -303,6 +304,16 @@ export function topShare(l: Ladder, k: Stat, v: number): number {
   let above = 0;
   for (const x of column(l, k)) if (x > v) above++;
   return ((above + 1) / (l.size + 1)) * 100;
+}
+
+/** Between which TR the middle half of those with about the same value stand; null when too few have it. */
+export function usualTr(l: Ladder, k: Stat, v: number): [number, number] | null {
+  const c = column(l, k);
+  for (const wide of [0.02, 0.04, 0.08]) {
+    const tr = l.tr.filter((_, i) => Math.abs(c[i] - v) <= v * wide).sort((a, b) => a - b);
+    if (tr.length >= 100) return [tr[Math.floor(tr.length / 4)], tr[Math.floor((tr.length * 3) / 4)]];
+  }
+  return null;
 }
 
 // ---------------------------------------------------------------- profiles

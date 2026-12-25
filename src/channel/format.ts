@@ -48,9 +48,9 @@ export const skeleton = (n: number) => `<div class="skel" role="status" aria-lab
 
 export const flag = (c: string) => (c ? `<span class="flag" title="${esc(c)}">${countryToFlag(c) || esc(c)}</span>` : "");
 const regions = typeof Intl.DisplayNames === "function" ? new Intl.DisplayNames(["ko"], { type: "region" }) : null;
-const PARTS: Record<string, string> = { "GB-ENG": "잉글랜드", "GB-SCT": "스코틀랜드", "GB-WLS": "웨일스", "GB-NIR": "북아일랜드" };
+const NAMES: Record<string, string> = { AU: "호주", "GB-ENG": "잉글랜드", "GB-SCT": "스코틀랜드", "GB-WLS": "웨일스", "GB-NIR": "북아일랜드" };
 export function countryName(c: string): string {
-  if (PARTS[c]) return PARTS[c];
+  if (NAMES[c]) return NAMES[c];
   try {
     return regions?.of(c) || c;
   } catch {
@@ -73,7 +73,7 @@ export function avatar(p: { i?: string; av?: number }, cls = ""): string {
 const MODS: Record<string, string> = {
   expert: "엑스퍼트",
   nohold: "노홀드",
-  messy: "메시",
+  messy: "메시 가비지",
   gravity: "그래비티",
   volatile: "볼러타일",
   doublehole: "더블홀",
@@ -101,12 +101,14 @@ export function result(mode: string, v: number): string {
   if (mode.startsWith("zenith")) return `${num(v, 1)}m`;
   return num(v);
 }
+/** The same as HTML for big digits, where the unit would shout. */
+export const bigResult = (mode: string, v: number) => result(mode, v).replace(/[^\d.,:]+$/, (u) => `<i class="u">${u}</i>`);
 /** The end of the line shows only where there is room. */
 export function runLine(mode: RecordMode, r: Run): string {
   const [short, rest] =
     mode === "40l" ? [`${r.p.toFixed(2)} PPS · KPP ${r.k.toFixed(2)}`, `피네스 ${r.f}%`]
     : mode === "blitz" ? [`${r.p.toFixed(2)} PPS · 쿼드 ${r.q}`, `${r.l}줄 · T스핀 ${r.ts}`]
-    : [`F${r.fl} · ${num(r.a || 0)} APM · ${r.p.toFixed(2)} PPS`, `${r.ko} KO`];
+    : [`${num(r.a || 0)} APM · ${r.p.toFixed(2)} PPS`, `F${r.fl} · ${r.ko} KO`];
   return `${short}<span class="wide"> · ${rest}</span>`;
 }
 
@@ -127,7 +129,8 @@ export function replayLink(mode: string, id: string): { href: string; out: boole
 export function playButton(mode: string, id: string): string {
   const l = replayLink(mode, id);
   if (!l) return "";
-  return `<a class="play" href="${l.href}" ${l.out ? 'target="_blank" rel="noopener noreferrer" title="테트리오에서 보기"' : 'title="리플레이 보기"'}>${l.out ? "↗" : "▶"}</a>`;
+  const what = l.out ? "테트리오에서 보기" : "리플레이 보기";
+  return `<a class="play" href="${l.href}" ${l.out ? 'target="_blank" rel="noopener noreferrer"' : ""} title="${what}" aria-label="${what}">${l.out ? "↗" : "▶"}</a>`;
 }
 
 // ---------------------------------------------------------------- achievements
@@ -175,23 +178,29 @@ export function placeMark(m: AchMeta | undefined, pos: number): string {
 
 // ---------------------------------------------------------------- news
 
-export function newsText([type, , d]: [string, string, any]): string {
-  const u = d.username ? `<a href="#/u/${encodeURIComponent(d.username)}">${esc(d.username)}</a>` : "";
+/** One piece of news in two lines: who (left out on their own page), and what. The value stands at the right. */
+export function newsText([type, ts, d]: [string, string, any], own = false): string {
   const mode = MODE_NAME[d.gametype] || esc(d.gametype || "");
   const play = d.replayid ? playButton(d.gametype, d.replayid) : "";
-  switch (type) {
-    case "leaderboard":
-      return `<span>${u} ${mode} <b>세계 ${num(d.rank)}위</b> <em>${result(d.gametype, d.result)}</em></span>${play}`;
-    case "personalbest":
-      return `<span>${u} ${mode} 신기록 <em>${result(d.gametype, d.result)}</em></span>${play}`;
-    case "badge":
-      return `<span>${u} 배지 획득 <em>${esc(d.label || "")}</em></span>`;
-    case "rankup":
-      return `<span>${u} 최고 랭크 갱신 ${rankBadge(d.rank || "z")}</span>`;
-    case "supporter":
-    case "supporter_gift":
-      return `<span>${u} 서포터 ${type === "supporter" ? "시작" : "선물 받음"}</span>`;
-    default:
-      return `<span>${u} ${esc(type)}</span>`;
-  }
+  const [what, value] = ((): [string, string] => {
+    switch (type) {
+      case "leaderboard":
+        return [`${mode} 세계 ${num(d.rank)}위`, bigResult(d.gametype, d.result)];
+      case "personalbest":
+        return [`${mode} 신기록`, bigResult(d.gametype, d.result)];
+      case "badge":
+        return [`배지 · ${esc(d.label || "")}`, ""];
+      case "rankup":
+        return ["최고 랭크 갱신", rankBadge(d.rank || "z")];
+      case "supporter":
+        return ["서포터 시작", ""];
+      case "supporter_gift":
+        return ["서포터 선물 받음", ""];
+      default:
+        return [esc(type), ""];
+    }
+  })();
+  const who = !own && d.username ? `<b>${esc(d.username)}</b>` : "";
+  const text = `<span>${who ? `${who}<small>${what} · ${ago(ts)}</small>` : `<b>${what}</b><small>${ago(ts)}</small>`}</span><span class="val">${value && `<b>${value}</b>`}</span>`;
+  return `<li>${who ? `<a class="what" href="#/u/${encodeURIComponent(d.username)}">${text}</a>` : `<div class="what">${text}</div>`}${play}</li>`;
 }
