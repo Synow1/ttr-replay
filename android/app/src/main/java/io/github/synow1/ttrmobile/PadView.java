@@ -443,9 +443,14 @@ final class PadView extends View {
 
     /** How much of a button shows now, from 0 to 1. The two in the corners always do: no finger lies on them. */
     float seen(Button b) {
-        if (!peek || editing || placing || fitting != null || ends(b) || held.indexOfValue(b) >= 0) return 1;
-        long gone = SystemClock.uptimeMillis() - Math.max(shown, b.left);
+        if (!peek || editing || placing || fitting != null || ends(b) || !silent(b) && held.indexOfValue(b) >= 0) return 1;
+        long gone = SystemClock.uptimeMillis() - (silent(b) ? shown : Math.max(shown, b.left));
         return clamp(1 - gone / (float) FADE, 0, 1);
+    }
+
+    /** Space lies over the bottom of TETR.IO's board, is hit with every piece and never missed: pressing it shows nothing. */
+    private boolean silent(Button b) {
+        return b.id.equals("hard") && !editing;
     }
 
     void pick(Button b) {
@@ -759,21 +764,18 @@ final class PadView extends View {
             if (!b.on && !editing) continue;
             float m = seen(b);
             if (m == 0) continue;
-            if (m < 1 || peek && held.indexOfValue(b) < 0 && SystemClock.uptimeMillis() - b.left < FADE) fading = true;
-            boolean down = held.indexOfValue(b) >= 0;
+            boolean clear = silent(b), down = !clear && held.indexOfValue(b) >= 0;
+            if (m < 1 || peek && !clear && held.indexOfValue(b) < 0 && SystemClock.uptimeMillis() - b.left < FADE) fading = true;
             float cx = b.x * getWidth(), cy = b.y * getHeight(), r = b.size * dp / 2;
             float a = editing ? (b.on ? 1 : .35f) : opacity;
             box.set(cx - b.half() * dp, cy - r, cx + b.half() * dp, cy + r);
             float round = r * .62f;
             paint.setStyle(Paint.Style.FILL);
-            // Space is wide, lies over the bottom of TETR.IO's board and is hit with every piece: it stays see-through
-            // and only its edge lights up
-            boolean clear = b.id.equals("hard") && !editing;
-            paint.setColor(down ? tint(0xFFF57206, clear ? .1f : Math.min(1, a + .35f)) : tint(0xFF1C1712, a * m * (clear ? .4f : 1)));
+            paint.setColor(down ? tint(0xFFF57206, Math.min(1, a + .35f)) : tint(0xFF1C1712, a * m * (clear ? .4f : 1)));
             c.drawRoundRect(box, round, round, paint);
             paint.setStyle(Paint.Style.STROKE);
-            paint.setStrokeWidth((b == picked ? 3 : clear && down ? 2.5f : 1.5f) * dp);
-            paint.setColor(b == picked ? 0xFFFF9A3C : clear && down ? tint(0xFFFF9A3C, .8f) : tint(0xFFFFECD6, a * .45f * m));
+            paint.setStrokeWidth((b == picked ? 3 : 1.5f) * dp);
+            paint.setColor(b == picked ? 0xFFFF9A3C : tint(0xFFFFECD6, a * .45f * m));
             c.drawRoundRect(box, round, round, paint);
             float ink = clear ? .6f * m : m;
             paint.setColor(tint(0xFFFFFFFF, Math.min(1, a + .3f) * ink));

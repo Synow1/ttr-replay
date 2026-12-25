@@ -563,7 +563,7 @@ public class AppTest {
         assertFalse(app.quiet());
     }
 
-    /** Pressed or not, Space hides little of the board under it. */
+    /** Pressing Space shows nothing, for the board lies under it; where buttons show only when pressed it is never there. */
     @Test
     public void space() throws Exception {
         openPlay(false);
@@ -576,9 +576,21 @@ public class AppTest {
             shot("space_" + id);
             touch(MotionEvent.ACTION_UP, at);
             android.util.Log.i("TTRTEST", "cover " + id + ": " + rest + " pressed " + down + " of 255");
-            if (id.equals("hard")) assertTrue(rest < 80 && down < 50);
+            if (id.equals("hard")) assertTrue(rest < 80 && down == rest);
             else assertTrue(down > 200);
         }
+        log();
+        app.pad.peek = true;
+        SystemClock.sleep(3000);
+        assertEquals(0, cover("hard"));
+        float[] at = middle("hard");
+        touch(MotionEvent.ACTION_DOWN, at);
+        assertEquals(0, cover("hard"));
+        touch(MotionEvent.ACTION_UP, at);
+        assertEquals(0, cover("hard"));
+        assertEquals("+Space -Space", log());
+        in.runOnMainSync(app.pad::reveal); // a tap beside the buttons still shows where it is
+        assertTrue(cover("hard") > 0);
     }
 
     /** How much a button hides, 0 to 255, beside its picture. */
