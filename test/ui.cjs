@@ -52,7 +52,7 @@ const PAGES = ["", "lb/league", "lb/40l", "lb/zenith", "lb/xp", "lb/s1", "league
     await p.waitForSelector(".map-card:not([hidden])");
     check(/≈/.test(await p.textContent(".map-card small")), "a hidden rank is missing from the map");
     check((await p.locator(".map-nums b").allTextContents()).length === 2, "the picked player's two values are missing");
-    await p.tap("[data-v='2']");
+    await p.tap("[data-v='3']");
     check(/DS\/S/.test(await p.textContent(".map-nums")), "the values do not follow the view");
     const clear = await p.evaluate(() => document.querySelector(".tabbar").getBoundingClientRect().top - document.querySelector(".map-card").getBoundingClientRect().bottom);
     check(clear > 20, "the card covers the axis numbers");

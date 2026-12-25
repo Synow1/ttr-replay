@@ -15,6 +15,7 @@ export interface View {
 }
 export const VIEWS: View[] = [
   { label: "속도 × 공격", x: { k: "p", log: true }, y: { k: "a", log: true } },
+  { label: "TR × VS", x: { k: "tr" }, y: { k: "vs" } },
   { label: "TR × 효율", x: { k: "tr" }, y: { k: "app" } },
   { label: "공격 × 수비", x: { k: "a", log: true }, y: { k: "dss" } },
   { label: "레벨 × TR", x: { k: "lv", log: true }, y: { k: "tr" } }
@@ -357,7 +358,7 @@ export class LadderMap {
   }
 }
 
-const ROUNDED: Partial<Record<Stat, number>> = { p: 0.01, a: 0.1, lv: 1 };
+const ROUNDED: Partial<Record<Stat, number>> = { p: 0.01, a: 0.1, vs: 0.1, lv: 1 };
 /** Players whose rank is hidden. */
 export const UNRANKED = "#ffffff";
 const unit = (s: Scale, v: number) => ((s.log ? Math.log(Math.max(v, 1e-3)) : v) - s.lo) / (s.hi - s.lo || 1);
