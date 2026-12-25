@@ -590,7 +590,7 @@ final class PadView extends View {
     // Without a press for this long nobody is playing: the zones shrink to the buttons, so that TETR.IO's own START and
     // options between them can be tapped
     private static final int IDLE = 4000;
-    long pressed = -IDLE;
+    long pressed = -IDLE, retried; // retried: when R was last pressed, 0 if never
 
     private Button at(float x, float y, float reach) {
         // What is drawn always counts as drawn; only beside the buttons does it matter where the hand has strayed to
@@ -662,6 +662,7 @@ final class PadView extends View {
             if (b == null && peek) reveal(); // lost them
             if (b == null) return action != MotionEvent.ACTION_DOWN; // a first touch beside the buttons is for the game
             pressed = SystemClock.uptimeMillis();
+            if (b.id.equals("retry")) retried = pressed;
             lean(b, e.getX(i), e.getY(i));
             hold(e.getPointerId(i), b);
         } else if (action == MotionEvent.ACTION_MOVE) {

@@ -20,6 +20,7 @@ import java.text.SimpleDateFormat;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Date;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -32,6 +33,7 @@ import java.util.Map;
  */
 final class Stalls {
     private static final int STEP = 250, LONG = 400, PLAYING = 4000, KEEP = 100, BEFORE = 3000;
+    private static final String OWN = "tetr.io";
     private final MainActivity app;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final Runnable tick = this::tick;
@@ -40,6 +42,7 @@ final class Stalls {
     private int question;
     private long since; // when this stretch of play began
     private final ArrayDeque<Object[]> fetched = new ArrayDeque<>(); // {when, host}, newest last
+    private final Map<String, Integer> often = new HashMap<>(); // host -> how many since then
 
     Stalls(MainActivity app) {
         this.app = app;
@@ -50,6 +53,9 @@ final class Stalls {
         on = true;
         asked = 0;
         since = SystemClock.uptimeMillis();
+        synchronized (fetched) {
+            often.clear();
+        }
         due = since + STEP;
         main.postAtTime(tick, due);
     }
@@ -61,27 +67,38 @@ final class Stalls {
 
     /** The page fetches something. Comes from a thread of the WebView's own. */
     void fetching(String host) {
-        if (host == null || host.equals("tetr.io") || host.endsWith(".tetr.io")) return;
+        if (host == null) return;
+        if (host.equals("tetr.io") || host.endsWith(".tetr.io")) host = OWN;
         synchronized (fetched) {
             fetched.add(new Object[]{SystemClock.uptimeMillis(), host});
             if (fetched.size() > 200) fetched.remove();
+            often.merge(host, 1, Integer::sum);
         }
     }
 
-    /** What came from elsewhere since then: how many, and from whom the most. */
-    private void elsewhere(JSONObject o, long from) throws JSONException {
-        Map<String, Integer> hosts = new LinkedHashMap<>();
-        int all = 0;
+    /**
+     * What the page fetched from shortly before the standstill until its end: from whom, how many, how long before it
+     * the last came (below 0: during it), and how many a minute they are otherwise, for what comes all the time proves nothing.
+     */
+    private void around(JSONObject o, long began) throws JSONException {
+        Map<String, long[]> hosts = new LinkedHashMap<>();
+        JSONArray l = new JSONArray();
+        int out = 0;
+        double minutes = Math.max(1, (SystemClock.uptimeMillis() - since) / 60000.0);
         synchronized (fetched) {
             for (Object[] f : fetched) {
-                if ((long) f[0] < from) continue;
-                all++;
-                hosts.merge((String) f[1], 1, Integer::sum);
+                if ((long) f[0] < began - BEFORE) continue;
+                long[] h = hosts.computeIfAbsent((String) f[1], k -> new long[2]);
+                h[0]++;
+                h[1] = began - (long) f[0];
+                if (!f[1].equals(OWN)) out++;
+            }
+            for (String h : hosts.keySet()) {
+                Integer n = often.get(h);
+                l.put(new JSONObject().put("host", h).put("n", hosts.get(h)[0]).put("before", hosts.get(h)[1]).put("often", Math.round((n == null ? 0 : n) / minutes * 10) / 10.0));
             }
         }
-        String most = "";
-        for (String h : hosts.keySet()) if (most.isEmpty() || hosts.get(h) > hosts.get(most)) most = h;
-        o.put("out", all).put("host", most);
+        o.put("out", out).put("hosts", l);
     }
 
     /** True if this thread stood still just now; what else came late because of it is not the page's fault. */
@@ -121,12 +138,14 @@ final class Stalls {
         if (app.pad == null || SystemClock.uptimeMillis() - ms - app.pad.pressed > PLAYING) return; // nobody was playing
         List<JSONObject> l = all();
         try {
-            JSONObject o = new JSONObject().put("at", System.currentTimeMillis()).put("who", who).put("ms", ms);
+            JSONObject o = new JSONObject().put("at", System.currentTimeMillis()).put("who", who).put("ms", ms).put("key", (SystemClock.uptimeMillis() - ms - app.pad.pressed) / 1000.0);
             if (Build.VERSION.SDK_INT >= 29) o.put("heat", ((PowerManager) app.getSystemService(Context.POWER_SERVICE)).getCurrentThermalStatus());
             ActivityManager.MemoryInfo m = new ActivityManager.MemoryInfo();
             ((ActivityManager) app.getSystemService(Context.ACTIVITY_SERVICE)).getMemoryInfo(m);
             o.put("free", m.availMem >> 20).put("low", m.lowMemory).put("min", (SystemClock.uptimeMillis() - since) / 60000);
-            elsewhere(o, SystemClock.uptimeMillis() - ms - BEFORE);
+            long began = SystemClock.uptimeMillis() - ms;
+            around(o, began);
+            if (app.pad.retried > 0) o.put("round", (began - app.pad.retried) / 1000);
             Intent b = app.registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED)); // the last one sent, no receiver
             if (b != null) o.put("temp", b.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0) / 10.0).put("plug", b.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0);
             l.add(o);
@@ -170,6 +189,21 @@ final class Stalls {
             + String.format(Locale.KOREA, " %.1f초", o.optLong("ms") / 1000.0)
             + (heat < 0 ? "" : " · 발열 " + heat) + " · 남은 메모리 " + o.optLong("free") + "MB" + (o.optBoolean("low") ? " (부족)" : "")
             + (o.has("min") ? " · " + o.optInt("min") + "분째" : "") + (o.has("temp") ? " · 배터리 " + o.optDouble("temp") + "도" + (o.optBoolean("plug") ? " 충전 중" : "") : "")
-            + (o.has("out") ? " · 바깥 요청 " + o.optInt("out") + (o.optInt("out") > 0 ? " (" + o.optString("host") + ")" : "") : "");
+            + (!o.has("key") ? "" : o.optDouble("key") < 0 ? " · 멈춘 중에도 침" : String.format(Locale.KOREA, " · 마지막 입력 %.1f초 전", o.optDouble("key")))
+            + (o.has("round") ? " · R 누르고 " + o.optInt("round") + "초" : "") + hosts(o);
+    }
+
+    private static String hosts(JSONObject o) {
+        JSONArray l = o.optJSONArray("hosts");
+        if (l == null) return o.has("out") ? " · 바깥 요청 " + o.optInt("out") + (o.optInt("out") > 0 ? " (" + o.optString("host") + ")" : "") : ""; // written by 1.9
+        if (l.length() == 0) return " · 직전 요청 없음";
+        StringBuilder s = new StringBuilder(" · 직전 요청:");
+        for (int i = 0; i < l.length(); i++) {
+            JSONObject h = l.optJSONObject(i);
+            double before = h.optLong("before") / 1000.0;
+            s.append(i > 0 ? ", " : " ").append(h.optString("host")).append(" ").append(h.optInt("n")).append("개 ")
+                .append(before < 0 ? "멈춘 중" : String.format(Locale.KOREA, "%.1f초 전", before)).append(" 평소 분당 ").append(h.optDouble("often"));
+        }
+        return s.toString();
     }
 }

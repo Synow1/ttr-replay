@@ -487,7 +487,8 @@ public class AppTest {
         in.runOnMainSync(() -> app.game.evaluateJavascript(busy, null));
         SystemClock.sleep(2500);
         assertEquals(0, app.stalls.all().size());
-        float[] z = middle("ccw");
+        float[] z = middle("ccw"), r = middle("retry");
+        tap(r[0], r[1], "KeyR");
         for (String who : new String[]{"page", "app"}) {
             tap(z[0], z[1], "KeyZ");
             if (who.equals("page")) in.runOnMainSync(() -> app.game.evaluateJavascript("new Image().src='https://ads.example.com/a.png';new Image().src='https://tetr.io/b.png';" + busy, null));
@@ -500,7 +501,13 @@ public class AppTest {
                 assertEquals(who, o.getString("who"));
                 if (who.equals("page")) {
                     assertEquals(1, o.getInt("out")); // not the one from tetr.io
-                    assertEquals("ads.example.com", o.getString("host"));
+                    java.util.Map<String, org.json.JSONObject> from = new java.util.HashMap<>();
+                    for (int i = 0; i < o.getJSONArray("hosts").length(); i++) from.put(o.getJSONArray("hosts").getJSONObject(i).getString("host"), o.getJSONArray("hosts").getJSONObject(i));
+                    assertEquals(1, from.get("ads.example.com").getInt("n"));
+                    assertEquals(1, from.get("ads.example.com").getDouble("often"), .01);
+                    assertEquals(0, from.get("ads.example.com").getDouble("before"), 1600);
+                    assertTrue(from.containsKey("tetr.io"));
+                    assertTrue(o.getLong("round") < 20);
                 }
                 found++;
             }
