@@ -154,6 +154,7 @@ export async function userPage(el: HTMLElement, raw: string, page: Page) {
     show();
     // From now on it can be left and come back to, wherever the lookup was
     page.refresh = () => {
+      void compare().catch(() => {}); // with a newer ladder, if there is one
       if (hasLive() && (lost || !l.size || Date.now() - got > FRESH)) void run();
     };
   };
@@ -202,7 +203,7 @@ export async function userPage(el: HTMLElement, raw: string, page: Page) {
 function part(t: Tab, x: Ctx): string {
   const p = x.p;
   const what = !p ? null : t === "sum" ? [p.league, p.modes, p.ach] : t === "games" ? p.recent : t === "records" ? [p.modes, p.pbs, p.runs, p.zen] : t === "ach" ? p.ach : { ...p, at: "" };
-  return JSON.stringify([t, t === "sum" && x.l.size, x.missing.has(pieceOf(t)), x.failed.has(pieceOf(t)), what]);
+  return JSON.stringify([t, t === "sum" && x.l.at, x.missing.has(pieceOf(t)), x.failed.has(pieceOf(t)), what]);
 }
 /** The same for the graph in the summary: it comes later and is drawn alone. */
 const flowPart = (x: Ctx) => JSON.stringify([x.missing.has("flow"), x.failed.has("flow"), x.p?.flow]);

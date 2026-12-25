@@ -1,7 +1,7 @@
 import { APP } from "../app";
 import { noPicture } from "../identicon";
 import { getAvatarUrl } from "../directory";
-import { newer } from "./data";
+import { newer, onNewLadder } from "./data";
 import { boardPage, BOARDS } from "./lists";
 import { achOnePage, achPage, homePage, leaguePage, PAD, searchPage, vsPage } from "./pages";
 import { mapPage } from "./mappage";
@@ -184,7 +184,10 @@ function go(under = top?.n ?? 0) {
     swap(() => {
       main.replaceChildren(was.el);
       scrollTo(0, y);
-      if (top === was) was.page.refresh?.();
+      was.y = y;
+      if (top !== was) return;
+      was.page.refresh?.();
+      if (scrollY < y - 1) settle(was); // it was left half loaded
     }, who);
     return;
   }
@@ -228,8 +231,12 @@ async function open(n: number, { under, hash, y, state }: Left) {
   }
 }
 
-/** Scrolls to where the page was left as soon as it is long enough, unless the reader has started without waiting. */
-function settle(me: Shown, work: Promise<void>) {
+/**
+ * Scrolls to where the page was left as soon as it is long enough, unless the reader has started without waiting.
+ * When `work` is done it does not get any longer.
+ */
+function settle(me: Shown, work?: Promise<void>) {
+  me.settling = true;
   const there = () => {
     if (me.settling && top === me) scrollTo(0, me.y);
     stop();
@@ -244,7 +251,7 @@ function settle(me: Shown, work: Promise<void>) {
   };
   for (const e of ["pointerdown", "wheel", "keydown"]) addEventListener(e, stop, { capture: true, passive: true });
   seen.observe(me.el);
-  work.then(there, stop);
+  work?.then(there, stop);
 }
 
 addEventListener("scroll", () => {
@@ -253,11 +260,13 @@ addEventListener("scroll", () => {
 
 /** The site is published four times a day and the app may stay open for days. */
 async function lookForNews() {
-  if (!(await newer()) || !top) return;
-  for (const n of shown.keys()) if (n !== top.n) shown.delete(n); // drawn anew when gone back to
-  // Nothing may jump under a finger or lose what was typed: other pages have it when they are opened next
-  if (/^#\/($|lb\/)/.test(top.hash) && scrollY < 40) top.page.redraw();
+  if (await newer()) renew();
 }
+function renew() {
+  for (const n of shown.keys()) if (n !== top?.n) shown.delete(n); // drawn anew when gone back to
+  top?.page.refresh?.();
+}
+onNewLadder(renew);
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) return remember();
   if (top?.failed) top.page.redraw();

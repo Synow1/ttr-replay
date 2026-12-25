@@ -11,7 +11,7 @@ import {
 import { achValue, ago, avatar, CATEGORIES, countryName, day, esc, flag, MEDALS, MODE_NAME, newsText, num, outcome, rankBadge, result, short, skeleton } from "./format";
 import { row } from "./lists";
 import { LadderMap } from "./map";
-import { failure, type Page } from "./page";
+import { failure, replaceOld, type Page } from "./page";
 
 const enc = encodeURIComponent;
 
@@ -29,12 +29,11 @@ export async function homePage(el: HTMLElement, page: Page) {
     ["놓은 블록", short(s.piecesplaced), ""],
     ["누른 키", short(s.inputs), ""]
   ];
-  const mine = stars();
   el.innerHTML = `<section class="lead"><canvas class="lead-gl" aria-hidden="true"></canvas>
       <div class="lead-text"><h1><span class="count">${num(s.rankedcount)}</span>명의 랭커</h1><p>점 하나가 한 명, 색은 랭크. 흰 점은 랭크가 ?인 유저.</p><a class="lead-link" href="#/map">지도 열기</a></div>
       <a class="search-link" href="#/search">${SEARCH}<span>닉네임이나 리플레이 링크</span></a></section>
     ${APP ? `<div class="update-card" hidden></div><button class="play-card"><span><b>테트리오 플레이</b><small>터치 버튼으로 바로 시작</small></span>${PAD}</button>${APP_NAME ? `<p class="app-version">앱 버전 <b>${esc(APP_NAME)}</b><span></span></p>` : ""}` : ""}
-    <section class="starred" ${mine.length ? "" : "hidden"}><h2 class="head">즐겨찾기</h2><ol class="rows"></ol></section>
+    <section class="starred" hidden><h2 class="head">즐겨찾기</h2><div></div></section>
     ${tops ? `<h2 class="head">지금 1위</h2><div class="tops scroll">${tops.list.map((t) => `<a class="top" href="#/lb/${t.m}">${t.i ? `<img class="glow" src="${esc(getAvatarUrl({ id: t.i, av: t.av }))}" alt="" data-pic data-who="${esc(t.i)}" />` : ""}<small>${MODE_NAME[t.m]}${t.m.startsWith("zenith") ? " · 주간" : ""}</small>${avatar(t, "lg")}<em>${t.m === "league" ? num(t.v) : result(t.m, t.v)}</em><b>${flag(t.c)}${esc(t.u)}</b></a>`).join("")}</div>` : ""}
     <div class="links"><a href="#/league"><b>랭크 커트라인과 분포</b><small>랭크별 평균, 나라별 랭커</small></a><a href="#/vs"><b>두 명 비교</b><small>스탯과 예상 승률</small></a></div>
     <section class="block"><div class="act"></div></section>
@@ -50,23 +49,37 @@ export async function homePage(el: HTMLElement, page: Page) {
   const clock = (t: number) => new Date(t).toLocaleString("ko-KR", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false });
   lineChart(el.querySelector(".act")!, { title: "활동 중인 유저", sub: "최근 이틀", points: pts, zero: true, h: 120, fmt: (v) => `${num(v)}명`, tick: (v) => num(v), when: clock });
   countUp(el.querySelector(".count")!, s.rankedcount, num);
-  const [l, known] = await Promise.all([loadField(), loadKnown()]);
-  await new Promise((ok) => setTimeout(ok)); // the page first, then tens of thousands of points
-  if (!page.alive()) return;
-  const lead = el.querySelector<HTMLCanvasElement>(".lead-gl")!;
-  const map = new LadderMap(lead, l, true);
-  if (map.ok) {
-    map.draw();
-    lead.classList.add("ready");
-  }
-  const mineList = el.querySelector<HTMLElement>(".starred ol")!;
-  mineList.innerHTML = mine.map((u) => ladderRow(l, known, u)).join("");
-  const missing = () => void meetMissing(mine, page.alive, (u, k) => redraw(mineList, l, k, u));
-  missing();
-  page.refresh = () => {
+  let map: LadderMap | null = null;
+  let rows = "";
+  let asking = Promise.resolve();
+  const starred = el.querySelector<HTMLElement>(".starred")!;
+  const list = starred.querySelector("div")!;
+  /** What needs the ladder: the map and the favourites, as they are now. */
+  const ranked = async () => {
+    const mine = stars();
+    starred.hidden = !mine.length;
+    const got = await Promise.all([loadField(), loadKnown()]).catch(() => null);
+    if (!got && !rows) failure(list, ranked);
+    if (!got) return;
+    const [l, known] = got;
+    await new Promise((ok) => setTimeout(ok)); // the page first, then tens of thousands of points
+    if (!page.alive()) return;
+    if (!map) {
+      const lead = el.querySelector<HTMLCanvasElement>(".lead-gl")!;
+      map = new LadderMap(lead, l, true);
+      lead.classList.toggle("ready", map.ok);
+    }
     if (map.ok) map.draw(); // it stands still while nobody looks
-    missing();
+    const now = `<ol class="rows">${mine.map((u) => ladderRow(l, known, u)).join("")}</ol>`;
+    if (now !== rows) list.innerHTML = rows = now;
+    // One after the other, so that nobody is asked for twice
+    asking = asking.then(() => meetMissing(mine, page.alive, (u, k) => redraw(list, l, k, u))).catch(() => {});
   };
+  page.refresh = () => {
+    void ranked();
+    replaceOld(page, loadHome, h);
+  };
+  await ranked();
 }
 
 export const PAD = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10a5 5 0 015 5v2.5a3 3 0 01-5.4 1.8L15.5 15h-7l-1.1 1.3A3 3 0 012 14.5V12a5 5 0 015-5zM7.5 9.5v3M6 11h3M15.5 11h.01M17.5 12.5h.01"/></svg>`;
@@ -167,6 +180,7 @@ export async function searchPage(el: HTMLElement, page: Page) {
   };
   input.addEventListener("input", draw);
   draw();
+  page.refresh = () => void loadKnown().then((k) => ((known = k), draw())); // someone was looked at or given a star
   ready = true;
   if (sent) open();
   void meetMissing([...stars(), ...recents()], page.alive, (u, k) => ((known = k), redraw(out, l, k, u)));

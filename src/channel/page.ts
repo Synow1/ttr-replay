@@ -14,7 +14,7 @@ export interface Page {
   /**
    * Set by a page that can renew itself, from its first real drawing on. Called whenever the reader looks at it again
    * (the app comes back to the screen, or back from another page), also when it was left half loaded.
-   * It decides itself whether anything is old enough to ask for.
+   * It decides itself whether anything is old enough to ask for. Also called when the site has been published anew.
    */
   refresh?: () => void;
 }
@@ -34,6 +34,11 @@ export function choice<T>(page: Page, key: string, first: T): { v: T } {
   };
 }
 
+/** Draws the page anew if `load` gives something newer than it `had`, but not when the reader is in the middle of it. */
+export function replaceOld<T>(page: Page, load: () => Promise<T>, had: T) {
+  load().then((now) => void (now !== had && scrollY < 40 && page.redraw()), () => {}); // no connection: it stays
+}
+
 /** Says in `el` that something could not be fetched, with a button to try again; that also happens when the line is back. */
 export function failure(el: HTMLElement, again: () => void, what = "불러오지 못했어요") {
   el.innerHTML = `<div class="empty lost"><b>${what}</b><p>인터넷 연결을 확인하고 다시 눌러 주세요.</p><button class="btn">다시 시도</button></div>`;
@@ -49,5 +54,5 @@ export function failure(el: HTMLElement, again: () => void, what = "불러오지
 /** After a while of nothing but grey bars: it is slow, not broken. */
 export function admitSlow(el: HTMLElement) {
   const bars = el.querySelector(".skel");
-  if (bars && !bars.closest(".tab-body")) bars.insertAdjacentHTML("afterend", `<p class="note pad" role="status">연결이 느려요. 계속 받는 중이에요.</p>`);
+  if (bars && !bars.closest(".tab-body")) bars.insertAdjacentHTML("beforebegin", `<p class="note pad" role="status">연결이 느려요. 계속 받는 중이에요.</p>`);
 }

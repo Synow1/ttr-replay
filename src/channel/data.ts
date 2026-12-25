@@ -92,23 +92,30 @@ function file<T>(path: string): Promise<T> {
   return hit;
 }
 
-/** A megabyte together, so they stay on the device: last time's copy is shown at once, a newer one from then on. */
+/** A megabyte together, so they stay on the device: a copy of the last two days is shown at once and renewed meanwhile. */
 const BIG = ["data/ladder.json", "data/hidden.json"];
+const OLD = 48 * 3600_000;
 const SHELF = `ttr-data-${SHAPE}`;
 const shelf = () => globalThis.caches?.open(SHELF).catch(() => null); // there is none in a page opened from a file
 async function big(path: string): Promise<any> {
   const store = await shelf();
   const old = await store?.match(path).then((r) => r?.json()).catch(() => null);
-  if (old) {
+  if (old && Date.now() - time(old.at) < OLD) {
     if (path === BIG[0]) setTimeout(() => void renewBig().catch(() => {}), 1500);
     return old;
   }
-  const r = await ask(path);
+  const r = await ask(path).catch((err) => {
+    if (!old) throw err;
+  });
+  if (!r) return old; // better than nothing
   void store?.put(path, r.clone()).catch(() => {}); // no room: fetched again next time
   for (const name of (await globalThis.caches?.keys().catch(() => [])) ?? []) if (/^ttr-data-/.test(name) && name !== SHELF) void caches.delete(name); // of an older shape
   return r.json();
 }
-/** Fetches the big files again if the ladder has changed, and has whoever asks next read those. */
+let told = () => {};
+/** Calls `f` whenever a newer ladder has come: from then on the loaders give that one. */
+export const onNewLadder = (f: () => void) => void (told = f);
+/** Fetches the big files again if the ladder has changed. */
 async function renewBig() {
   const [h, l] = await Promise.all([loadHome(), loadLadder()]);
   const store = await shelf();
@@ -116,6 +123,7 @@ async function renewBig() {
   await Promise.all(BIG.map(async (path) => store.put(path, await ask(path, { cache: "no-cache" }))));
   for (const path of BIG) files.delete(path);
   ladder = field = null;
+  told();
 }
 
 const CHECK = 30 * 60_000;
@@ -431,7 +439,7 @@ export async function loadProfile(name: string, step: Step, graphs = true): Prom
   if (p && (!live || !graphs)) return found(p);
   if (!live) return null;
   const old = (await lookedUp()).get(name);
-  const got = p ? Date.parse(p.at.replace("Z", ":00Z")) : 0;
+  const got = p ? time(p.at) : 0;
   return lookUp(name, p && got > (old?.got ?? 0) ? { name, got, p } : old, step, graphs);
 }
 
@@ -551,9 +559,11 @@ export function toggleStar(name: string): boolean {
 export const recents = () => stored("ttr_ch_recent");
 export const addRecent = (name: string) => store("ttr_ch_recent", [name, ...recents().filter((x) => x !== name)].slice(0, 12));
 
-/** "2026-12-24T04:32Z" in the reader's own time, short. */
+/** "2026-12-24T04:32Z" as a time. */
+const time = (at: string) => Date.parse(at.replace(/(T\d\d:\d\d)Z$/, "$1:00Z"));
+/** The same in the reader's own time, short. */
 export function showable(at: string): string {
-  const d = new Date(at.replace(/(T\d\d:\d\d)Z$/, "$1:00Z"));
+  const d = new Date(time(at));
   return Number.isNaN(+d) ? at : `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
 }
 

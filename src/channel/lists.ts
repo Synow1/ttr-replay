@@ -4,7 +4,7 @@ import {
   type Field, type RecordMode, type RecordRow, type Stat
 } from "./data";
 import { avatar, countryName, flag, mods, num, playButton, rankBadge, result, runLine, short, showStat, skeleton } from "./format";
-import { choice, type Page } from "./page";
+import { choice, replaceOld, type Page } from "./page";
 
 // The leaderboards.
 
@@ -34,9 +34,10 @@ export interface Item {
   star?: boolean;
 }
 
+const STAR = `<i class="fav">★</i>`;
 export function row(o: Item): string {
   return `<li class="row ${o.cls ?? ""}"><a href="${link(o.pic.u)}"><span class="place">${o.place}</span>${avatar(o.pic)}
-    <span class="who"><b>${flag(o.c)}${esc(o.pic.u)}${o.star ? `<i class="fav">★</i>` : ""}</b><small>${o.sub}</small></span>${o.badge ?? ""}
+    <span class="who"><b>${flag(o.c)}${esc(o.pic.u)}${o.star ? STAR : ""}</b><small>${o.sub}</small></span>${o.badge ?? ""}
     <span class="val"><b>${o.value}</b>${o.unit ? `<small>${o.unit}</small>` : ""}</span></a>${o.extra ?? ""}</li>`;
 }
 
@@ -81,10 +82,13 @@ export async function boardPage(el: HTMLElement, id: string, query: URLSearchPar
     if (!known && query.has("rank")) view.v = { ...view.v, rank: query.get("rank")!, country: "", sort: "tr", low: false };
     if (!known && query.has("c")) view.v = { ...view.v, country: query.get("c")!, rank: "", sort: "tr", low: false };
     const f = await loadField();
-    if (page.alive()) leagueBoard(box, f, view, page);
+    if (!page.alive()) return;
+    const markStars = leagueBoard(box, f, view, page);
+    page.refresh = () => (markStars(), replaceOld(page, loadField, f));
   } else if (id === "xp" || id === "ar") {
     const d = await loadUsers(id);
     if (!page.alive()) return;
+    page.refresh = () => replaceOld(page, () => loadUsers(id), d);
     regionBoard(box, d.at, page, (kr) => {
       const list = kr ? d.kr : d.all;
       return [list.length, (i) => {
@@ -105,6 +109,7 @@ export async function boardPage(el: HTMLElement, id: string, query: URLSearchPar
     const mode = id as RecordMode;
     const d = await loadRecords(mode);
     if (!page.alive()) return;
+    page.refresh = () => replaceOld(page, () => loadRecords(mode), d);
     regionBoard(
       box,
       d.at,
@@ -153,7 +158,7 @@ function leagueBoard(box: HTMLElement, f: Field, view: { v: LeagueView }, page: 
   const counts = new Map<string, number>();
   for (const c of f.c) if (c) counts.set(c, (counts.get(c) || 0) + 1);
   const countries = [...counts].sort((a, b) => b[1] - a[1]);
-  const fav = new Set(stars());
+  let fav = new Set(stars());
   const seen = met();
 
   const change = (x: Partial<LeagueView>) => {
@@ -199,4 +204,12 @@ function leagueBoard(box: HTMLElement, f: Field, view: { v: LeagueView }, page: 
     box.querySelector("[data-low]")!.addEventListener("click", () => change({ low: !league.low }));
   };
   draw();
+  /** Puts the stars where they are now: one may have been given on the player's page. */
+  return () => {
+    fav = new Set(stars());
+    for (const a of box.querySelectorAll(".row > a")) {
+      a.querySelector(".fav")?.remove();
+      if (fav.has(decodeURIComponent(a.getAttribute("href")!.slice(4)))) a.querySelector(".who b")!.insertAdjacentHTML("beforeend", STAR);
+    }
+  };
 }
