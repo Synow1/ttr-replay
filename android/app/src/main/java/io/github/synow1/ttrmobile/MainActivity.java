@@ -66,6 +66,8 @@ public final class MainActivity extends Activity {
     private boolean resumed;
     private boolean typing; // the keyboard is up over the game
     private boolean forget; // home is the bottom again: what was opened before it goes from the history
+    private boolean restore; // the game was open when Android ended the app
+    private String gone; // the replay whose page ended in the background, to open again
     private long pausedAt, crashedAt;
 
     @Override
@@ -88,7 +90,10 @@ public final class MainActivity extends Activity {
         boolean fresh = saved == null && (getIntent().getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) == 0;
         String sent = fresh ? sent(getIntent()) : null;
         openSite(sent != null ? sent : at != null && isSite(Uri.parse(at)) ? at : SITE);
-        if (saved != null && saved.getBoolean("play")) root.post(() -> play(null));
+        restore = saved != null && saved.getBoolean("play");
+        root.post(() -> {
+            if (restore) play(null); // unless a link was sent meanwhile
+        });
     }
 
     @Override
@@ -107,7 +112,8 @@ public final class MainActivity extends Activity {
         if (!Intent.ACTION_SEND.equals(i.getAction())) return null;
         CharSequence text = i.getCharSequenceExtra(Intent.EXTRA_TEXT);
         Matcher replay = REPLAY.matcher(text == null ? "" : text), user = USER.matcher(text == null ? "" : text);
-        if (replay.find()) return SITE + "watch.html#R:" + replay.group(1);
+        // An address of its own each time: with the viewer open, one that differs only after the # would load nothing
+        if (replay.find()) return SITE + "watch.html?" + System.currentTimeMillis() + "#R:" + replay.group(1);
         if (user.find()) return SITE + "#/u/" + user.group(1);
         say("리플레이나 프로필 링크가 아니에요");
         return null;
@@ -118,10 +124,9 @@ public final class MainActivity extends Activity {
         super.onNewIntent(i);
         String url = sent(i);
         if (url == null) return;
+        restore = false;
         if (playing()) leave();
-        String at = site.getUrl();
         load(site, url);
-        if (at != null && at.contains("watch.html") && url.contains("watch.html")) site.reload(); // only the part after the # differs
     }
 
     // ---------------------------------------------------------------- the window
@@ -404,14 +409,9 @@ public final class MainActivity extends Activity {
         play.bringToFront();
         site.onPause();
         site.setVisibility(View.GONE);
+        if (game != null && url != null && !url.equals(GAME)) closeGame(); // the address differs only after the #, which alone loads nothing
         if (game == null) openGame(url);
-        else {
-            game.onResume();
-            if (url != null && !url.equals(GAME)) {
-                load(game, url);
-                game.reload(); // the address differs only after the #, which alone loads nothing
-            }
-        }
+        else game.onResume();
         watching = replay;
         applyWindow();
         menu.watching(replay);
@@ -483,10 +483,10 @@ public final class MainActivity extends Activity {
 
             @Override
             public boolean onRenderProcessGone(WebView w, RenderProcessGoneDetail d) {
-                String at = w.getUrl();
+                gone = watching ? (String) w.getTag() : null;
                 closeGame();
                 if (playing() && resumed) { // else it opens when it is looked at again
-                    openGame(watching ? at : GAME);
+                    openGame(gone);
                     game.requestFocus();
                     say("게임이 멈춰서 다시 열었어요");
                 }
@@ -635,15 +635,16 @@ public final class MainActivity extends Activity {
         resumed = true;
         updater.resumed();
         if (playing()) {
-            if (game == null) play(null); // its process ended meanwhile
+            if (game == null) play(gone); // its process ended meanwhile
             else {
                 game.onResume();
                 stalls.start();
             }
         } else {
             site.onResume();
-            // The page would go on showing the numbers of that day
-            if (pausedAt > 0 && SystemClock.elapsedRealtime() - pausedAt > 6 * 3600_000 && atHome()) site.reload();
+            // The page would go on showing the numbers of that day; without a connection those are better than none
+            if (pausedAt > 0 && SystemClock.elapsedRealtime() - pausedAt > 6 * 3600_000 && atHome())
+                site.evaluateJavascript("fetch(location.pathname,{cache:'no-store'}).then(r=>{if(r.ok)location.reload()}).catch(()=>{})", null);
         }
         applyWindow();
     }

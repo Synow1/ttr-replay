@@ -20,6 +20,9 @@ import android.webkit.WebView;
 
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
+import androidx.test.runner.lifecycle.ActivityLifecycleCallback;
+import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry;
+import androidx.test.runner.lifecycle.Stage;
 
 import org.junit.After;
 import org.junit.Before;
@@ -867,6 +870,11 @@ public class AppTest {
         assertFalse(app.watching);
         assertEquals(android.view.View.VISIBLE, app.pad.getVisibility());
         in.runOnMainSync(app::leave);
+        // Also after playing, where the front page of the same address is open
+        WebView played = app.game;
+        in.runOnMainSync(() -> app.play("https://tetr.io/#R:abc"));
+        assertTrue(app.watching && app.game != played);
+        in.runOnMainSync(app::leave);
         // A match in the viewer
         js(app.site, "location.href='watch.html';0");
         until(app.site, "/VS/i.test(document.querySelector('#matchTitle')?.textContent||'')", 60);
@@ -938,19 +946,39 @@ public class AppTest {
         assertFalse(more.get());
     }
 
-    /** A link shared from a chat opens here, also out of the game; other text changes nothing. */
+    private Intent send(String text) {
+        return new Intent(Intent.ACTION_SEND).setClass(in.getTargetContext(), MainActivity.class).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+    }
+
+    /** A link shared from a chat opens here, also out of the game and over another match; other text changes nothing. */
     @Test
     public void shared() throws Exception {
         until(app.site, "document.querySelector('.play-card')", 60);
         openPlay(false);
-        String[][] all = {{"이거 봐 https://tetr.io/#R:abcdef012345 ㅋㅋ", "watch.html#R:abcdef012345"}, {"https://ch.tetr.io/u/some_one", "#/u/some_one"}, {"hello", "#/u/some_one"}};
+        String[][] all = {{"이거 봐 https://tetr.io/#R:abcdef012345 ㅋㅋ", "#R:abcdef012345"}, {"https://tetr.io/#R:abcdef543210", "#R:abcdef543210"}, {"https://ch.tetr.io/u/some_one", "#/u/some_one"}, {"hello", "#/u/some_one"}};
         for (String[] s : all) {
-            Intent i = new Intent(Intent.ACTION_SEND).setClass(in.getTargetContext(), MainActivity.class).setType("text/plain").putExtra(Intent.EXTRA_TEXT, s[0]).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-            in.getTargetContext().startActivity(i);
+            js(app.site, "window.old=1;0");
+            in.getTargetContext().startActivity(send(s[0]));
             SystemClock.sleep(1500);
             assertFalse(app.playing());
             url(s[1]);
+            // The address alone says little: each match has to be a page loaded anew
+            if (s[1].contains("R:")) until(app.site, "!window.old&&location.pathname.endsWith('watch.html')", 20);
         }
+        // Sent while Android brings an ended app back: the match, not the game that was open
+        openPlay(false);
+        ActivityLifecycleCallback early = (a, stage) -> {
+            if (stage == Stage.CREATED) in.callActivityOnNewIntent(a, send("https://tetr.io/#R:abcdef678901"));
+        };
+        in.runOnMainSync(() -> {
+            ActivityLifecycleMonitorRegistry.getInstance().addLifecycleCallback(early);
+            app.recreate();
+        });
+        SystemClock.sleep(3000);
+        in.runOnMainSync(() -> ActivityLifecycleMonitorRegistry.getInstance().removeLifecycleCallback(early));
+        app = MainActivity.now;
+        assertFalse(app.playing());
+        url("#R:abcdef678901");
     }
 
     /** A dead page of the one does not start anything behind the other. */
