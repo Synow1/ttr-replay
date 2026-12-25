@@ -113,7 +113,22 @@ const PAGES = ["", "lb/league", "lb/40l", "lb/zenith", "lb/xp", "lb/s1", "league
     check((await app.log()).join() === "update,play,play", "the play buttons did not reach the app");
     await c.route("**/app/version.json", newest(14, "1.13"));
     await p.reload();
-    await p.waitForFunction(() => document.querySelector(".app-version")?.textContent === "앱 버전 1.13 · 최신", null, { timeout: 8000 }).catch(() => check(false, "does not say it is the newest"));
+    // A version that comes out while the app is open is found without starting it again: by hand and on coming back to it
+    await p.waitForFunction(() => /최신/.test(document.querySelector(".app-version")?.textContent), null, { timeout: 8000 });
+    await c.route("**/app/version.json", newest(98, "9.8"));
+    await p.tap(".app-version");
+    await p.waitForFunction(() => /9\.8/.test(document.querySelector(".update-card:not([hidden])")?.textContent), null, { timeout: 5000 }).catch(() => check(false, "pressing the version finds nothing"));
+    await p.evaluate(() => document.querySelector(".update-card .btn").click());
+    await p.evaluate(() => onTTRUpdate("40"));
+    await p.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+    await p.waitForTimeout(700);
+    check((await p.textContent(".update-card .btn")).includes("40%"), "coming back draws over a running update");
+    await c.route("**/app/version.json", newest(99, "9.9"));
+    await p.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+    await p.waitForFunction(() => /9\.9/.test(document.querySelector(".update-card")?.textContent), null, { timeout: 5000 }).catch(() => check(false, "coming back finds nothing"));
+    await c.route("**/app/version.json", newest(14, "1.13"));
+    await p.reload();
+    await p.waitForFunction(() => document.querySelector(".app-version")?.textContent === "앱 버전 1.13 · 최신 · 눌러서 확인", null, { timeout: 8000 }).catch(() => check(false, "does not say it is the newest"));
     check(!(await p.isVisible(".update-card")), "offers what it already is");
     await p.waitForSelector(".top .glow", { state: "attached" });
     await p.waitForTimeout(500);

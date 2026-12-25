@@ -32,7 +32,7 @@ export async function homePage(el: HTMLElement, page: Page) {
       <a class="search-link" href="#/search">${SEARCH}<span>닉네임 또는 리플레이 링크</span></a></section>
     ${APP ? `<div class="update-card" hidden></div>` : ""}
     <section class="mine"></section>
-    ${APP ? `<button class="play-card"><span><b>테트리오 플레이</b><small>터치 버튼으로 바로 시작</small></span>${PAD}</button>${APP_NAME ? `<p class="app-version">앱 버전 <b>${esc(APP_NAME)}</b><span></span></p>` : ""}` : ""}
+    ${APP ? `<button class="play-card"><span><b>테트리오 플레이</b><small>터치 버튼으로 바로 시작</small></span>${PAD}</button>${APP_NAME ? `<button class="app-version">앱 버전 <b>${esc(APP_NAME)}</b><span></span></button>` : ""}` : ""}
     <section class="starred" hidden><h2 class="head">즐겨찾기</h2><div></div></section>
     ${tops ? `<h2 class="head">지금 1위</h2><div class="tops scroll">${tops.list.map((t) => `<a class="top" href="#/lb/${t.m}">${t.i ? `<img class="glow" src="${esc(getAvatarUrl({ id: t.i, av: t.av }))}" alt="" data-pic data-who="${esc(t.i)}" />` : ""}<small>${MODE_NAME[t.m]}${t.m.startsWith("zenith") ? " · 주간" : ""}</small>${avatar(t, "lg")}<em>${t.m === "league" ? `${num(t.v)}${u("TR")}` : bigResult(t.m, t.v)}</em><b>${flag(t.c)}${esc(t.u)}</b></a>`).join("")}</div>` : ""}
     <div class="links"><a href="#/league"><b>랭크 커트라인과 분포</b><small>랭크별 평균, 나라별 랭커</small></a><a href="#/vs"><b>두 명 비교</b><small>스탯과 예상 승률</small></a></div>
@@ -46,7 +46,10 @@ export async function homePage(el: HTMLElement, page: Page) {
     (e.currentTarget as HTMLElement).remove();
     el.querySelector(".news")!.insertAdjacentHTML("beforeend", news(NEWS, 40));
   });
-  if (APP) void offerUpdate(APP, el.querySelector<HTMLElement>(".update-card")!);
+  const update = el.querySelector<HTMLElement>(".update-card");
+  const look = (pressed = false) => void (APP && offerUpdate(APP, update!, pressed));
+  el.querySelector(".app-version")?.addEventListener("click", () => look(true));
+  look();
   // One value every 30 seconds for two days, newest first
   const end = Date.parse(h.at.replace("Z", ":00Z"));
   const pts: [number, number][] = [];
@@ -87,6 +90,7 @@ export async function homePage(el: HTMLElement, page: Page) {
     asking = asking.then(() => meetMissing(names, page.alive, (u, k) => redraw(list, l, k, u))).catch(() => {});
   };
   page.refresh = () => {
+    look(); // the app may stay open for days
     own();
     void ranked();
     replaceOld(page, loadHome, h);
@@ -111,13 +115,20 @@ function countUp(el: HTMLElement, to: number, show: (v: number) => string) {
   requestAnimationFrame(step);
 }
 
-async function offerUpdate(app: App, card: HTMLElement) {
-  const v = await newestApp();
-  if (!v || !card.isConnected) return;
-  const newer = v.code > app.version();
+/** `pressed`: by hand, so it says that it looks, and that it could not. */
+async function offerUpdate(app: App, card: HTMLElement, pressed: boolean) {
   const said = card.parentElement!.querySelector(".app-version span");
-  if (said) said.textContent = newer ? ` · 새 버전 ${v.name} 나옴` : " · 최신";
-  if (!newer) return;
+  if (said && pressed) said.textContent = " · 확인 중…";
+  const [v] = await Promise.all([newestApp(), pressed && new Promise((ok) => setTimeout(ok, 400))]);
+  if (!card.isConnected) return;
+  if (!v) {
+    if (said && pressed) said.textContent = " · 확인하지 못했어요. 다시 누르기";
+    return;
+  }
+  const newer = v.code > app.version();
+  if (said) said.textContent = newer ? ` · 새 버전 ${v.name} 나옴` : " · 최신 · 눌러서 확인";
+  if (!newer || card.dataset.code === String(v.code)) return; // the button there may be in the middle of it
+  card.dataset.code = String(v.code);
   card.innerHTML = `<b>새 버전 ${esc(v.name)}</b><ul>${v.notes.map((n) => `<li>${esc(n)}</li>`).join("")}</ul><button class="btn primary">업데이트</button>`;
   const b = card.querySelector("button")!;
   b.addEventListener("click", () => updateApp(app, (t) => (b.textContent = t)));
