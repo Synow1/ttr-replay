@@ -547,6 +547,33 @@ public class AppTest {
         assertEquals(0, app.pad.seen(left), 0);
     }
 
+    /** Pressed or not, Space hides little of the board under it. */
+    @Test
+    public void space() throws Exception {
+        openPlay(false);
+        SystemClock.sleep(3000);
+        for (String id : new String[]{"hard", "ccw"}) {
+            int rest = cover(id);
+            float[] at = middle(id);
+            touch(MotionEvent.ACTION_DOWN, at);
+            int down = cover(id);
+            shot("space_" + id);
+            touch(MotionEvent.ACTION_UP, at);
+            android.util.Log.i("TTRTEST", "cover " + id + ": " + rest + " pressed " + down + " of 255");
+            if (id.equals("hard")) assertTrue(rest < 80 && down < 50);
+            else assertTrue(down > 200);
+        }
+    }
+
+    /** How much a button hides, 0 to 255, beside its picture. */
+    private int cover(String id) {
+        android.graphics.Bitmap p = android.graphics.Bitmap.createBitmap(app.pad.getWidth(), app.pad.getHeight(), android.graphics.Bitmap.Config.ARGB_8888);
+        in.runOnMainSync(() -> app.pad.draw(new android.graphics.Canvas(p)));
+        PadView.Button b = app.pad.button(id);
+        float dp = app.getResources().getDisplayMetrics().density;
+        return android.graphics.Color.alpha(p.getPixel(Math.round(b.x * p.getWidth() - b.half() * dp * .8f), Math.round(b.y * p.getHeight())));
+    }
+
     private boolean tapSelf(android.view.View v, String text) {
         if (v instanceof android.widget.TextView && text.contentEquals(((android.widget.TextView) v).getText())) return v.performClick();
         if (v instanceof android.view.ViewGroup)

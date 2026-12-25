@@ -766,20 +766,24 @@ final class PadView extends View {
             box.set(cx - b.half() * dp, cy - r, cx + b.half() * dp, cy + r);
             float round = r * .62f;
             paint.setStyle(Paint.Style.FILL);
-            paint.setColor(down ? tint(0xFFF57206, Math.min(1, a + .35f)) : tint(0xFF1C1712, a * m));
+            // Space is wide, lies over the bottom of TETR.IO's board and is hit with every piece: it stays see-through
+            // and only its edge lights up
+            boolean clear = b.id.equals("hard") && !editing;
+            paint.setColor(down ? tint(0xFFF57206, clear ? .1f : Math.min(1, a + .35f)) : tint(0xFF1C1712, a * m * (clear ? .4f : 1)));
             c.drawRoundRect(box, round, round, paint);
             paint.setStyle(Paint.Style.STROKE);
-            paint.setStrokeWidth((b == picked ? 3 : 1.5f) * dp);
-            paint.setColor(b == picked ? 0xFFFF9A3C : tint(0xFFFFECD6, a * .45f * m));
+            paint.setStrokeWidth((b == picked ? 3 : clear && down ? 2.5f : 1.5f) * dp);
+            paint.setColor(b == picked ? 0xFFFF9A3C : clear && down ? tint(0xFFFF9A3C, .8f) : tint(0xFFFFECD6, a * .45f * m));
             c.drawRoundRect(box, round, round, paint);
-            paint.setColor(tint(0xFFFFFFFF, Math.min(1, a + .3f) * m));
+            float ink = clear ? .6f * m : m;
+            paint.setColor(tint(0xFFFFFFFF, Math.min(1, a + .3f) * ink));
             // The key's own name in small below the picture, as on a keyboard
             boolean named = keyboard && !b.slides() && !b.id.equals("esc") && !b.id.equals("retry");
             icon(c, b, cx, named ? cy - r * .16f : cy, r * (named ? .36f : b.ratio > 1 ? .5f : .42f));
             if (named) {
                 paint.setStyle(Paint.Style.FILL);
                 paint.setTextSize(r * .3f);
-                paint.setColor(tint(0xFFFFFFFF, Math.min(1, a + .1f) * m));
+                paint.setColor(tint(0xFFFFFFFF, Math.min(1, a + .1f) * ink));
                 c.drawText(b.key.label, cx, cy + r * .74f, paint);
             }
         }
