@@ -154,6 +154,7 @@ final class Stalls {
                 }
             });
         }
+        if (probe.on()) probe.start();
         due = now + STEP;
         main.postAtTime(tick, due);
     }

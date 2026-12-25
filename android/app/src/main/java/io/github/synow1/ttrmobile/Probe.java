@@ -23,6 +23,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Finds out what the page was busy with while it stood still, from WebView's own record of its work (TracingController).
@@ -44,6 +45,7 @@ final class Probe {
         return app.prefs.getBoolean("probe", false);
     }
 
+    /** Asked again with every look at the page: right after a stop it cannot start yet. */
     void start() {
         wanted = on();
         TracingController t = TracingController.getInstance();
@@ -70,9 +72,13 @@ final class Probe {
         long asleep = SystemClock.elapsedRealtime() - now;
         try {
             writing = t.stop(new FileOutputStream(f) {
+                private final AtomicBoolean closed = new AtomicBoolean();
+
                 @Override
                 public void close() throws IOException {
                     super.close();
+                    // Android closes a stream once more when it clears it away, and by then the file is that of the next look
+                    if (closed.getAndSet(true)) return;
                     long size = f.length(), written = SystemClock.uptimeMillis();
                     JSONArray who;
                     try {
@@ -84,7 +90,6 @@ final class Probe {
                     JSONArray result = who;
                     android.util.Log.i("TTRTEST", "record of " + size / 1000 + " kB, written in " + (written - now) + " ms, read in " + (SystemClock.uptimeMillis() - written) + " ms");
                     app.runOnUiThread(() -> {
-                        if (!writing) return; // closed twice
                         writing = false;
                         rested = SystemClock.uptimeMillis() + REST;
                         found.accept(result);
@@ -213,7 +218,7 @@ final class Probe {
             JSONArray did = o.optJSONArray("did");
             for (int k = 0; main && did != null && k < did.length(); k++) {
                 String n = did.optJSONObject(k).optString("name");
-                if (n.contains("GC") || n.contains("Heap")) tidy += did.optJSONObject(k).optLong("ms");
+                if (n.contains("GC") || n.contains("Heap") || n.contains("Evacuat") || n.contains("Scaveng")) tidy += did.optJSONObject(k).optLong("ms");
                 else script += did.optJSONObject(k).optLong("ms");
             }
         }

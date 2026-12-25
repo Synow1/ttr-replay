@@ -710,7 +710,12 @@ public class AppTest {
         in.runOnMainSync(() -> assertTrue(tapText(app.play, "문제 해결")));
         shot("repairs");
         in.runOnMainSync(app::leave);
-        in.runOnMainSync(() -> assertFalse(android.webkit.TracingController.getInstance().isTracing()));
+        boolean[] still = {true};
+        for (int i = 0; i < 20 && still[0]; i++) { // it takes a moment
+            SystemClock.sleep(500);
+            in.runOnMainSync(() -> still[0] = android.webkit.TracingController.getInstance().isTracing());
+        }
+        assertFalse("goes on after the game", still[0]);
     }
 
     /** Buttons that show only when pressed. */
