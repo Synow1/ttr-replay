@@ -3,25 +3,24 @@ import { esc } from "../duel";
 import type { Match, Mode, Profile, Run } from "../shape.mjs";
 import { lineChart, radar } from "./chart";
 import {
-  addRecent, column, hasLive, loadAch, loadField, loadHome, loadLadder, loadProfile, met, rowNumbers, showable, stars, stat, STATS, toggleStar, topShare,
-  type AchMeta, type Home, type Ladder, type Numbers, type Piece, type RecordMode, type Stat
+  addRecent, column, FRESH, hasLive, loadAch, loadField, loadHome, loadLadder, loadProfile, met, rowNumbers, showable, stars, stat, STATS, toggleStar, topShare,
+  type AchMeta, type Field, type Found, type Home, type Ladder, type Numbers, type Piece, type RecordMode, type Stat
 } from "./data";
 import {
-  achValue, ago, avatar, CATEGORIES, countryName, day, duration, flag, MEDALS, minutes, MODE_NAME, mods, newsText, num, placeMark, playButton, rankBadge, replayLink, result, short, showStat, skeleton, topText
+  achValue, ago, avatar, CATEGORIES, countryName, day, duration, flag, MEDALS, minutes, MODE_NAME, mods, newsText, num, outcome, placeMark, playButton, rankBadge, replayLink, result, short, showStat, skeleton, topText
 } from "./format";
+import { choice, failure, type Page } from "./page";
 
 // One player: header, then tabs that fit a phone.
 
 type Tab = "sum" | "games" | "records" | "ach" | "info";
 const TABS: [Tab, string][] = [["sum", "요약"], ["games", "경기"], ["records", "기록"], ["ach", "업적"], ["info", "정보"]];
-let lastTab: Tab = "sum";
-let lastUser = "";
-
 interface Ctx {
   name: string;
   p: Profile | null;
   missing: ReadonlySet<Piece>; // still on its way
-  l: Ladder; // everyone with a rank, to compare with
+  failed: ReadonlySet<Piece>; // could not be fetched
+  l: Ladder; // everyone with a rank, to compare with; nobody until it is there
   row: number; // where in the field, or -1
   place: number; // official place, or 0
   rd: number;
@@ -29,47 +28,77 @@ interface Ctx {
   home: Home | null;
   rank: string;
   hiddenPlace: number;
+  page: Page;
+  again: () => void; // asks for what is missing or old
 }
 
-export async function userPage(el: HTMLElement, raw: string, alive: () => boolean) {
+const NOBODY: Field = { at: "", size: 0, ranked: 0, u: [], c: [], r: [], tr: [], a: [], p: [], vs: [], gx: [], gl: [], rd: [], gp: [], gw: [], lv: [], ar: [], place: [], row: new Map(), id: () => "" };
+const pieceOf = (t: Tab): Piece => (t === "games" ? "recent" : "sum");
+
+export async function userPage(el: HTMLElement, raw: string, page: Page) {
   const name = raw.toLowerCase();
-  if (name !== lastUser) lastTab = "sum";
-  lastUser = name;
   // The name is there at once, so it can glide over from the list that was tapped
   el.innerHTML = `<header class="hero"><div class="hero-row">${avatar(met().get(name) || {}, "xl")}<div class="hero-name"><h1>${esc(name)}</h1><small>&nbsp;</small></div></div></header>${skeleton(4)}`;
-  const [l, home, f] = await Promise.all([loadLadder(), loadHome().catch(() => null), loadField()]);
-  if (!alive()) return;
-  const row = f.row.get(name) ?? -1;
+  let l: Ladder = NOBODY;
+  let f = NOBODY;
+  let home: Home | null = null;
+  let row = -1;
+  let x: Found | null = null;
+  let busy = false;
+  let lost = false;
+  let got = 0; // when all of it was last asked for
   let ctx!: Ctx;
   let head = "";
   let shown = "";
+  let graph = "";
+  const tab = (): Tab => (x ? page.state.tab ?? "sum" : "sum");
 
-  const show = (t: Tab) => {
+  const show = () => {
     const body = el.querySelector<HTMLElement>(".tab-body")!;
-    lastTab = t;
+    const t = tab();
     shown = part(t, ctx);
+    graph = flowPart(ctx);
     el.querySelectorAll<HTMLElement>("[data-t]").forEach((b) => b.classList.toggle("on", b.dataset.t === t));
-    if (ctx.missing.has(t === "games" ? "recent" : "sum") && t !== "sum") body.innerHTML = skeleton(4);
-    else if (t === "sum") summary(body, ctx);
-    else if (t === "games") void games(body, ctx, alive);
+    if (t === "sum") summary(body, ctx);
+    else if (ctx.failed.has(pieceOf(t))) failure(body, ctx.again);
+    else if (ctx.missing.has(pieceOf(t))) body.innerHTML = skeleton(4);
+    else if (t === "games") void games(body, ctx);
     else if (t === "records") records(body, ctx);
-    else if (t === "ach") void achievements(body, ctx, alive);
+    else if (t === "ach") achievements(body, ctx).catch(() => tab() === t && failure(body, show));
     else info(body, ctx);
+    foot();
+  };
+
+  /** How old this is, and a way to renew it. */
+  const foot = () => {
+    const at = x?.p.at || l.at;
+    el.querySelector(".end-note")!.innerHTML = `${at ? `${esc(showable(at))} 기준` : ""}${
+      busy ? " · 새로 받는 중…" : lost ? ` · 새로 받지 못했어요 ${el.querySelector(".lost") ? "" : `<button class="renew">다시 시도</button>`}` : hasLive() ? ` <button class="renew">새로 받기</button>` : ""
+    }`;
+    el.querySelector(".renew")?.addEventListener("click", (e) => {
+      if (lost || Date.now() - got > FRESH) void run();
+      else (e.currentTarget as HTMLElement).replaceWith("· 방금 받은 기록이에요");
+    });
   };
 
   /** Called again as more of the profile comes in; only what changed is drawn anew. */
-  const draw = (p: Profile | null, missing: ReadonlySet<Piece>) => {
+  const draw = () => {
+    const p = x?.p ?? null;
+    const holes: Piece[] = x ? [...x.missing, ...x.failed] : busy || lost ? ["sum"] : [];
+    const [missing, failed] = busy ? [new Set(holes), new Set<Piece>()] : [new Set<Piece>(), new Set(holes)];
     // The profile is usually newer than the nightly ladder
-    const g = missing.has("sum") ? undefined : p?.league;
+    const g = missing.has("sum") || failed.has("sum") ? undefined : p?.league;
+    const listed = row >= 0 && (!g || g.gp > 0); // a new season starts before the ladder is collected again
     const me: Numbers | null = g?.gp && g.tr > 0
       ? { tr: g.tr, a: g.a || 0, p: g.p || 0, vs: g.vs || 0, gx: g.gx, gp: g.gp, gw: g.gw, lv: p!.lv, ar: p!.ar }
-      : row >= 0 ? rowNumbers(f, row) : null;
-    const rank = g?.gp ? g.r : row >= 0 ? f.r[row] : "z";
+      : listed ? rowNumbers(f, row) : null;
+    const rank = g?.gp ? g.r : listed ? f.r[row] : "z";
     ctx = {
-      name, p, missing, l, row, me, home, rank,
-      place: g ? g.s : rank === "z" ? 0 : f.place[row],
+      name, p, missing, failed, l, row, me, home, rank, page,
+      place: g && g.s > 0 ? g.s : rank !== "z" && listed ? f.place[row] : 0,
       rd: g?.rd || (row >= 0 ? f.rd[row] : 0),
-      hiddenPlace: rank === "z" && row >= 0 && f.r[row] === "z" ? f.place[row] : 0
+      hiddenPlace: rank === "z" && listed && f.r[row] === "z" ? f.place[row] : 0,
+      again: () => void run()
     };
     const c = p?.c || (row >= 0 ? f.c[row] : "");
     const starred = stars().includes(name);
@@ -90,12 +119,16 @@ export async function userPage(el: HTMLElement, raw: string, alive: () => boolea
         ${p?.badges.length ? `<div class="badges scroll">${p.badges.map((b) => `<img src="https://tetr.io/res/badges/${esc(b.id)}.png" alt="${esc(b.label)}" title="${esc(b.label)}" loading="lazy" data-badge data-pic />`).join("")}</div><p class="note badge-name" hidden></p>` : ""}
       </header>
       ${p ? `<nav class="tabs">${TABS.map(([k, t]) => `<button data-t="${k}">${t}</button>`).join("")}</nav>` : ""}
-      <div class="tab-body"></div>`;
+      <div class="tab-body"></div><p class="note end-note"></p>`;
     if (!head) addRecent(name);
     if (html === head) {
-      const t = p ? lastTab : "sum";
-      if (part(t, ctx) !== shown) show(t);
-      return;
+      if (part(tab(), ctx) !== shown) show();
+      else if (flowPart(ctx) !== graph) {
+        graph = flowPart(ctx);
+        const flow = el.querySelector<HTMLElement>(".flow");
+        if (flow) trChart(flow, ctx);
+      }
+      return foot();
     }
     head = html;
     el.innerHTML = html;
@@ -112,35 +145,67 @@ export async function userPage(el: HTMLElement, raw: string, alive: () => boolea
         t.textContent = b.title;
       })
     );
-    el.querySelectorAll<HTMLElement>("[data-t]").forEach((b) => b.addEventListener("click", () => show(b.dataset.t as Tab)));
-    show(p ? lastTab : "sum");
+    el.querySelectorAll<HTMLElement>("[data-t]").forEach((b) =>
+      b.addEventListener("click", () => {
+        page.state.tab = b.dataset.t;
+        show();
+      })
+    );
+    show();
+    // From now on it can be left and come back to, wherever the lookup was
+    page.refresh = () => {
+      if (hasLive() && (lost || !l.size || Date.now() - got > FRESH)) void run();
+    };
   };
-
-  let p: Profile | null = null;
-  try {
-    p = await loadProfile(name, (so, missing) => {
-      if (alive()) draw(so, new Set(missing));
-      return alive();
-    });
-  } catch {
-    // the ladder row may still do
-  }
-  if (!alive()) return;
-  if (!p && row < 0) {
-    el.innerHTML = `<div class="empty"><b>${esc(name)}</b><p>${
-      hasLive() ? "이런 유저를 못 찾았어요. 닉네임을 확인해 주세요." : "미리 받아둔 목록에 없어요. 리그 랭크가 있는 유저는 전부 있지만, 랭크가 없으면 많이 플레이한 유저만 있어요."
-    }</p><a class="btn" href="https://ch.tetr.io/u/${encodeURIComponent(name)}" target="_blank" rel="noopener noreferrer">공식 사이트에서 찾기 ↗</a><a class="btn" href="#/search">다시 검색</a></div>`;
-    return;
-  }
-  draw(p, new Set());
+  // The profile does not wait for the ladder it is compared with, nor the other way round
+  const compare = async () => {
+    [l, home, f] = await Promise.all([loadLadder(), loadHome().catch(() => null), loadField()]);
+    row = f.row.get(name) ?? -1;
+    if (page.alive() && (x || row >= 0)) draw();
+  };
+  /** What is on screen stays until the new one has as much. */
+  const take = (y: Found) => {
+    const holes = (z: Found) => z.missing.size + z.failed.size;
+    if (!x || holes(y) <= holes(x)) x = y;
+  };
+  /** Asks for the profile, and for the ladder if that is not there yet. */
+  const run = async (): Promise<void> => {
+    if (busy) return;
+    [busy, lost] = [true, false];
+    if (head) draw();
+    const beside = l.size ? null : compare().then(() => true, () => false);
+    try {
+      const y = await loadProfile(name, (now) => {
+        take(now);
+        if (page.alive()) draw();
+        return page.alive();
+      });
+      if (y) take(y);
+      lost = !!y?.lost;
+      got = y?.busy ? 0 : Date.now(); // 0: left in the middle
+    } catch {
+      lost = true;
+    }
+    if (!x && (await beside) === false) lost = true;
+    busy = false;
+    if (page.alive() && (x || row >= 0)) draw();
+  };
+  await run();
+  if (!page.alive() || x || row >= 0) return;
+  if (lost) throw new Error(`${name} could not be fetched`);
+  el.innerHTML = `<div class="empty"><b>${esc(name)}</b><p>${
+    hasLive() ? "이런 유저를 못 찾았어요. 닉네임을 확인해 주세요." : "미리 받아둔 목록에 없어요. 리그 랭크가 있는 유저는 전부 있지만, 랭크가 없으면 많이 플레이한 유저만 있어요."
+  }</p><a class="btn" href="https://ch.tetr.io/u/${encodeURIComponent(name)}" target="_blank" rel="noopener noreferrer">공식 사이트에서 찾기 ↗</a><a class="btn" href="#/search">다시 검색</a></div>`;
 }
 
 /** What a tab shows, to tell whether it has changed. */
 function part(t: Tab, x: Ctx): string {
   const p = x.p;
-  const what = !p ? null : t === "sum" ? [p.league, p.modes, p.ach, p.flow] : t === "games" ? p.recent : t === "records" ? [p.modes, p.pbs, p.zen] : t === "ach" ? p.ach : { ...p, at: "" };
-  return JSON.stringify([t, x.missing.has(t === "games" ? "recent" : "sum"), what]);
+  const what = !p ? null : t === "sum" ? [p.league, p.modes, p.ach] : t === "games" ? p.recent : t === "records" ? [p.modes, p.pbs, p.runs, p.zen] : t === "ach" ? p.ach : { ...p, at: "" };
+  return JSON.stringify([t, t === "sum" && x.l.size, x.missing.has(pieceOf(t)), x.failed.has(pieceOf(t)), what]);
 }
+/** The same for the graph in the summary: it comes later and is drawn alone. */
+const flowPart = (x: Ctx) => JSON.stringify([x.missing.has("flow"), x.failed.has("flow"), x.p?.flow]);
 
 function titleText(t: NonNullable<Profile["title"]>): string {
   if (t.type === "twc") return `🏆 TETR.IO 월드 챔피언십 ${t.detail ?? ""} 우승`;
@@ -153,7 +218,7 @@ function titleText(t: NonNullable<Profile["title"]>): string {
 function summary(el: HTMLElement, x: Ctx) {
   const { p, me, l, home } = x;
   const wide: Stat[] = ["a", "p", "vs", "app", "dss", "gx", "win", "gp"];
-  const g = x.missing.has("sum") ? undefined : p?.league;
+  const g = x.missing.has("sum") || x.failed.has("sum") ? undefined : p?.league;
   const { place } = x;
   const r = x.rank;
   const info = r !== "z" ? home?.ranks[r] : undefined;
@@ -165,40 +230,41 @@ function summary(el: HTMLElement, x: Ctx) {
   if (me) {
     const where = r === "z"
       ? x.hiddenPlace ? `예상 세계 ≈${num(x.hiddenPlace)}위 <small>공식 순위 없음</small>` : `<small>${(g?.gp ?? 0) < 10 ? `배치 ${g?.gp ?? 0}/10` : "공식 순위 없음"}</small>`
-      : `세계 <b>#${num(place)}</b>${g && g.sl > 0 ? ` · ${flag(p!.c)}<b>#${num(g.sl)}</b>` : ""} <small>${topText((place / l.size) * 100)}</small>`;
+      : `${place > 0 ? `세계 <b>#${num(place)}</b>` : ""}${g && g.sl > 0 ? ` · ${flag(p!.c)}<b>#${num(g.sl)}</b>` : ""} <small>${l.size && place > 0 ? topText((place / l.size) * 100) : ""}</small>`;
     league = `<section class="card"><h2>테트라 리그 ${g?.dc ? `<i class="warn">오래 쉬어서 점수 하락 중</i>` : ""}</h2>
       <div class="league">${rankBadge(r, true)}<div><b class="tr">${num(me.tr, g ? 1 : 0)}</b><i class="unit">TR</i><div class="where">${where}</div></div></div>
       ${r === "z" && me.gp >= 10 ? `<p class="note">랭크가 ?인 건 레이팅 오차(±${Math.round(x.rd)})가 100보다 커서예요. 몇 판 하면 다시 나와요.</p>` : nextRank(x)}
       <div class="stats">${wide.map((k) => {
         const v = stat(me, k);
-        return `<div><small>${STATS[k].label}</small><b>${showStat(k, v)}</b><em>${v ? `${topText(topShare(l, k, v))}` : ""}</em></div>`;
+        return `<div><small>${STATS[k].label}</small><b>${showStat(k, v)}</b><em>${v && l.size ? topText(topShare(l, k, v)) : ""}</em></div>`;
       }).join("")}</div>
       ${g ? `<p class="note">Glicko ${num(g.gl)} ± ${Math.round(g.rd)}${g.br && g.br !== "z" ? ` · 최고 랭크 ${g.br.toUpperCase()}` : ""} · ${num(g.gp)}판 ${num(g.gw)}승</p>` : ""}
     </section>
     <section class="card"><div class="flow"></div></section>
     ${info ? `<section class="card"><h2>플레이 스타일 <small>${r.toUpperCase()} 랭크 평균과 비교</small></h2><div class="style"><div class="radar"></div>${versusAverage(me, info)}</div></section>` : ""}`;
   }
-  if (x.missing.has("sum")) {
-    el.innerHTML = `${me ? league : ""}${skeleton(4)}`;
+  if (x.missing.has("sum") || x.failed.has("sum")) {
+    el.innerHTML = `${me ? league : ""}<div class="rest">${skeleton(4)}</div>`;
     for (const later of [".flow", ".radar"]) el.querySelector(later)?.closest(".card")?.remove();
+    if (x.failed.has("sum")) failure(el.querySelector(".rest")!, x.again, "자세한 기록을 불러오지 못했어요");
     return;
   }
   el.innerHTML = `${league}
     ${p ? `<div class="modes">${(["40l", "blitz", "zenith", "zenithex"] as RecordMode[]).map((m) => modeCard(m, p.modes[m])).join("")}</div>` : ""}
     ${p ? bestAch(p) : `<section class="card"><h2>자세한 기록</h2><p class="note">경기 기록, 40라인, 업적은 각 부문 상위권만 미리 받아둬요.${hasLive() ? "" : " 나머지는 공식 사이트에서 볼 수 있어요."}</p><a class="btn" href="https://ch.tetr.io/u/${encodeURIComponent(x.name)}" target="_blank" rel="noopener noreferrer">공식 프로필 ↗</a></section>`}
-    <div class="actions"><a class="btn" href="#/vs/${encodeURIComponent(x.name)}">다른 유저랑 비교</a>${x.row >= 0 ? `<a class="btn" href="#/map?u=${encodeURIComponent(x.name)}">지도에서 보기</a>` : ""}</div>
-    <p class="note end-note">${esc(showable(p?.at || l.at))} 기준</p>`;
+    <div class="actions"><a class="btn" href="#/vs/${encodeURIComponent(x.name)}">다른 유저랑 비교</a>${x.row >= 0 ? `<a class="btn" href="#/map?u=${encodeURIComponent(x.name)}">지도에서 보기</a>` : ""}</div>`;
   const flow = el.querySelector<HTMLElement>(".flow");
-  if (flow) trChart(flow, p?.flow || []);
+  if (flow && p) trChart(flow, x);
+  else flow?.closest(".card")!.remove();
   const web = el.querySelector<HTMLElement>(".radar");
-  if (web && me && info) {
+  if (web && me && info && l.size) {
     const keys: Stat[] = ["a", "p", "vs", "app", "dss"];
     const avg: Numbers = { tr: 0, a: info.apm, p: info.pps, vs: info.vs, gx: 0, gp: 0, gw: 0 };
     // Full reach is what the best one in a thousand gets
-    const full = keys.map((k) => l.size && column(l, k).slice().sort()[Math.floor(l.size * 0.999)]);
+    const full = keys.map((k) => column(l, k).slice().sort()[Math.floor(l.size * 0.999)]);
     radar(web, keys.map((k) => STATS[k].label), keys.map((k, i) => stat(me, k) / full[i]), keys.map((k, i) => stat(avg, k) / full[i]));
   }
-  void fillTop(el);
+  fillTop(el).catch(() => el.querySelector("[data-top]")?.closest(".card")?.remove());
 }
 
 function nextRank(x: Ctx): string {
@@ -227,21 +293,22 @@ function versusAverage(me: Numbers, r: { apm: number; pps: number; vs: number; t
 }
 
 const RANGES: [number, string][] = [[30, "30일"], [90, "90일"], [365, "1년"], [0, "전체"]];
-let range = 90;
-function trChart(el: HTMLElement, flow: [number, number][]) {
-  if (flow.length < 2) {
-    el.closest(".card")!.remove();
-    return;
-  }
+function trChart(el: HTMLElement, x: Ctx) {
+  // Room for the graph, so that nothing below it moves when it comes
+  if (x.missing.has("flow")) return void (el.innerHTML = `<div class="skel" style="padding:0"><i style="height:213px"></i></div>`);
+  if (x.failed.has("flow")) return failure(el, x.again, "그래프를 불러오지 못했어요");
+  const flow = x.p?.flow || [];
+  if (flow.length < 2) return void (el.innerHTML = `<h2>TR 변화</h2><p class="note">아직 그래프가 없어요.</p>`);
+  const range = choice(x.page, "range", 90);
   const draw = () => {
     const last = flow[flow.length - 1][0];
-    let pts = range ? flow.filter(([d]) => d >= last - range) : flow;
+    let pts = range.v ? flow.filter(([d]) => d >= last - range.v) : flow;
     if (pts.length < 2) pts = flow.slice(-2);
-    el.innerHTML = `<div class="plot"></div><div class="seg small">${RANGES.map(([n, t]) => `<button data-n="${n}" class="${n === range ? "on" : ""}">${t}</button>`).join("")}</div>`;
+    el.innerHTML = `<div class="plot"></div><div class="seg small">${RANGES.map(([n, t]) => `<button data-n="${n}" class="${n === range.v ? "on" : ""}">${t}</button>`).join("")}</div>`;
     lineChart(el.querySelector(".plot")!, { title: "TR 변화", sub: "하루 마지막 경기 기준", points: pts, fmt: (v) => num(v), when: (d) => day(d * 86400000) });
     el.querySelectorAll<HTMLElement>("[data-n]").forEach((b) =>
       b.addEventListener("click", () => {
-        range = Number(b.dataset.n);
+        range.v = Number(b.dataset.n);
         draw();
       })
     );
@@ -283,13 +350,14 @@ function achRow(m: AchMeta | undefined, [k, v, a, pos, total, rank]: Profile["ac
 
 // ---------------------------------------------------------------- matches
 
-async function games(el: HTMLElement, x: Ctx, alive: () => boolean) {
+async function games(el: HTMLElement, x: Ctx) {
   const list = x.p!.recent;
-  const done = list.filter((m) => m.me[0] !== m.op[0]);
-  const won = done.filter((m) => m.me[0] > m.op[0]).length;
+  const done = list.filter((m) => outcome(m) !== "none");
+  const wins = (m: Match) => outcome(m) === "win";
+  const won = done.filter(wins).length;
   let streak = 0;
   for (const m of done) {
-    const w = m.me[0] > m.op[0];
+    const w = wins(m);
     if (streak === 0) streak = w ? 1 : -1;
     else if (w === streak > 0) streak += w ? 1 : -1;
     else break;
@@ -297,20 +365,19 @@ async function games(el: HTMLElement, x: Ctx, alive: () => boolean) {
   const foes = new Map<string, [number, number]>();
   for (const m of done) {
     const f = foes.get(m.o) || [0, 0];
-    f[m.me[0] > m.op[0] ? 0 : 1]++;
+    f[wins(m) ? 0 : 1]++;
     foes.set(m.o, f);
   }
   const often = [...foes].filter(([, [a, b]]) => a + b > 1).sort((a, b) => b[1][0] + b[1][1] - a[1][0] - a[1][1]).slice(0, 4);
   el.innerHTML = `${list.length ? `<section class="card"><h2>최근 ${list.length}경기</h2>
       <div class="stats three"><div><small>전적</small><b>${won}승 ${done.length - won}패</b></div><div><small>흐름</small><b>${Math.abs(streak)}연${streak >= 0 ? "승" : "패"}</b></div><div><small>라운드</small><b>${list.reduce((s, m) => s + m.me[0], 0)} : ${list.reduce((s, m) => s + m.op[0], 0)}</b></div></div>
-      <div class="form">${list.slice().reverse().map((m) => `<i class="${m.me[0] > m.op[0] ? "w" : "l"}" title="${esc(m.o)} ${m.me[0]}-${m.op[0]}"></i>`).join("")}</div>
+      <div class="form">${done.slice().reverse().map((m) => `<i class="${wins(m) ? "w" : "l"}" title="${esc(m.o)} ${m.me[0]}-${m.op[0]}"></i>`).join("")}</div>
       ${often.length ? `<p class="note">자주 만난 상대: ${often.map(([n, [a, b]]) => `<a href="#/u/${encodeURIComponent(n)}">${esc(n)}</a> ${a}승 ${b}패`).join(" · ")}</p>` : ""}</section>
       <ol class="rows matches">${list.map((m) => matchRow(m, x.name)).join("")}</ol>` : `<p class="note pad">최근 리그 경기가 없어요.</p>`}
-    <div class="kept"></div><p class="note end-note">${esc(showable(x.p!.at))} 기준</p>`;
+    <div class="kept"></div>`;
   const kept = (await loadArchive())?.replays.filter((r) => r.p === x.p!.id) || [];
-  if (!alive() || !kept.length) return;
   const box = el.querySelector<HTMLElement>(".kept");
-  if (!box) return;
+  if (!box || !kept.length) return;
   const known = new Set(list.map((m) => m.r));
   const league = kept.filter((r) => r.m === "league" && !known.has(r.id));
   const solo = kept.filter((r) => r.m === "40l");
@@ -326,10 +393,10 @@ async function games(el: HTMLElement, x: Ctx, alive: () => boolean) {
 }
 
 function matchRow(m: Match, name: string): string {
-  const win = m.me[0] > m.op[0];
+  const how = outcome(m);
   const l = replayLink("league", m.r);
-  const d = m.tr && m.tr[0] != null && m.tr[1] != null ? m.tr[1] - m.tr[0] : null;
-  const inner = `<i class="wl ${win ? "w" : "l"}">${win ? "승" : "패"}</i><span class="who"><b>${esc(m.o)}</b><small>${ago(m.t)}${d != null ? ` · <span class="${d >= 0 ? "up" : "down"}">${d >= 0 ? "+" : "−"}${Math.abs(d).toFixed(1)} TR</span>` : ""}</small>
+  const d = how !== "none" && m.tr && m.tr[0] != null && m.tr[1] != null ? m.tr[1] - m.tr[0] : null;
+  const inner = `<i class="wl ${{ win: "w", loss: "l", none: "" }[how]}">${{ win: "승", loss: "패", none: "무효" }[how]}</i><span class="who"><b>${esc(m.o)}</b><small>${ago(m.t)}${d != null ? ` · <span class="${d >= 0 ? "up" : "down"}">${d >= 0 ? "+" : "−"}${Math.abs(d).toFixed(1)} TR</span>` : ""}</small>
     <small class="duo">${num(m.me[1])} / ${m.me[2].toFixed(2)} / ${num(m.me[3])} <i>vs</i> ${num(m.op[1])} / ${m.op[2].toFixed(2)} / ${num(m.op[3])}</small></span>
     <span class="val"><b>${m.me[0]} : ${m.op[0]}</b></span><span class="play ${l ? "" : "off"}">${l ? "▶" : "만료"}</span>`;
   return `<li class="match">${l ? `<a href="${l.href}" aria-label="${esc(`${name} 대 ${m.o} 리플레이`)}">${inner}</a>` : `<div>${inner}</div>`}</li>`;
@@ -370,24 +437,25 @@ function runCard(m: RecordMode, r: Run, label: string, rank: number, local: numb
 
 // ---------------------------------------------------------------- achievements
 
-let onlyBest = false;
-async function achievements(el: HTMLElement, x: Ctx, alive: () => boolean) {
+async function achievements(el: HTMLElement, x: Ctx) {
   const p = x.p!;
+  const onlyBest = choice(x.page, "best", false);
   el.innerHTML = skeleton(5);
+  const bars = el.firstElementChild!;
   const metas = new Map((await loadAch()).list.map((m) => [m.k, m]));
-  if (!alive() || lastTab !== "ach") return;
+  if (bars.parentElement !== el) return; // another tab by now
   const count = (r: number) => p.ach.filter((a) => a[5] === r).length;
   const draw = () => {
-    const mine = p.ach.filter((a) => a[5] > 0 && (!onlyBest || placeMark(metas.get(a[0]), a[3])));
+    const mine = p.ach.filter((a) => a[5] > 0 && (!onlyBest.v || placeMark(metas.get(a[0]), a[3])));
     el.innerHTML = `<section class="card"><h2>업적 점수 ${num(p.ar)}</h2><div class="medals">${[5, 4, 3, 2, 1, 100].map((r) => `<span><i class="medal ${MEDALS[r][0]}"></i>${MEDALS[r][1]} <b>${count(r)}</b></span>`).join("")}</div></section>
-      <div class="bar"><div class="seg"><button data-b="0" class="${onlyBest ? "" : "on"}">전부</button><button data-b="1" class="${onlyBest ? "on" : ""}">TOP 100만</button></div><small>${mine.length}개</small></div>
+      <div class="bar"><div class="seg"><button data-b="0" class="${onlyBest.v ? "" : "on"}">전부</button><button data-b="1" class="${onlyBest.v ? "on" : ""}">TOP 100만</button></div><small>${mine.length}개</small></div>
       ${CATEGORIES.map(([c, title]) => {
         const rows = mine.filter((a) => metas.get(a[0])?.category === c).sort((a, b) => metas.get(a[0])!.o - metas.get(b[0])!.o);
         return rows.length ? `<h2 class="head">${title}</h2><div class="ach-list">${rows.map((a) => achRow(metas.get(a[0]), a)).join("")}</div>` : "";
       }).join("")}`;
     el.querySelectorAll<HTMLElement>("[data-b]").forEach((b) =>
       b.addEventListener("click", () => {
-        onlyBest = b.dataset.b === "1";
+        onlyBest.v = b.dataset.b === "1";
         draw();
       })
     );

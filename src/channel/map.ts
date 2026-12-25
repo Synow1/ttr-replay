@@ -1,5 +1,5 @@
 import { getRankStyle } from "../directory";
-import { stat, rowNumbers, type Ladder, type Stat } from "./data";
+import { column, type Ladder, type Stat } from "./data";
 
 // Every ranked player as one point, drawn on the GPU. The same points move between views, turn in depth on the
 // front page, and can be dragged, pinched and tapped on the map page.
@@ -156,7 +156,7 @@ export class LadderMap {
     // The ladder file rounds its numbers; spreading points within that rounding keeps them from lining up in rows
     const near = (i: number, k: Stat, salt: number) => ((((i * 0.6180339887 + salt) % 1) - 0.5) * (ROUNDED[k] ?? 0));
     const scale = (a: Axis): [Scale, Float64Array] => {
-      const raw = Float64Array.from(l.u, (_, i) => stat(rowNumbers(l, i), a.k) + near(i * (a.k.length + a.k.charCodeAt(0)), a.k, 0.37));
+      const raw = column(l, a.k).map((v, i) => v + near(i * (a.k.length + a.k.charCodeAt(0)), a.k, 0.37));
       const sorted = raw.slice().sort();
       const f = (x: number) => (a.log ? Math.log(Math.max(x, 1e-3)) : x);
       return [{ lo: f(quantile(sorted, 0.003)), hi: f(sorted[sorted.length - 1]), log: !!a.log }, raw];

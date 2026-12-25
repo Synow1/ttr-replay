@@ -1,11 +1,13 @@
 import { countryToFlag, getAvatarUrl, getRankStyle } from "../directory";
 import { esc } from "../duel";
-import type { Run } from "../shape.mjs";
+import type { Match, Run } from "../shape.mjs";
 import { STATS, type AchMeta, type RecordMode, type Stat } from "./data";
 
 export { esc };
 
-export const num = (v: number, d = 0) => v.toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d });
+// Made once per number of decimals: toLocaleString with options is slow enough to feel in a long list
+const plain: Intl.NumberFormat[] = [];
+export const num = (v: number, d = 0) => (plain[d] ??= new Intl.NumberFormat("en-US", { minimumFractionDigits: d, maximumFractionDigits: d })).format(v);
 export const showStat = (k: Stat, v: number) => (v ? `${num(v, STATS[k].d)}${STATS[k].unit ?? ""}` : "—");
 
 export const topText = (v: number) => `상위 ${v < 0.1 ? v.toFixed(3) : v < 10 ? v.toFixed(1) : Math.round(v)}%`;
@@ -106,6 +108,13 @@ export function runLine(mode: RecordMode, r: Run): string {
     : mode === "blitz" ? [`${r.p.toFixed(2)} PPS · 쿼드 ${r.q}`, `${r.l}줄 · T스핀 ${r.ts}`]
     : [`F${r.fl} · ${num(r.a || 0)} APM · ${r.p.toFixed(2)} PPS`, `${r.ko} KO`];
   return `${short}<span class="wide"> · ${rest}</span>`;
+}
+
+/** How a match ended for the player; "none" when it did not count. */
+export function outcome(m: Match): "win" | "loss" | "none" {
+  const word = /victory|defeat/.exec(m.res)?.[0];
+  if (word) return word === "victory" ? "win" : "loss";
+  return m.res === "nocontest" || m.me[0] === m.op[0] ? "none" : m.me[0] > m.op[0] ? "win" : "loss";
 }
 
 /** Where a replay opens: this site plays league and 40L, the rest needs the official client. */

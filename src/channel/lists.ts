@@ -4,6 +4,7 @@ import {
   type Field, type RecordMode, type RecordRow, type Stat
 } from "./data";
 import { avatar, countryName, flag, mods, num, playButton, rankBadge, result, runLine, short, showStat, skeleton } from "./format";
+import { choice, type Page } from "./page";
 
 // The leaderboards.
 
@@ -41,21 +42,22 @@ export function row(o: Item): string {
 
 const abc = (a: number, p: number, vs: number) => `${num(a, 1)} APM · ${p.toFixed(2)} PPS<span class="wide"> · ${num(vs, 1)} VS</span>`;
 
-/** Adds rows as the end of the list comes near, so tens of thousands stay light. */
-function endless(list: HTMLElement, count: number, item: (i: number) => Item, page = 60) {
+/** Adds rows as the end of the list comes near, so tens of thousands stay light. Coming back, as many as there were. */
+function endless(list: HTMLElement, count: number, item: (i: number) => Item, page: Page) {
   let shown = 0;
   const end = document.createElement("li");
   end.className = "end";
   list.replaceChildren(end);
-  const more = () => {
-    const to = Math.min(count, shown + page);
+  const more = (rows = 60) => {
+    const to = Math.min(count, shown + rows);
     let s = "";
     for (; shown < to; shown++) s += row(item(shown));
     end.insertAdjacentHTML("beforebegin", s);
+    page.state.rows = shown;
     if (shown >= count) seen.disconnect();
   };
   const seen = new IntersectionObserver((e) => e.some((x) => x.isIntersecting) && more(), { rootMargin: "900px" });
-  more();
+  more(Math.min(2000, page.state.rows ?? 60));
   if (shown < count) seen.observe(end);
 }
 
@@ -66,44 +68,47 @@ interface LeagueView {
   low: boolean;
   hidden: boolean;
 }
-const league: LeagueView = { sort: "tr", country: "", rank: "", low: false, hidden: true };
+const ALL: LeagueView = { sort: "tr", country: "", rank: "", low: false, hidden: true };
 
-export async function boardPage(el: HTMLElement, id: string, query: URLSearchParams, alive: () => boolean) {
+export async function boardPage(el: HTMLElement, id: string, query: URLSearchParams, page: Page) {
   el.innerHTML = `<nav class="chips scroll" aria-label="순위 종류">${BOARDS.map(([k, label]) => `<a href="#/lb/${k}" class="${k === id ? "on" : ""}">${label}</a>`).join("")}</nav><div class="board">${skeleton(8)}</div>`;
   const on = el.querySelector<HTMLElement>(".chips .on");
   if (on) on.parentElement!.scrollLeft = on.offsetLeft - 60;
   const box = el.querySelector<HTMLElement>(".board")!;
   if (id === "league") {
-    if (query.has("rank")) Object.assign(league, { rank: query.get("rank"), country: "", sort: "tr", low: false });
-    if (query.has("c")) Object.assign(league, { country: query.get("c"), rank: "", sort: "tr", low: false });
+    const known = "league" in page.state; // coming back: what was chosen here since counts more than the address
+    const view = choice(page, "league", ALL);
+    if (!known && query.has("rank")) view.v = { ...view.v, rank: query.get("rank")!, country: "", sort: "tr", low: false };
+    if (!known && query.has("c")) view.v = { ...view.v, country: query.get("c")!, rank: "", sort: "tr", low: false };
     const f = await loadField();
-    if (alive()) leagueBoard(box, f);
+    if (page.alive()) leagueBoard(box, f, view, page);
   } else if (id === "xp" || id === "ar") {
     const d = await loadUsers(id);
-    if (!alive()) return;
-    regionBoard(box, d.at, (kr) => {
+    if (!page.alive()) return;
+    regionBoard(box, d.at, page, (kr) => {
       const list = kr ? d.kr : d.all;
       return [list.length, (i) => {
         const p = list[i];
-        const sub = [`Lv ${num(p.lv)}`, p.g >= 0 ? `${short(p.g)}판` : "", p.h >= 0 ? `${short(p.h)}시간` : ""].filter(Boolean).join(" · ");
+        const sub = [id === "ar" ? `Lv ${num(p.lv)}` : "", p.g >= 0 ? `${short(p.g)}판` : "", p.h > 0 ? `${short(p.h)}시간` : ""].filter(Boolean).join(" · ") || "플레이 기록 비공개";
         return { place: `${i + 1}`, pic: p, c: p.c, sub, value: id === "xp" ? `Lv ${num(p.lv)}` : num(p.v), unit: id === "xp" ? `${short(p.v)} XP` : "AR" };
       }];
     });
   } else if (id === "s1") {
     const d = await loadSeason1();
-    if (!alive()) return;
+    if (!page.alive()) return;
     box.innerHTML = `<p class="note">시즌 1 최종 순위 300위까지. 닉네임은 그때 이름이라 지금과 다를 수 있어요.</p><ol class="rows"></ol>`;
     endless(box.querySelector<HTMLElement>("ol.rows")!, d.all.length, (i) => {
       const p = d.all[i];
       return { place: `${p.pl}`, pic: p, c: p.c, badge: rankBadge(p.rk), sub: abc(p.a, p.p, p.vs), value: num(p.v), unit: "TR" };
-    });
+    }, page);
   } else {
     const mode = id as RecordMode;
     const d = await loadRecords(mode);
-    if (!alive()) return;
+    if (!page.alive()) return;
     regionBoard(
       box,
       d.at,
+      page,
       (kr) => {
         const list = kr ? d.kr : d.all;
         return [list.length, (i) => recordItem(mode, list[i], i)];
@@ -125,15 +130,16 @@ function recordItem(mode: RecordMode, p: RecordRow, i: number): Item {
   };
 }
 
-let korea = false;
-function regionBoard(box: HTMLElement, at: string, get: (kr: boolean) => [number, (i: number) => Item], note = "") {
+function regionBoard(box: HTMLElement, at: string, page: Page, get: (kr: boolean) => [number, (i: number) => Item], note = "") {
+  const korea = choice(page, "korea", false);
   const draw = () => {
-    box.innerHTML = `<div class="bar"><div class="seg"><button data-k="0" class="${korea ? "" : "on"}">세계</button><button data-k="1" class="${korea ? "on" : ""}">한국</button></div><small>${esc(showable(at))} 기준</small></div>
+    box.innerHTML = `<div class="bar"><div class="seg"><button data-k="0" class="${korea.v ? "" : "on"}">세계</button><button data-k="1" class="${korea.v ? "on" : ""}">한국</button></div><small>${esc(showable(at))} 기준</small></div>
       ${note ? `<p class="note">${note}</p>` : ""}<ol class="rows"></ol>`;
-    endless(box.querySelector<HTMLElement>("ol.rows")!, ...get(korea));
+    endless(box.querySelector<HTMLElement>("ol.rows")!, ...get(korea.v), page);
     box.querySelectorAll<HTMLElement>("[data-k]").forEach((b) =>
       b.addEventListener("click", () => {
-        korea = b.dataset.k === "1";
+        korea.v = b.dataset.k === "1";
+        page.state.rows = undefined;
         draw();
       })
     );
@@ -143,14 +149,20 @@ function regionBoard(box: HTMLElement, at: string, get: (kr: boolean) => [number
 
 const RANKS = ["x+", "x", "u", "ss", "s+", "s", "s-", "a+", "a", "a-", "b+", "b", "b-", "c+", "c", "c-", "d+", "d", "z"];
 
-function leagueBoard(box: HTMLElement, f: Field) {
+function leagueBoard(box: HTMLElement, f: Field, view: { v: LeagueView }, page: Page) {
   const counts = new Map<string, number>();
   for (const c of f.c) if (c) counts.set(c, (counts.get(c) || 0) + 1);
   const countries = [...counts].sort((a, b) => b[1] - a[1]);
   const fav = new Set(stars());
   const seen = met();
 
+  const change = (x: Partial<LeagueView>) => {
+    view.v = { ...view.v, ...x };
+    page.state.rows = undefined;
+    draw();
+  };
   const draw = () => {
+    const league = view.v;
     const values = column(f, league.sort);
     const rows: number[] = [];
     for (let i = 0; i < f.size; i++)
@@ -181,21 +193,10 @@ function leagueBoard(box: HTMLElement, f: Field) {
       const sub = whole ? abc(me.a, me.p, me.vs) : `세계 ${est ? "" : "#"}${placeText(f, x)}<span class="wide"> · ${abc(me.a, me.p, me.vs)}</span>`;
       return { place: nth.get(x)!, cls: est ? "est" : "", pic: seen.get(f.u[x]) || { i: f.id(x), u: f.u[x] }, c: f.c[x], badge: rankBadge(f.r[x]), sub, value: showStat(league.sort, stat(me, league.sort)), unit: STATS[league.sort].label, star: fav.has(f.u[x]) };
     };
-    endless(box.querySelector<HTMLElement>("ol.rows")!, rows.length, (k) => item(rows[k]));
-    box.querySelector("[data-hidden]")?.addEventListener("change", () => {
-      league.hidden = !league.hidden;
-      draw();
-    });
-    box.querySelectorAll<HTMLSelectElement>("[data-f]").forEach((s) =>
-      s.addEventListener("change", () => {
-        (league as any)[s.dataset.f!] = s.value;
-        draw();
-      })
-    );
-    box.querySelector("[data-low]")!.addEventListener("click", () => {
-      league.low = !league.low;
-      draw();
-    });
+    endless(box.querySelector<HTMLElement>("ol.rows")!, rows.length, (k) => item(rows[k]), page);
+    box.querySelector("[data-hidden]")?.addEventListener("change", () => change({ hidden: !league.hidden }));
+    box.querySelectorAll<HTMLSelectElement>("[data-f]").forEach((s) => s.addEventListener("change", () => change({ [s.dataset.f!]: s.value })));
+    box.querySelector("[data-low]")!.addEventListener("click", () => change({ low: !league.low }));
   };
   draw();
 }

@@ -1,8 +1,10 @@
 import { getChProxyUrl } from "../directory";
 import { loadLocal, saveLocal } from "../localstore";
-import { SHAPE, shapeProfile, type News, type Profile, type Run } from "../shape.mjs";
+import { ask } from "../net";
+import { run, SHAPE, shapeProfile, type News, type Profile, type Run } from "../shape.mjs";
 
 // Everything the pages read: files collected by scripts/sync_channel.mjs, plus live lookups when a proxy is set.
+// What a loader resolves to is known for sure; when something could not be fetched it throws.
 
 export type RecordMode = "40l" | "blitz" | "zenith" | "zenithex";
 
@@ -23,6 +25,7 @@ export interface Home {
   activity: number[]; // newest first, last two days
   news: News[];
   ranks: Record<string, RankInfo>;
+  ladder?: string; // `at` of the ladder published with it
 }
 
 export type RecordRow = Run & { i: string; u: string; c: string; av: number };
@@ -77,21 +80,61 @@ export interface AchTop {
   top: { i: string; u: string; c: string; v: number; a: number | null; t: string }[];
 }
 
+const HOME = "data/home.json";
 const files = new Map<string, Promise<any>>();
 function file<T>(path: string): Promise<T> {
   let hit = files.get(path);
   if (!hit) {
-    hit = fetch(path).then((r) => {
-      if (!r.ok) throw new Error(`HTTP ${r.status}`);
-      return r.json();
-    });
+    hit = BIG.includes(path) ? big(path) : ask(path).then((r) => r.json());
     files.set(path, hit);
     hit.catch(() => files.delete(path));
   }
   return hit;
 }
 
-export const loadHome = () => file<Home>("data/home.json");
+/** A megabyte together, so they stay on the device: last time's copy is shown at once, a newer one from then on. */
+const BIG = ["data/ladder.json", "data/hidden.json"];
+const SHELF = `ttr-data-${SHAPE}`;
+const shelf = () => globalThis.caches?.open(SHELF).catch(() => null); // there is none in a page opened from a file
+async function big(path: string): Promise<any> {
+  const store = await shelf();
+  const old = await store?.match(path).then((r) => r?.json()).catch(() => null);
+  if (old) {
+    if (path === BIG[0]) setTimeout(() => void renewBig().catch(() => {}), 1500);
+    return old;
+  }
+  const r = await ask(path);
+  void store?.put(path, r.clone()).catch(() => {}); // no room: fetched again next time
+  for (const name of (await globalThis.caches?.keys().catch(() => [])) ?? []) if (/^ttr-data-/.test(name) && name !== SHELF) void caches.delete(name); // of an older shape
+  return r.json();
+}
+/** Fetches the big files again if the ladder has changed, and has whoever asks next read those. */
+async function renewBig() {
+  const [h, l] = await Promise.all([loadHome(), loadLadder()]);
+  const store = await shelf();
+  if (!store || !h.ladder || h.ladder === l.at) return;
+  await Promise.all(BIG.map(async (path) => store.put(path, await ask(path, { cache: "no-cache" }))));
+  for (const path of BIG) files.delete(path);
+  ladder = field = null;
+}
+
+const CHECK = 30 * 60_000;
+let checked = Date.now();
+/** Asks whether the site has been published anew, at most every half hour. If so, what was read is forgotten. */
+export async function newer(): Promise<boolean> {
+  if (Date.now() - checked < CHECK) return false;
+  checked = Date.now();
+  const was: Home | null = (await files.get(HOME)?.catch(() => null)) ?? null;
+  const h: Home | null = await ask(HOME, { cache: "no-cache" }).then((r) => r.json()).catch(() => null);
+  if (!h) checked = 0; // no connection: at the next chance
+  if (!h || h.at === was?.at) return false;
+  for (const path of files.keys()) if (!BIG.includes(path)) files.delete(path);
+  files.set(HOME, Promise.resolve(h));
+  if (ladder) void renewBig().catch(() => {});
+  return true;
+}
+
+export const loadHome = () => file<Home>(HOME);
 export const loadRecords = (m: RecordMode) => file<RecordBoard>(`data/b/${m}.json`);
 export const loadUsers = (m: "xp" | "ar") => file<{ at: string; all: UserRow[]; kr: UserRow[] }>(`data/b/${m}.json`);
 export const loadSeason1 = () => file<{ at: string; all: SeasonRow[] }>("data/b/s1.json");
@@ -107,7 +150,6 @@ export interface Ladder {
   u: string[];
   c: string[];
   r: string[];
-  br: string[];
   tr: number[];
   a: number[];
   p: number[];
@@ -133,7 +175,6 @@ function unpack(d: any): Ladder {
     u,
     c,
     r: d.r.split(" "),
-    br: d.br.split(" "),
     row: new Map(u.map((name, i) => [name, i])),
     id: (i: number) => d.id.slice(i * 24, i * 24 + 24)
   };
@@ -154,29 +195,35 @@ export interface Field extends Ladder {
 let field: Promise<Field> | null = null;
 export function loadField(): Promise<Field> {
   field ??= Promise.all([loadLadder(), file<any>("data/hidden.json").then(unpack).catch(() => null)]).then(([l, h]) => {
-    const order: [Ladder, number][] = [];
+    const at = new Int32Array(l.size + (h?.size ?? 0)); // the row on the ladder, or ~row among the hidden
     const place: number[] = [];
     const extra = h ? h.u.map((_, i) => i).filter((i) => !l.row.has(h.u[i])) : []; // back on the ladder since
+    let n = 0;
     let e = 0;
     let last = 0;
     const slot = (above: number) => {
-      order.push([h!, extra[e++]]);
+      at[n++] = ~extra[e++];
       place.push((last = Math.max(last, above) + 1));
     };
     for (let i = 0; i < l.size; i++) {
       while (e < extra.length && h!.tr[extra[e]] > l.tr[i]) slot(i);
-      order.push([l, i]);
+      at[n++] = i;
       place.push(i + 1);
     }
     while (e < extra.length) slot(l.size);
-    const col = <T>(f: (x: Ladder) => T[]) => order.map(([x, i]) => f(x)[i]);
-    const u = col((x) => x.u);
+    const col = <T>(k: keyof Ladder): T[] => {
+      const x = l[k] as T[];
+      const y = h?.[k] as T[];
+      const out = new Array<T>(n);
+      for (let i = 0; i < n; i++) out[i] = at[i] < 0 ? y[~at[i]] : x[at[i]];
+      return out;
+    };
+    const u = col<string>("u");
     return {
-      at: l.at, size: order.length, ranked: l.size, place, u, c: col((x) => x.c), r: col((x) => x.r), br: col((x) => x.br),
-      tr: col((x) => x.tr), a: col((x) => x.a), p: col((x) => x.p), vs: col((x) => x.vs), gx: col((x) => x.gx), gl: col((x) => x.gl),
-      rd: col((x) => x.rd), gp: col((x) => x.gp), gw: col((x) => x.gw), lv: col((x) => x.lv), ar: col((x) => x.ar),
+      at: l.at, size: n, ranked: l.size, place, u, c: col("c"), r: col("r"), tr: col("tr"), a: col("a"), p: col("p"), vs: col("vs"),
+      gx: col("gx"), gl: col("gl"), rd: col("rd"), gp: col("gp"), gw: col("gw"), lv: col("lv"), ar: col("ar"),
       row: new Map(u.map((name, i) => [name, i])),
-      id: (i: number) => order[i][0].id(order[i][1])
+      id: (i: number) => (at[i] < 0 ? h!.id(~at[i]) : l.id(at[i]))
     };
   });
   field.catch(() => (field = null));
@@ -227,7 +274,18 @@ export function column(l: Ladder, k: Stat): Float64Array {
   if (!columns) cache.set(l, (columns = new Map()));
   let c = columns.get(k);
   if (!c) {
-    c = Float64Array.from(l.u, (_, i) => stat(rowNumbers(l, i), k));
+    if (k === "app" || k === "dss" || k === "win") {
+      c = new Float64Array(l.size);
+      const x = { tr: 0, a: 0, p: 0, vs: 0, gx: 0, gp: 0, gw: 0 }; // one for all rows, there are tens of thousands
+      for (let i = 0; i < l.size; i++) {
+        x.a = l.a[i];
+        x.p = l.p[i];
+        x.vs = l.vs[i];
+        x.gp = l.gp[i];
+        x.gw = l.gw[i];
+        c[i] = stat(x, k);
+      }
+    } else c = Float64Array.from(l[k], (v) => v ?? 0);
     columns.set(k, c);
   }
   return c;
@@ -243,10 +301,15 @@ export function topShare(l: Ladder, k: Stat, v: number): number {
 
 export const hasLive = () => Boolean(getChProxyUrl());
 
+/** The answer; null when TETR.IO says that there is no such thing. Throws when it could not be asked. */
 async function api(path: string): Promise<any> {
-  const r = await fetch(`${getChProxyUrl()}/api/${path}`);
-  const j = await r.json();
-  return j.success ? j.data : null;
+  const j = await (await fetch(`${getChProxyUrl()}/api/${path}`)).json(); // no time limit: the app makes requests wait their turn
+  if (j.success) return j.data;
+  // The app answers without a reason when it has no connection, and passes on what TETR.IO says when it is too busy
+  const why = String(j.error?.msg ?? "");
+  const none = /^users\/[^/]+$/.test(path) ? /no such|not found/i.test(why) : why && !/rate|limit|too many|server|internal|time|later/i.test(why);
+  if (none) return null;
+  throw new Error(why || `no answer: ${path}`);
 }
 
 export interface Known {
@@ -259,6 +322,7 @@ export interface Known {
   a: number;
   p: number;
   gp?: number; // league games this season
+  at?: number; // when it was looked up on this device; 0 while the league part is not there
 }
 /** Players whose full profile was collected. */
 async function loadCollected(): Promise<Map<string, Known>> {
@@ -296,37 +360,79 @@ function meet(x: Known) {
     // private mode: they are looked up again
   }
 }
-const asked = new Set<string>();
-/** Looks up those in the list nothing is known of, one request a second, and says when each is there. */
+const AGE = 10 * 60_000; // placement games go on
+const MOST_ASKED = 10;
+const nobody = new Set<string>();
+const knownAs = (u: string, x: any, lg: any): Known => ({
+  u, i: x._id, av: x.avatar_revision || 0, c: x.country || "", r: lg?.rank || "z", tr: lg?.tr ?? 0, a: lg?.apm || 0, p: lg?.pps || 0, gp: lg?.gamesplayed || 0, at: lg ? Date.now() : 0
+});
+let turn = 0;
+async function inTurn(path: string) {
+  const at = Math.max(turn, Date.now());
+  turn = at + 1000;
+  await new Promise((ok) => setTimeout(ok, at - Date.now()));
+  return api(path);
+}
+/**
+ * Looks up those in the list nothing is known of, and after ten minutes again those not on the ladder.
+ * One request a second; says when each is there.
+ */
 export async function meetMissing(names: string[], alive: () => boolean, there: (name: string, known: Map<string, Known>) => void) {
   if (!hasLive()) return;
-  const [known, f] = await Promise.all([loadKnown(), loadField()]);
-  const rest = () => new Promise((ok) => setTimeout(ok, 1000));
+  const [collected, f] = await Promise.all([loadCollected(), loadField()]);
+  let left = MOST_ASKED;
   for (const name of new Set(names)) {
     const row = f.row.get(name) ?? -1;
-    if (asked.has(name) || known.get(name)?.i || (row >= 0 && f.id(row))) continue;
-    if (!alive()) return;
-    asked.add(name);
-    const u = await api(`users/${encodeURIComponent(name)}`).catch(() => null);
-    await rest();
-    if (!u) continue;
-    const lg = row < 0 && alive() ? await api(`users/${u._id}/summaries/league`).catch(() => null) : null;
-    meet({ u: name, i: u._id, av: u.avatar_revision || 0, c: u.country || "", r: lg?.rank || "z", tr: lg?.tr ?? 0, a: lg?.apm || 0, p: lg?.pps || 0, gp: lg?.gamesplayed || 0 });
-    if (alive()) there(name, await loadKnown());
-    if (lg) await rest();
+    const m = met().get(name);
+    if (nobody.has(name) || collected.has(name) || (row >= 0 ? m || f.id(row) : m && Date.now() - (m.at || 0) < AGE)) continue;
+    if (!alive() || !left--) return;
+    try {
+      const u = m ? { _id: m.i, avatar_revision: m.av, country: m.c } : await inTurn(`users/${encodeURIComponent(name)}`);
+      if (!u) nobody.add(name);
+      if (!u) continue;
+      if (!m) meet(knownAs(name, u, null));
+      if (row < 0 && alive()) meet(knownAs(name, u, (await inTurn(`users/${u._id}/summaries/league`)) || {}));
+    } catch {
+      // asked again the next time the list is looked at
+    }
+    if (alive() && met().has(name)) there(name, await loadKnown());
   }
 }
 
 /** What a profile is put together from, in the order it is asked for. */
 export type Piece = "sum" | "recent" | "flow" | "pbs" | "news";
+/** A profile as far as it is there. */
+export interface Found {
+  p: Profile;
+  missing: ReadonlySet<Piece>; // on its way, with nothing older to show until then
+  failed: ReadonlySet<Piece>; // could not be fetched, and there is nothing older to show
+  busy: boolean; // still being asked for
+  lost: boolean; // something could not be fetched, so what is shown is old or has holes: worth another try
+}
+/** Is shown each stage; false when nobody is looking any more, which stops the lookup there. */
+export type Step = (x: Found) => boolean;
 const NONE: ReadonlySet<Piece> = new Set();
-/** Shows a profile as far as it is there; false when nobody is looking any more. */
-export type Step = (p: Profile, missing: ReadonlySet<Piece>) => boolean;
+const found = (p: Profile, busy = false, lost = false): Found => ({ p, missing: NONE, failed: NONE, busy, lost });
 
-/** The full profile, or null when only the ladder row is known. */
-export async function loadProfile(name: string, step?: Step): Promise<Profile | null> {
-  if ((await loadCollected()).has(name)) return file<Profile>(`data/u/${name}.json`).catch(() => null);
-  return hasLive() ? lookUp(name, step) : null;
+export const FRESH = 120_000; // the API's answers are good for a few minutes, so asking sooner brings nothing new
+
+/**
+ * The full profile: what is on the device or on the site at once, then live where that is possible.
+ * null: there is no such player, or without live lookups nobody who was collected. Throws when nothing could be fetched.
+ * Two players side by side need no graphs: then without the slower half, and a collected one just as collected.
+ */
+export async function loadProfile(name: string, step: Step, graphs = true): Promise<Found | null> {
+  const live = hasLive();
+  const read = async () => {
+    const { users } = await file<{ users: Known[] }>("data/index.json");
+    return users.some((x) => x.u === name) ? file<Profile>(`data/u/${name}.json`) : null;
+  };
+  const p = await (live ? read().catch(() => null) : read());
+  if (p && (!live || !graphs)) return found(p);
+  if (!live) return null;
+  const old = (await lookedUp()).get(name);
+  const got = p ? Date.parse(p.at.replace("Z", ":00Z")) : 0;
+  return lookUp(name, p && got > (old?.got ?? 0) ? { name, got, p } : old, step, graphs);
 }
 
 interface Kept {
@@ -336,7 +442,6 @@ interface Kept {
 }
 const KEPT = "profiles";
 const KEPT_MOST = 30;
-const FRESH = 120_000; // the API's answers are good for a few minutes
 let looked: Promise<Map<string, Kept>> | null = null;
 /** Profiles looked up before, on this device, most recent first. */
 const lookedUp = () =>
@@ -355,45 +460,68 @@ async function keep(x: Kept) {
  * The API takes one request a second and a profile needs six. So what was seen last time is shown at once, and
  * otherwise each part as it comes: who it is, then the numbers, then matches and graphs.
  */
-async function lookUp(name: string, step?: Step): Promise<Profile | null> {
-  const old = (await lookedUp()).get(name);
-  if (old && Date.now() - old.got < FRESH) return old.p;
-  if (old && step && !step(old.p, NONE)) return old.p;
-  const u = await api(`users/${encodeURIComponent(name)}`).catch(() => null);
-  if (!u) return old?.p ?? null;
+async function lookUp(name: string, old: Kept | undefined, step: Step, graphs: boolean): Promise<Found | null> {
+  if (old && Date.now() - old.got < FRESH) return found(old.p);
+  if (old && !step(found(old.p, true))) return found(old.p, true);
+  let u: any;
+  try {
+    u = await api(`users/${encodeURIComponent(name)}`);
+  } catch (err) {
+    if (!old) throw err;
+    return found(old.p, false, true);
+  }
+  if (!u) return old ? found(old.p) : null;
   const raw = { u, s: null as any, flow: null as any, score: null as any, recent: null as any, news: null as any };
-  const missing = new Set<Piece>(old ? [] : ["sum", "recent", "flow", "pbs", "news"]);
-  const build = (): Profile => {
-    const p = shapeProfile({ ...raw, s: raw.s || {} }, new Date().toISOString().slice(0, 16) + "Z");
-    if (!old) return p;
-    const o = old.p;
-    if (!raw.s) Object.assign(p, { at: o.at, league: o.league, modes: o.modes, zen: o.zen, ach: o.ach });
-    if (!raw.recent) p.recent = o.recent;
-    if (!raw.flow) p.flow = o.flow;
-    if (!raw.score) p.pbs = o.pbs;
-    if (!raw.news) p.news = o.news;
-    return p;
-  };
-  const asks: [Piece, keyof typeof raw, string][] = [
+  const asks = ([
     ["sum", "s", `users/${u._id}/summaries`],
     ["recent", "recent", `users/${u._id}/records/league/recent?limit=25`],
     ["flow", "flow", `labs/leagueflow/${u._id}`],
     ["pbs", "score", `labs/scoreflow/${u._id}/40l`],
     ["news", "news", `news/user_${u._id}?limit=15`]
-  ];
+  ] as [Piece, keyof typeof raw, string][]).slice(0, graphs ? 5 : 2);
+  const missing = new Set<Piece>(old ? [] : asks.map(([piece]) => piece));
+  const failed = new Set<Piece>();
+  let lost = false;
+  const now = (busy: boolean): Found => {
+    const p = shapeProfile({ ...raw, s: raw.s || {} }, new Date().toISOString().slice(0, 16) + "Z");
+    const o = old?.p;
+    if (o && !raw.s) Object.assign(p, { at: o.at, league: o.league, modes: o.modes, zen: o.zen, ach: o.ach });
+    if (o && !raw.recent) p.recent = o.recent;
+    if (o && !raw.flow) p.flow = o.flow;
+    if (o && !raw.score) Object.assign(p, { pbs: o.pbs, runs: o.runs });
+    if (o && !raw.news) p.news = o.news;
+    return { p, missing: new Set(missing), failed: new Set(failed), busy, lost };
+  };
   for (const [piece, key, path] of asks) {
-    if (step && !step(build(), missing)) return build();
-    if (!step && piece === "flow") return build(); // two players side by side need no graphs
-    raw[key] = await api(path).catch(() => null);
+    if (!step(now(true))) return now(true);
+    try {
+      raw[key] = await api(path).catch(async (err) => {
+        if (lost) throw err; // once is enough
+        await new Promise((ok) => setTimeout(ok, 1500));
+        return api(path);
+      });
+    } catch {
+      lost = true;
+      if (!old) failed.add(piece);
+    }
     missing.delete(piece);
-    if (piece !== "sum") continue;
-    if (!raw.s) return old?.p ?? null;
-    const g = raw.s.league;
-    meet({ u: name, i: u._id, av: u.avatar_revision || 0, c: u.country || "", r: g?.rank || "z", tr: g?.tr ?? 0, a: g?.apm || 0, p: g?.pps || 0, gp: g?.gamesplayed || 0 });
+    if (piece === "sum" && raw.s) meet(knownAs(name, u, raw.s.league || {}));
   }
-  const p = build();
-  await keep({ name, got: Date.now(), p });
-  return p;
+  const x = now(false);
+  if (graphs && !lost) await keep({ name, got: Date.now(), p: x.p });
+  return x;
+}
+
+const runsOf = new Map<string, { got: number; runs: Run[] }>();
+/** The 25 newest 40L runs, newest first (`r` is "" once TETR.IO has deleted the replay); null where nothing can be looked up. */
+export async function loadRuns(id: string): Promise<Run[] | null> {
+  if (!hasLive()) return null;
+  const hit = runsOf.get(id);
+  if (hit && Date.now() - hit.got < FRESH) return hit.runs;
+  const d = await api(`users/${id}/records/40l/recent?limit=25`);
+  const runs = ((d?.entries || []) as any[]).map((e) => run(e, "40l"));
+  runsOf.set(id, { got: Date.now(), runs });
+  return runs;
 }
 
 // ---------------------------------------------------------------- kept on this device

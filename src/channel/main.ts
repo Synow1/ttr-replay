@@ -1,23 +1,57 @@
 import { APP } from "../app";
 import { noPicture } from "../identicon";
 import { getAvatarUrl } from "../directory";
+import { newer } from "./data";
 import { boardPage, BOARDS } from "./lists";
 import { achOnePage, achPage, homePage, leaguePage, PAD, searchPage, vsPage } from "./pages";
 import { mapPage } from "./mappage";
+import { admitSlow, failure, type Page } from "./page";
 import { userPage } from "./user";
 
-// Pages by address: #/lb/league, #/u/name, …  Going back shows the page as it was left.
+// Pages by address: #/lb/league, #/u/name, …  Going back shows the page as it was left: the last few are kept as they
+// are, and what an older one looked like is remembered by the number each entry of the browser's history gets, which
+// also outlives a visit to the viewer (a document of its own).
 
 const main = document.getElementById("main")!;
 const TITLES: Record<string, string> = { lb: "랭킹", search: "검색", ach: "업적", league: "테트라 리그", vs: "비교", map: "랭커 지도" };
 
 interface Shown {
+  n: number; // the history entry's
+  under: number; // the entry below it when it was opened, 0 for none
   hash: string;
   el: HTMLElement;
   y: number;
+  settling: boolean; // still on its way to where it was left
   ready: boolean;
+  failed: boolean;
+  page: Page;
 }
-const trail: Shown[] = [];
+let top: Shown | null = null;
+const shown = new Map<number, Shown>();
+
+type Left = Pick<Shown, "under" | "hash" | "y"> & Pick<Page, "state">;
+const MEMORY = "ttr_ch_back";
+let count = 0;
+let left = new Map<number, Left>();
+try {
+  const d = JSON.parse(sessionStorage.getItem(MEMORY) || "{}");
+  count = d.count || 0;
+  left = new Map(d.left);
+} catch {
+  // the first visit, or private mode
+}
+/** Notes how the open page is being left. */
+function remember() {
+  if (!top) return;
+  left.delete(top.n);
+  left.set(top.n, { under: top.under, hash: top.hash, y: top.y, state: top.page.state });
+  if (left.size > 40) left.delete(left.keys().next().value!);
+  try {
+    sessionStorage.setItem(MEMORY, JSON.stringify({ count, left: [...left] }));
+  } catch {
+    // lasts until the viewer is opened
+  }
+}
 
 function parse(hash: string) {
   const [path, q = ""] = hash.replace(/^#\/?/, "").split("?");
@@ -47,31 +81,50 @@ function mark(hash: string) {
   document.title = `${page === "u" ? a : TITLES[page] || "테트라 채널"} — 비공식 TETR.IO 모바일`;
 }
 
-function render(el: HTMLElement, hash: string, alive: () => boolean): Promise<void> {
+function render(el: HTMLElement, hash: string, to: Page): Promise<void> {
   const { page, a, b, q } = parse(hash);
   switch (page) {
     case "lb":
-      return boardPage(el, BOARDS.some(([k]) => k === a) ? a : "league", new URLSearchParams(q), alive);
+      return boardPage(el, BOARDS.some(([k]) => k === a) ? a : "league", new URLSearchParams(q), to);
     case "u":
-      return a ? userPage(el, a, alive) : searchPage(el, alive);
+      return a ? userPage(el, a, to) : searchPage(el, to);
     case "search":
-      return searchPage(el, alive);
+      return searchPage(el, to);
     case "map":
-      return mapPage(el, new URLSearchParams(q), alive);
+      return mapPage(el, new URLSearchParams(q), to.alive);
     case "league":
-      return leaguePage(el, alive);
+      return leaguePage(el, to);
     case "ach":
-      return /^\d+$/.test(a) ? achOnePage(el, Number(a), alive) : achPage(el, alive);
+      return /^\d+$/.test(a) ? achOnePage(el, Number(a), to) : achPage(el, to);
     case "vs":
-      return vsPage(el, a, b, alive);
+      return vsPage(el, a, b, to);
     default:
-      return homePage(el, alive);
+      return homePage(el, to);
   }
 }
 
+interface Transition {
+  finished: Promise<void>;
+  ready: Promise<void>;
+  skipTransition(): void;
+}
+let moving: Transition | null = null;
+// While pages change, the page underneath takes no taps: the first touch ends the change. A mouse has pressed on the
+// picture above by then, so its click is passed on.
+let cut = false;
+addEventListener("pointerdown", () => {
+  cut = !!moving;
+  moving?.skipTransition();
+  moving = null;
+}, true);
+addEventListener("click", (e) => {
+  if (cut && e.target === document.documentElement) document.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLElement>("a, button, label, input")?.click();
+  cut = false;
+}, true);
+
 /** Swaps the page; where the browser can, the tapped name and picture glide to their new place. */
 function swap(change: () => void, who: string) {
-  const start = (document as any).startViewTransition as undefined | ((f: () => void) => { finished: Promise<void>; ready: Promise<void> });
+  const start = (document as any).startViewTransition as undefined | ((f: () => void) => Transition);
   if (!start || matchMedia("(prefers-reduced-motion: reduce)").matches || !main.firstElementChild) {
     change();
     return;
@@ -92,67 +145,151 @@ function swap(change: () => void, who: string) {
   };
   const clear = () => marked.splice(0).forEach((x) => x.style.removeProperty("view-transition-name"));
   point();
-  const t = start.call(document, () => {
+  const t = (moving = start.call(document, () => {
     clear();
     change();
     point();
-  });
+  }));
   t.ready.catch(() => {}); // skipped when the next page comes first
-  t.finished.catch(() => {}).then(clear);
+  t.finished.catch(() => {}).then(() => {
+    clear();
+    if (moving === t) moving = null;
+  });
 }
 
-async function go() {
-  const hash = location.hash;
+const nameIn = (hash: string) => {
+  const { page, a } = parse(hash);
+  return page === "u" ? a : "";
+};
+
+/** Shows the page of the current history entry. A new entry lies on top of the page now open, unless told otherwise. */
+function go(under = top?.n ?? 0) {
+  const hash = location.hash || "#/";
   // An old link to a replay, typed or tapped while this page is open
-  if (hash && !hash.startsWith("#/")) {
+  if (!hash.startsWith("#/")) {
     location.replace(`watch.html${hash}`);
     return;
   }
+  remember();
+  let n: number | undefined = history.state?.n;
+  if (!n) history.replaceState({ n: (n = ++count) }, "");
   mark(hash);
-  const before = trail[trail.length - 2];
-  if (before?.hash === hash && before.ready) {
-    const { page, a } = parse(trail.pop()!.hash);
-    const { y } = before; // swapping scrolls, which would overwrite it
+  void lookForNews();
+  const was = shown.get(n);
+  if (was?.hash === hash && (was.ready || was.page.refresh)) {
+    const who = nameIn(top!.hash);
+    const { y } = was; // swapping scrolls, which would overwrite it
+    shown.delete(n);
+    shown.set(n, (top = was));
     swap(() => {
-      main.replaceChildren(before.el);
+      main.replaceChildren(was.el);
       scrollTo(0, y);
-    }, page === "u" ? a : "");
+      if (top === was) was.page.refresh?.();
+    }, who);
     return;
   }
-  if (before?.hash === hash) trail.splice(-2);
-  const me: Shown = { hash, el: document.createElement("div"), y: 0, ready: false };
-  trail.push(me);
-  if (trail.length > 8) trail.shift();
-  const alive = () => trail[trail.length - 1] === me;
-  const { page, a } = parse(hash);
+  const back = left.get(n);
+  void open(n, back?.hash === hash ? back : { under, hash, y: 0, state: {} });
+}
+
+/** Draws a page anew, the way it was left. */
+async function open(n: number, { under, hash, y, state }: Left) {
+  const alive = () => top === me;
+  const redraw = () => void (alive() && open(n, { under, hash, y: me.y, state: me.page.state }));
+  const me: Shown = { n, under, hash, el: document.createElement("div"), y, settling: y > 0, ready: false, failed: false, page: { alive, state, redraw } };
+  const who = nameIn(hash) || (top ? nameIn(top.hash) : "");
+  top = me;
+  shown.delete(n);
+  shown.set(n, me);
+  if (shown.size > 8) shown.delete(shown.keys().next().value!);
   let work = Promise.resolve();
-  const show = new Promise<void>((shown) =>
-    swap(() => {
-      main.replaceChildren(me.el);
-      scrollTo(0, 0);
-      if (alive()) work = render(me.el, hash, alive);
-      work.catch(() => {}); // reported below
-      shown();
-    }, page === "u" ? a : "")
-  );
+  const slow = setTimeout(() => alive() && admitSlow(me.el), 6000);
   try {
-    await show;
+    await new Promise<void>((there) =>
+      swap(() => {
+        main.replaceChildren(me.el);
+        scrollTo(0, 0);
+        if (alive()) work = render(me.el, hash, me.page);
+        work.catch(() => {}); // reported below
+        if (y) settle(me, work);
+        there();
+      }, who)
+    );
     await work;
     me.ready = alive();
   } catch (err) {
     console.error(err);
+    me.page.refresh = undefined;
     if (!alive()) return;
-    me.el.innerHTML = `<div class="empty"><b>불러오지 못했어요</b><p>인터넷 연결을 확인하고 다시 눌러 주세요.</p><button class="btn">다시 시도</button></div>`;
-    me.el.querySelector("button")!.addEventListener("click", () => {
-      trail.pop();
-      void go();
-    });
+    me.failed = true;
+    failure(me.el, redraw);
+  } finally {
+    clearTimeout(slow);
   }
 }
+
+/** Scrolls to where the page was left as soon as it is long enough, unless the reader has started without waiting. */
+function settle(me: Shown, work: Promise<void>) {
+  const there = () => {
+    if (me.settling && top === me) scrollTo(0, me.y);
+    stop();
+  };
+  const seen = new ResizeObserver(() => {
+    if (!me.el.querySelector(".skel") && document.documentElement.scrollHeight >= me.y + innerHeight) there();
+  });
+  const stop = () => {
+    me.settling = false;
+    seen.disconnect();
+    for (const e of ["pointerdown", "wheel", "keydown"]) removeEventListener(e, stop, true);
+  };
+  for (const e of ["pointerdown", "wheel", "keydown"]) addEventListener(e, stop, { capture: true, passive: true });
+  seen.observe(me.el);
+  work.then(there, stop);
+}
+
 addEventListener("scroll", () => {
-  const top = trail[trail.length - 1];
-  if (top) top.y = scrollY;
+  if (top?.el.isConnected && !top.settling) top.y = scrollY;
 }, { passive: true });
+
+/** The site is published four times a day and the app may stay open for days. */
+async function lookForNews() {
+  if (!(await newer()) || !top) return;
+  for (const n of shown.keys()) if (n !== top.n) shown.delete(n); // drawn anew when gone back to
+  // Nothing may jump under a finger or lose what was typed: other pages have it when they are opened next
+  if (/^#\/($|lb\/)/.test(top.hash) && scrollY < 40) top.page.redraw();
+}
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) return remember();
+  if (top?.failed) top.page.redraw();
+  else top?.page.refresh?.();
+  void lookForNews();
+});
+addEventListener("pagehide", remember);
+
+// The tab that is open goes to the top. From one tab to another the new one takes its place, so that going back leads
+// home and then out, however many were looked at.
+const tabs = [...document.querySelectorAll<HTMLAnchorElement>(".tabbar a[data-tab]")];
+for (const a of tabs)
+  a.addEventListener("click", (e) => {
+    if (e.ctrlKey || e.metaKey || e.shiftKey || !top) return;
+    if (a.hash === top.hash) {
+      e.preventDefault();
+      const far = scrollY > 5 * innerHeight || matchMedia("(prefers-reduced-motion: reduce)").matches;
+      scrollTo({ top: 0, behavior: far ? "auto" : "smooth" });
+      const typed = main.querySelector<HTMLInputElement>(".search input");
+      typed?.focus({ preventScroll: true });
+      typed?.select();
+    } else if (top.hash !== "#/" && tabs.some((t) => t.hash === top!.hash)) {
+      e.preventDefault();
+      const { n, under } = top;
+      if (a.hash === "#/" && left.get(under)?.hash === "#/") return history.back();
+      history.replaceState({ n: ++count }, "", a.hash);
+      go(under);
+      shown.delete(n);
+      left.delete(n);
+    }
+  });
+
 // Players without a picture get the pattern TETR.IO gives them; other pictures that do not exist go
 addEventListener("error", (e) => {
   const t = e.target;
@@ -163,7 +300,7 @@ addEventListener("error", (e) => {
     t.remove();
   }
 }, true);
-addEventListener("hashchange", () => void go());
+addEventListener("hashchange", () => go());
 // Profile pictures come from tetr.io. Where they cannot be shown, lists do without the column.
 const PICS = "ttr_ch_pics";
 const pics = (on: boolean) => {
@@ -194,4 +331,4 @@ if (APP) {
 }
 
 history.scrollRestoration = "manual";
-void go();
+go();

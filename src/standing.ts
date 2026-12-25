@@ -30,7 +30,15 @@ export function standingOf(id: string, name: string): Promise<Standing | null> {
 async function find(id: string, name: string): Promise<Standing | null> {
   const list = (await loadDirectory().catch(() => null))?.players ?? [];
   const p = list.find((q) => q.id === id);
-  if (p && p.tr > 0) return fromList(p, list);
+  if (p && p.tr > 0) {
+    const s = fromList(p, list);
+    if (s.place || p.r === "z" || BUNDLED) return s;
+    // Ranked but outside the list's top hundred: the ladder knows the place. The introduction waits 0.9 s at most
+    const f = await Promise.race([loadField().catch(() => null), new Promise<null>((ok) => setTimeout(() => ok(null), 700))]);
+    const row = f?.row.get(p.u);
+    if (!f) known.delete(id); // asked again the next time
+    return f && row !== undefined && f.r[row] !== "z" ? { ...s, place: `#${f.place[row].toLocaleString()}` } : s;
+  }
   if (BUNDLED) return null;
   const f = await loadField().catch(() => null);
   const row = f?.row.get(name);

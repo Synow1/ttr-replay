@@ -8,19 +8,19 @@ import {
   addRecent, hasLive, loadAch, loadAchTop, loadField, loadHome, loadKnown, loadLadder, loadProfile, loadTops, meetMissing, placeText, recents, rowNumbers, showable, stars, stat, STATS,
   type AchMeta, type Field, type Known, type Ladder, type Numbers, type Stat
 } from "./data";
-import { achValue, ago, avatar, CATEGORIES, countryName, day, esc, flag, MEDALS, MODE_NAME, newsText, num, rankBadge, result, short, skeleton } from "./format";
+import { achValue, ago, avatar, CATEGORIES, countryName, day, esc, flag, MEDALS, MODE_NAME, newsText, num, outcome, rankBadge, result, short, skeleton } from "./format";
 import { row } from "./lists";
 import { LadderMap } from "./map";
+import { failure, type Page } from "./page";
 
-export type Alive = () => boolean;
 const enc = encodeURIComponent;
 
 // ---------------------------------------------------------------- home
 
-export async function homePage(el: HTMLElement, alive: Alive) {
+export async function homePage(el: HTMLElement, page: Page) {
   el.innerHTML = `${skeleton(6)}`;
   const [h, tops] = await Promise.all([loadHome(), loadTops().catch(() => null)]);
-  if (!alive()) return;
+  if (!page.alive()) return;
   const s = h.stats;
   const tiles: [string, string, string][] = [
     ["전체 계정", short(s.usercount), `하루 +${short(Math.round(s.usercount_delta * 86400))}`],
@@ -51,16 +51,22 @@ export async function homePage(el: HTMLElement, alive: Alive) {
   lineChart(el.querySelector(".act")!, { title: "활동 중인 유저", sub: "최근 이틀", points: pts, zero: true, h: 120, fmt: (v) => `${num(v)}명`, tick: (v) => num(v), when: clock });
   countUp(el.querySelector(".count")!, s.rankedcount, num);
   const [l, known] = await Promise.all([loadField(), loadKnown()]);
+  await new Promise((ok) => setTimeout(ok)); // the page first, then tens of thousands of points
+  if (!page.alive()) return;
   const lead = el.querySelector<HTMLCanvasElement>(".lead-gl")!;
   const map = new LadderMap(lead, l, true);
   if (map.ok) {
     map.draw();
     lead.classList.add("ready");
-    document.addEventListener("visibilitychange", () => map.draw());
   }
   const mineList = el.querySelector<HTMLElement>(".starred ol")!;
   mineList.innerHTML = mine.map((u) => ladderRow(l, known, u)).join("");
-  void meetMissing(mine, alive, (u, k) => redraw(mineList, l, k, u));
+  const missing = () => void meetMissing(mine, page.alive, (u, k) => redraw(mineList, l, k, u));
+  missing();
+  page.refresh = () => {
+    if (map.ok) map.draw(); // it stands still while nobody looks
+    missing();
+  };
 }
 
 export const PAD = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10a5 5 0 015 5v2.5a3 3 0 01-5.4 1.8L15.5 15h-7l-1.1 1.3A3 3 0 012 14.5V12a5 5 0 015-5zM7.5 9.5v3M6 11h3M15.5 11h.01M17.5 12.5h.01"/></svg>`;
@@ -85,7 +91,7 @@ function ladderRow(l: Field, known: Map<string, Known>, u: string): string {
   const k = known.get(u);
   const abc = (a: number, p: number) => `${num(a, 1)} APM · ${p.toFixed(2)} PPS`;
   if (i === undefined && k?.tr && k.tr > 0) return row({ place: "–", pic: k, c: k.c, badge: rankBadge(k.r), sub: abc(k.a, k.p), value: num(k.tr), unit: "TR" });
-  if (i === undefined) return row({ place: "–", pic: k || { u }, c: k?.c || "", sub: k?.gp && k.gp < 10 ? `배치 ${k.gp}/10 · ${abc(k.a, k.p)}` : "리그 순위 없음", value: "" });
+  if (i === undefined) return row({ place: "–", pic: k || { u }, c: k?.c || "", sub: k?.gp && k.gp < 10 ? `배치 ${k.gp}/10 · ${abc(k.a, k.p)}` : k?.at === 0 ? "" : "리그 순위 없음", value: "" });
   return row({ place: placeText(l, i), cls: l.r[i] === "z" ? "est" : "", pic: k || { i: l.id(i), u }, c: k?.c || l.c[i], badge: rankBadge(l.r[i]), sub: abc(l.a[i], l.p[i]), value: num(l.tr[i]), unit: "TR" });
 }
 
@@ -114,12 +120,13 @@ async function everyone(): Promise<[Field, string[], Map<string, Known>]> {
 }
 const clean = (s: string) => s.trim().toLowerCase().replace(/[^a-z0-9_-]/g, "");
 
-export async function searchPage(el: HTMLElement, alive: Alive) {
+export async function searchPage(el: HTMLElement, page: Page) {
   el.innerHTML = `<form class="search" role="search"><input type="search" placeholder="닉네임 또는 리플레이 링크" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" aria-label="닉네임 또는 리플레이 링크" /></form><div class="found"></div>
     <details class="card live" ${APP ? "hidden" : ""}><summary>모든 유저 실시간 조회 ${hasLive() ? "<b>켜짐</b>" : "(선택 설정)"}</summary>
       <p class="note">공식 API는 다른 사이트에서 바로 못 불러요. 개인 중계 서버(무료 Cloudflare Worker)를 만들어 주소를 넣으면 랭크 없는 유저까지 그 자리에서 조회돼요. 만드는 법은 <a href="https://github.com/Synow1/ttr-replay/blob/main/worker/ch-proxy.js" target="_blank" rel="noopener noreferrer">이 파일</a> 맨 위에 있어요.</p>
       <form class="proxy"><input type="url" placeholder="https://….workers.dev" value="${esc(getChProxyUrl())}" aria-label="중계 서버 주소" /><button class="btn">저장</button></form></details>`;
   const input = el.querySelector<HTMLInputElement>("input[type=search]")!;
+  input.value = page.state.typed ?? "";
   const out = el.querySelector<HTMLElement>(".found")!;
   if (matchMedia("(pointer: fine)").matches) input.focus();
   el.querySelector(".proxy")!.addEventListener("submit", (e) => {
@@ -140,10 +147,10 @@ export async function searchPage(el: HTMLElement, alive: Alive) {
     else sent = true;
   });
   const [l, others, before] = await everyone();
-  if (!alive()) return;
+  if (!page.alive()) return;
   let known = before;
   const draw = () => {
-    const raw = input.value.trim();
+    const raw = (page.state.typed = input.value.trim());
     const id = /R:|[?&]r=/i.test(raw) ? extractReplayId(raw) : null;
     if (id) {
       out.innerHTML = `<a class="card goto" href="watch.html#R:${enc(id)}"><b>▶ 리플레이 열기</b><small>${esc(id)}</small></a>`;
@@ -162,15 +169,15 @@ export async function searchPage(el: HTMLElement, alive: Alive) {
   draw();
   ready = true;
   if (sent) open();
-  void meetMissing([...stars(), ...recents()], alive, (u, k) => ((known = k), redraw(out, l, k, u)));
+  void meetMissing([...stars(), ...recents()], page.alive, (u, k) => ((known = k), redraw(out, l, k, u)));
 }
 
 // ---------------------------------------------------------------- league overview
 
-export async function leaguePage(el: HTMLElement, alive: Alive) {
+export async function leaguePage(el: HTMLElement, page: Page) {
   el.innerHTML = `${skeleton(6)}`;
   const [h, l] = await Promise.all([loadHome(), loadLadder()]);
-  if (!alive()) return;
+  if (!page.alive()) return;
   const ranks = Object.entries(h.ranks).filter(([k, v]) => k !== "total" && v.count).sort((a, b) => b[1].tr - a[1].tr);
   const total = h.stats.rankedcount;
   const step = 500;
@@ -205,10 +212,10 @@ export async function leaguePage(el: HTMLElement, alive: Alive) {
 
 // ---------------------------------------------------------------- achievements
 
-export async function achPage(el: HTMLElement, alive: Alive) {
+export async function achPage(el: HTMLElement, page: Page) {
   el.innerHTML = `${skeleton(6)}`;
   const { list, at } = await loadAch();
-  if (!alive()) return;
+  if (!page.alive()) return;
   el.innerHTML = `<h1 class="page">업적 <small>${list.length}개</small></h1>${CATEGORIES.map(([c, title]) => {
     const rows = list.filter((m) => m.category === c).sort((a, b) => a.o - b.o);
     return rows.length
@@ -226,18 +233,20 @@ function cutoffs(m: AchMeta): string {
   return `<section class="card"><h2>메달 기준</h2><ul class="cuts">${LEVELS.map(([k, r]) => (k in c ? `<li><i class="medal ${k}"></i><span>${MEDALS[r][1]}</span><b>${goal(c[k])}</b><small>${c[`${k}_count`] ? `${num(c[`${k}_count`])}명` : ""}</small></li>` : "")).join("")}</ul></section>`;
 }
 
-export async function achOnePage(el: HTMLElement, k: number, alive: Alive) {
+export async function achOnePage(el: HTMLElement, k: number, page: Page) {
   el.innerHTML = `${skeleton(6)}`;
   const m = (await loadAch()).list.find((x) => x.k === k);
   if (!m) {
-    if (alive()) el.innerHTML = `<div class="empty"><p>이런 업적이 없어요.</p><a class="btn" href="#/ach">업적 목록</a></div>`;
+    if (page.alive()) el.innerHTML = `<div class="empty"><p>이런 업적이 없어요.</p><a class="btn" href="#/ach">업적 목록</a></div>`;
     return;
   }
-  const top = m.nolb ? null : await loadAchTop(k).catch(() => null);
-  if (!alive()) return;
+  let lost = false;
+  const top = m.nolb ? null : await loadAchTop(k).catch(() => ((lost = true), null));
+  if (!page.alive()) return;
   el.innerHTML = `<h1 class="page">${esc(m.name)}</h1><section class="card"><p>${esc(m.object || "")}</p>${m.desc && m.desc !== m.object ? `<p class="note">${esc(m.desc)}</p>` : ""}<p class="note">가진 사람 ${num(m.total)}명${m.event_past ? " · 끝난 이벤트" : ""}</p></section>
     ${cutoffs(m)}
-    ${top?.top.length ? `<h2 class="head">순위 ${top.top.length}위까지</h2><ol class="rows">${top.top.map((p, i) => row({ place: `${i + 1}`, pic: p, c: p.c, sub: day(p.t), value: achValue(m, p.v, p.a) })).join("")}</ol><p class="note end-note">${esc(showable(top.at))} 기준</p>` : `<p class="note pad">순위가 없는 업적이에요.</p>`}`;
+    ${top?.top.length ? `<h2 class="head">순위 ${top.top.length}위까지</h2><ol class="rows">${top.top.map((p, i) => row({ place: `${i + 1}`, pic: p, c: p.c, sub: day(p.t), value: achValue(m, p.v, p.a) })).join("")}</ol><p class="note end-note">${esc(showable(top.at))} 기준</p>` : lost ? `<div class="rest"></div>` : `<p class="note pad">순위가 없는 업적이에요.</p>`}`;
+  if (lost) failure(el.querySelector(".rest")!, page.redraw, "순위를 불러오지 못했어요");
 }
 
 // ---------------------------------------------------------------- comparison
@@ -252,13 +261,21 @@ interface Side {
   p: Profile | null;
   i: string;
 }
-async function side(name: string, l: Ladder): Promise<Side | null> {
-  const p = await loadProfile(name).catch(() => null);
+/** null: no league record. Throws when that could not be found out. */
+async function side(name: string, l: Ladder, alive: () => boolean): Promise<Side | null> {
   const i = l.row.get(name);
+  const x = await loadProfile(name, alive, false).catch((err) => {
+    if (i === undefined) throw err;
+    return null;
+  });
+  if (x?.failed.has("sum") && i === undefined) throw new Error(`${name} could not be fetched`);
+  const p = x && !x.failed.has("sum") ? x.p : null;
   const g = p?.league;
   if (g?.gp && g.tr > 0) return { name, c: p!.c, rank: g.r, me: { tr: g.tr, a: g.a || 0, p: g.p || 0, vs: g.vs || 0, gx: g.gx, gp: g.gp, gw: g.gw, lv: p!.lv, ar: p!.ar }, gl: g.gl, rd: g.rd, p, i: p!.id };
   return i === undefined ? null : { name, c: l.c[i], rank: l.r[i], me: rowNumbers(l, i), gl: l.gl[i], rd: l.rd[i], p, i: l.id(i) };
 }
+
+const TURNED = { win: "loss", loss: "win", none: "none" } as const;
 
 /** Expected score between two Glicko ratings, each with its own uncertainty. */
 export function winChance(a: { gl: number; rd: number }, b: { gl: number; rd: number }): number {
@@ -267,7 +284,7 @@ export function winChance(a: { gl: number; rd: number }, b: { gl: number; rd: nu
   return 1 / (1 + 10 ** ((-g * (a.gl - b.gl)) / 400));
 }
 
-export async function vsPage(el: HTMLElement, a: string, b: string, alive: Alive) {
+export async function vsPage(el: HTMLElement, a: string, b: string, page: Page) {
   const names = [clean(a), clean(b)];
   el.innerHTML = `<h1 class="page">두 명 비교</h1><form class="pick">${names.map((n, i) => `<label><i class="key-dot" style="background:var(--p${i + 1})"></i><input list="vs-names" value="${esc(n)}" placeholder="닉네임" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="${i + 1}번째 닉네임" /></label>`).join("<b>vs</b>")}<button class="btn primary">비교</button><datalist id="vs-names"></datalist></form><div class="versus"></div>`;
   const inputs = [...el.querySelectorAll<HTMLInputElement>(".pick input")];
@@ -276,7 +293,7 @@ export async function vsPage(el: HTMLElement, a: string, b: string, alive: Alive
     location.hash = `#/vs/${inputs.map((x) => enc(clean(x.value))).join("/")}`;
   });
   const [l, others] = await everyone();
-  if (!alive()) return;
+  if (!page.alive()) return;
   const options = el.querySelector("datalist")!;
   for (const x of inputs)
     x.addEventListener("input", () => {
@@ -296,8 +313,10 @@ export async function vsPage(el: HTMLElement, a: string, b: string, alive: Alive
     return;
   }
   out.innerHTML = `${skeleton(6)}`;
-  const sides = await Promise.all(names.map((n) => side(n, l)));
-  if (!alive()) return;
+  const lost: string[] = [];
+  const sides = await Promise.all(names.map((n) => side(n, l, page.alive).catch(() => (lost.push(n), null))));
+  if (!page.alive()) return;
+  if (lost.length) return failure(out, page.redraw, `${lost.map(esc).join(", ")}: 지금은 불러오지 못했어요`);
   const gone = names.filter((_, i) => !sides[i]);
   if (gone.length) {
     out.innerHTML = `<p class="note pad">${gone.map(esc).join(", ")}: 리그 기록을 못 찾았어요.</p>`;
@@ -315,12 +334,12 @@ export async function vsPage(el: HTMLElement, a: string, b: string, alive: Alive
         return [{ label: MODE_NAME[m], hint: "최고 기록", low: m === "40l", d: m === "40l" ? 3 : 0, unit: m === "40l" ? "초" : "", v: m === "40l" ? v.map((z) => (z == null ? null : z / 1000)) : v }];
       })
     : [];
-  const met = (x.p?.recent || []).filter((m) => m.o === y.name).map((m) => m.me[0] > m.op[0]).concat(x.p ? [] : (y.p?.recent || []).filter((m) => m.o === x.name).map((m) => m.me[0] < m.op[0]));
+  const met = (x.p?.recent || []).filter((m) => m.o === y.name).map(outcome).concat(x.p ? [] : (y.p?.recent || []).filter((m) => m.o === x.name).map((m) => TURNED[outcome(m)]));
   out.innerHTML = `<section class="card"><div class="heads">${[x, y].map((s) => `<a href="#/u/${enc(s.name)}">${avatar({ i: s.i, av: s.p?.av }, "lg")}<b>${flag(s.c)}${esc(s.name)}</b>${rankBadge(s.rank)}</a>`).join("")}</div>
       <div class="chance"><b>${(w * 100).toFixed(0)}%</b><span>예상 승률</span><b>${(100 - Number((w * 100).toFixed(0)))}%</b></div>
       <div class="split"><i style="width:${(w * 100).toFixed(1)}%;background:var(--p1)"></i><i style="flex:1;background:var(--p2)"></i></div>
       <p class="note">Glicko 레이팅(${num(x.gl)}±${Math.round(x.rd)}, ${num(y.gl)}±${Math.round(y.rd)})으로 계산한 한 경기 추정이에요. 공식 수치 아님.</p>
-      ${met.length ? `<p class="note">최근 맞대결: ${esc(x.name)} ${met.filter(Boolean).length}승 ${met.filter((m) => !m).length}패</p>` : ""}</section>
+      ${met.length ? `<p class="note">최근 맞대결: ${esc(x.name)} ${met.filter((m) => m === "win").length}승 ${met.filter((m) => m === "loss").length}패</p>` : ""}</section>
     <section class="card">${namesRow(names)}${duelRows([...rows, ...solo])}</section>`;
 }
 
