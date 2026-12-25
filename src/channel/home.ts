@@ -8,6 +8,7 @@ import { avatar, bigResult, esc, flag, MODE_NAME, newsText, num, short, skeleton
 import { LadderMap } from "./map";
 import { myCard } from "./mine";
 import { failure, replaceOld, type Page } from "./page";
+import { falling, slot } from "./pieces";
 import { wantTyping } from "./search";
 
 
@@ -27,12 +28,12 @@ export async function homePage(el: HTMLElement, page: Page) {
     ["놓은 블록", big(s.piecesplaced), ""]
   ];
   const news = (from: number, to?: number) => h.news.slice(from, to).map((n) => newsText(n)).join("");
-  el.innerHTML = `<section class="lead"><canvas class="lead-gl" aria-hidden="true"></canvas>
+  el.innerHTML = `<section class="lead">${falling()}<canvas class="lead-gl" aria-hidden="true"></canvas>
       <a class="lead-text" href="#/map"><h1><span class="count">${num(s.rankedcount)}</span>명의 랭커</h1><small>점 하나가 한 명, 색은 랭크 <b>지도 ›</b></small></a>
       <a class="search-link" href="#/search">${SEARCH}<span>닉네임 또는 리플레이 링크</span></a></section>
     ${APP ? `<div class="update-card" hidden></div>` : ""}
     <section class="mine"></section>
-    ${APP ? `<button class="play-card"><span><b>테트리오 플레이</b><small>터치 버튼으로 바로 시작</small></span>${PAD}</button>${APP_NAME ? `<button class="app-version">앱 버전 <b>${esc(APP_NAME)}</b><span></span></button>` : ""}` : ""}
+    ${APP ? `<button class="play-card"><span><b>테트리오 플레이</b><small>터치 버튼으로 바로 시작</small></span>${slot()}</button>${APP_NAME ? `<button class="app-version">앱 버전 <b>${esc(APP_NAME)}</b><span></span></button>` : ""}` : ""}
     <section class="starred" hidden><h2 class="head">즐겨찾기</h2><div></div></section>
     ${tops ? `<h2 class="head">지금 1위</h2><div class="tops scroll">${tops.list.map((t) => `<a class="top" href="#/lb/${t.m}">${t.i ? `<img class="glow" src="${esc(getAvatarUrl({ id: t.i, av: t.av }))}" alt="" data-pic data-who="${esc(t.i)}" />` : ""}<small>${MODE_NAME[t.m]}${t.m.startsWith("zenith") ? " · 주간" : ""}</small>${avatar(t, "lg")}<em>${t.m === "league" ? `${num(t.v)}${u("TR")}` : bigResult(t.m, t.v)}</em><b>${flag(t.c)}${esc(t.u)}</b></a>`).join("")}</div>` : ""}
     <div class="links"><a href="#/league"><b>랭크 커트라인과 분포</b><small>랭크별 평균, 나라별 랭커</small></a><a href="#/vs"><b>두 명 비교</b><small>스탯과 예상 승률</small></a></div>
@@ -82,6 +83,7 @@ export async function homePage(el: HTMLElement, page: Page) {
     if (!map) {
       const gl = el.querySelector<HTMLCanvasElement>(".lead-gl")!;
       map = new LadderMap(gl, l, true);
+      map.inset = () => [gl.clientWidth * 0.1, gl.clientHeight * 0.19, gl.clientWidth * 0.1, gl.clientHeight * 0.14]; // the near end is drawn larger
       gl.classList.toggle("ready", map.ok);
     }
     if (map.ok) map.draw(); // it stands still while nobody looks

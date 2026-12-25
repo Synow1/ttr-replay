@@ -14,8 +14,8 @@ export interface View {
   y: Axis;
 }
 export const VIEWS: View[] = [
+  { label: "TR × VS", x: { k: "tr" }, y: { k: "vs" } }, // the first is also on the home page
   { label: "속도 × 공격", x: { k: "p", log: true }, y: { k: "a", log: true } },
-  { label: "TR × VS", x: { k: "tr" }, y: { k: "vs" } },
   { label: "TR × 효율", x: { k: "tr" }, y: { k: "app" } },
   { label: "공격 × 수비", x: { k: "a", log: true }, y: { k: "dss" } },
   { label: "레벨 × TR", x: { k: "lv", log: true }, y: { k: "tr" } }
@@ -329,7 +329,7 @@ export class LadderMap {
     this.#last = now;
     if (this.#t < 1) this.#t = Math.min(1, this.#t + dt / 1100);
     const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (this.spin) this.yaw = still ? 0.5 : 0.62 * Math.sin(now / 5200) + 0.0001;
+    if (this.spin) this.yaw = -0.25 + (still ? 0 : 0.17 * Math.sin(now / 5200)); // TR runs across and in depth: turned the other way, the best leave the picture
     const dpr = Math.min(devicePixelRatio || 1, 2);
     const w = Math.round(canvas.clientWidth * dpr);
     const h = Math.round(canvas.clientHeight * dpr);

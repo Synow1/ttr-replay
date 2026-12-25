@@ -80,7 +80,10 @@ button { cursor: pointer; }
 .play-card:active { scale: 0.97; }
 .play-card b { display: block; font-size: 18px; }
 .play-card small { color: inherit; opacity: 0.8; }
-.play-card svg { width: 34px; height: 34px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.slot { flex: none; width: 84px; overflow: visible; fill: rgba(26, 13, 2, 0.24); }
+.slot .t { fill: #1a0d02; animation: slot 1.5s 0.5s steps(5) backwards; }
+@keyframes slot { from { transform: translateY(-5px); } }
+.play-card { overflow: hidden; }
 
 /* Pickers */
 .scroll { overflow-x: auto; scrollbar-width: none; margin-inline: calc(var(--edge) * -1); padding-inline: var(--edge); }
@@ -171,6 +174,15 @@ html:not(.pics) .ava { display: none; }
 .lead { position: relative; margin: calc(-14px - env(safe-area-inset-top)) calc(50% - 50vw) 0; height: min(56svh, 460px); display: grid; align-content: end; justify-items: center; overflow: hidden; }
 .lead-gl { position: absolute; inset: 0 0 90px; width: 100%; height: calc(100% - 90px); opacity: 0; transition: opacity 1.4s; }
 .lead-gl.ready { opacity: 1; }
+/* Pieces fall behind it a cell at a time, over the faint lines of a board */
+.lead .drops { --cell: 13px; position: absolute; inset: 0; z-index: 0; width: 100%; padding: 0; overflow: hidden; background: repeating-linear-gradient(90deg, rgba(255, 236, 214, 0.035) 0 1px, transparent 1px var(--cell)), repeating-linear-gradient(rgba(255, 236, 214, 0.035) 0 1px, transparent 1px var(--cell)); }
+.drops svg { position: absolute; top: calc(var(--cell) * -4); left: round(var(--x), var(--cell)); width: calc(var(--cell) * 4); opacity: 0.5; animation: drop 20s steps(40) var(--d) infinite; }
+.drops svg:nth-child(1) { --x: 12%; --d: -9s; }
+.drops svg:nth-child(2) { --x: 42%; --d: -4s; }
+.drops svg:nth-child(3) { --x: 27%; --d: -16s; }
+.drops svg:nth-child(4) { --x: 76%; --d: -12.5s; }
+.drops svg:nth-child(5) { --x: 58%; --d: -0.5s; }
+@keyframes drop { to { transform: translateY(calc(var(--cell) * 40)); } }
 .lead::after { content: ""; position: absolute; inset: auto 0 0; height: 62%; background: linear-gradient(transparent, var(--bg) 78%); pointer-events: none; }
 .lead > :not(canvas) { position: relative; z-index: 1; width: min(760px, 100%); padding-inline: var(--edge); }
 .app .lead { height: min(44svh, 340px); }
