@@ -36,11 +36,36 @@ const [, , url, shots = path.join(os.tmpdir(), "ttr-viewer")] = process.argv;
       const [d] = await Promise.all([p.waitForEvent("download"), click()]);
       return [d.suggestedFilename(), fs.readFileSync(await d.path())];
     };
+    const kept = JSON.parse(fs.readFileSync(path.join(__dirname, "../archive/index.json"))).replays;
+    const time = () => p.locator("#timeReadout").innerText();
+    const back = () => p.evaluate(() => window.ttrBack());
+    const play = async () => {
+      await p.click("#btnOverviewPlay:enabled");
+      await p.click("#intro.on");
+      await p.waitForTimeout(1200);
+    };
+    // Without a match in the address the list opens and nothing plays; back is left to the app there
     await p.goto(page);
-    await p.waitForTimeout(2500);
+    await p.waitForSelector("#sampleList .preset-item");
+    await shot("list");
+    check((await time()) === "" && !(await back()), "something plays without having been asked for");
+    await p.fill("#replayIdInput", "nonsense");
+    await p.click("#loadIdForm button");
+    check(/아니에요/.test(await p.innerText("#loadNote")), "a wrong link is not called wrong");
+    await p.click("#sampleList .preset-item");
+    await play();
     await shot("main");
+    // The match waits under a sheet, and the phone's back key closes it
+    await p.click("#btnSettings");
+    const held = await time();
+    await p.waitForTimeout(400);
+    check((await time()) === held, "the match goes on under a sheet");
+    check((await back()) && (await p.locator("#modalSettings").isHidden()), "back does not close the sheet");
+    await p.waitForTimeout(400);
+    check((await time()) !== held, "the match does not go on after the sheet");
     // Ranking and a player
     await p.click("#btnLoad");
+    await p.click("[data-tab=ranking]");
     await p.waitForTimeout(300);
     check((await rows()).length >= 100, "the ranking is short");
     await p.click("[data-filter=hidden]");
@@ -70,7 +95,7 @@ const [, , url, shots = path.join(os.tmpdir(), "ttr-viewer")] = process.argv;
     const [, csv] = await saved(() => p.click(".csv"));
     check(csv.toString().includes("round,player,won") && csv.toString().split("\r\n").length > 2, "the CSV is empty");
     await p.click("[data-report=moments]");
-    await p.waitForTimeout(3000);
+    await p.waitForSelector(".reel");
     await shot("moments");
     await p.click(".reel");
     await p.click("#chips button");
@@ -92,12 +117,16 @@ const [, , url, shots = path.join(os.tmpdir(), "ttr-viewer")] = process.argv;
     const [clip, video] = await saved(() => p.click("#btnClipSave"));
     check(/\.(mp4|webm)$/.test(clip) && video.length > 20000, "the clip was not saved");
     await p.click("#modalClip .modal-close");
+    await p.click("#btnTools");
+    await p.locator("[data-fumen]").first().click();
+    await p.waitForTimeout(900);
+    check((await p.locator("#toast.show").count()) && Number(await p.evaluate(() => getComputedStyle(document.getElementById("toast")).opacity)) === 1, "a message over a sheet is gone before it is read");
+    await p.click("#modalTools .modal-close");
     for (const k of ["Backslash", "x", "Period"]) await p.keyboard.press(k);
     await p.waitForTimeout(300);
     const [png] = await saved(() => p.keyboard.press("s"));
     check(png.endsWith(".png"), "the screen was not saved");
     // A match opens as an overview; playing it brings the players in once, and both can be turned off
-    const kept = JSON.parse(fs.readFileSync(path.join(__dirname, "../archive/index.json"))).replays;
     const m = kept.find((r) => r.m === "league" && r.w !== r.l);
     const open = async (id) => {
       await p.goto("about:blank");
@@ -129,6 +158,31 @@ const [, , url, shots = path.join(os.tmpdir(), "ttr-viewer")] = process.argv;
     await open(kept.find((r) => r.m === "40l").id);
     await p.waitForFunction(() => /^0:0[1-9]/.test(document.querySelector("#timeReadout").textContent)).catch(() => check(false, "with both off it did not just play"));
     check(!(await intro()), "the switch did not stop the entrance");
+    // A run ends on the official time, and then offers to start over
+    await p.$eval("#scrubber", (s) => ((s.value = s.max - 30), s.dispatchEvent(new Event("input"))));
+    await p.waitForSelector("#again:not(.hidden)");
+    check((await time()).startsWith(`0:${kept.find((r) => r.m === "40l").sec.toFixed(3)}`), `the run ends on ${await time()}`);
+    await p.click("#btnAgain");
+    await p.waitForSelector("#again", { state: "hidden" });
+    // The engine does not follow BLITZ: only TETR.IO is offered
+    await open(kept.find((r) => r.m === "blitz").id);
+    await p.waitForSelector("#btnOverviewPlay:enabled");
+    check((await p.locator(".ov-go .btn:visible").allInnerTexts()).join() === "▶ 테트리오로 보기", "BLITZ can be played here");
+    // With every server gone, a match seen before opens from the device, one's own side first; another one offers ways on
+    await p.evaluate((name) => {
+      localStorage.removeItem("ttr_viewer_settings_v1"); // the overview is on again
+      localStorage.setItem("ttr_ch_me", name);
+    }, m.opp.toLowerCase());
+    await c.route(/\/archive\/|inoue\.szy\.lol/, (r) => r.abort());
+    await open(m.id);
+    await p.waitForSelector("#btnOverviewPlay:enabled").catch(() => check(false, "the match was not kept on the device"));
+    check((await p.locator(".ov-player a").first().innerText()).includes(m.opp), "one's own side is not on the left");
+    await p.click("#btnOverviewKeep");
+    await p.waitForSelector("#btnOverviewKeep.active");
+    await open("abcdefabcdef");
+    await p.waitForSelector("#btnErrorRetry:visible");
+    check((await p.locator("#errorOverlay .btn:visible").allInnerTexts()).join() === "다시 시도,테트리오로 보기,뒤로", "a match that does not load leaves no way on");
+    await shot("failed");
     await c.close();
   };
 
@@ -156,6 +210,6 @@ const [, , url, shots = path.join(os.tmpdir(), "ttr-viewer")] = process.argv;
   await Promise.all([placing().catch((e) => bad.push(`placing: ${e.message.split("\n")[0]}`)), ...[["phone", 390, 844, true], ["pc", 1360, 800, false]].map((v) => use(v).catch((e) => bad.push(`${v[0]}: ${e.message.split("\n")[0]}`)))]);
   await browser.close();
   server.close();
-  console.log(bad.length ? bad.join("\n") : `viewer: ranking, analysis, CSV, fumen, loop, clip, screenshot, overview, entrance OK on phone and PC (${shots})`);
+  console.log(bad.length ? bad.join("\n") : `viewer: list, back key, ranking, analysis, CSV, fumen, loop, clip, screenshot, overview, entrance, end, failures OK on phone and PC (${shots})`);
   process.exit(bad.length ? 1 : 0);
 })();

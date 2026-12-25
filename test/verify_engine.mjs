@@ -116,6 +116,8 @@ verifyMultiplayerReplay(f5han, "5han vs 3jolly (incl. 6-min round)");
     };
     while (!runner.isEnded) runner.step(true);
     check("played");
+    // The oldest files do not say it
+    if (official.finaltime) assert(Math.abs(ps.seconds - official.finaltime / 1000) < 1e-9, `${id}: ends on ${ps.seconds}, official ${official.finaltime / 1000}`);
     runner.seek(400);
     while (!runner.isEnded) runner.step(false);
     check("after seeking");
