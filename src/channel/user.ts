@@ -118,7 +118,7 @@ export async function userPage(el: HTMLElement, raw: string, page: Page) {
           <div class="hero-name"><h1>${esc(name)}</h1><small>${flag(c)}${c ? esc(countryName(c)) : ""}${p?.sup ? ` · <i class="sup">서포터${"★".repeat(p.sup)}</i>` : ""}</small></div>
           <button class="star ${starred ? "on" : ""}" aria-pressed="${starred}" title="즐겨찾기" aria-label="즐겨찾기">★</button></div>
         ${p?.title ? `<div class="title">${esc(titleText(p.title))}</div>` : ""}
-        <div class="tags">${chips.map((x) => `<span>${x}</span>`).join("")}</div>
+        <div class="tags">${chips.map((x) => `<span>${x}</span>`).join("")}<a href="https://ch.tetr.io/u/${encodeURIComponent(name)}" target="_blank" rel="noopener noreferrer">공식 프로필 ↗</a></div>
         ${p?.bio ? `<p class="bio">${esc(p.bio)}</p>` : ""}
         ${p?.badges.length ? `<div class="badges scroll">${p.badges.map((b) => `<img src="https://tetr.io/res/badges/${esc(b.id)}.png" alt="${esc(b.label)}" title="${esc(b.label)}" loading="lazy" data-badge data-pic />`).join("")}</div><p class="note badge-name" hidden></p>` : ""}
       </header>
@@ -574,6 +574,5 @@ function info(el: HTMLElement, x: Ctx) {
   el.innerHTML = `<section class="card"><dl class="facts">${facts.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("")}</dl></section>
     ${p.league.past.length ? `<section class="card"><h2>지난 시즌</h2>${p.league.past.map(([s, pl, r, tr, a, pp, vs]) => `<div class="past">${rankBadge(r)}<span><b>시즌 ${esc(s)} · ${pl > 0 ? `${num(pl)}위` : "순위 없음"}</b><small>${num(tr)} TR · ${num(a || 0, 1)} APM · ${(pp || 0).toFixed(2)} PPS · ${num(vs || 0, 1)} VS</small></span></div>`).join("")}</section>` : ""}
     ${p.badges.length ? `<section class="card"><h2>배지 ${p.badges.length}개</h2><ul class="badge-list">${badges.slice(0, first).join("")}</ul>${badges.length > first ? `<details><summary>나머지 ${badges.length - first}개</summary><ul class="badge-list">${badges.slice(first).join("")}</ul></details>` : ""}</section>` : ""}
-    ${news.length ? `<section class="card"><h2>소식</h2><ul class="news">${news.map((n) => newsText(n, true)).join("")}</ul></section>` : ""}
-    <div class="actions"><a class="btn" href="https://ch.tetr.io/u/${encodeURIComponent(x.name)}" target="_blank" rel="noopener noreferrer">공식 프로필 ↗</a></div>`;
+    ${news.length ? `<section class="card"><h2>소식</h2><ul class="news">${news.map((n) => newsText(n, true)).join("")}</ul></section>` : ""}`;
 }
