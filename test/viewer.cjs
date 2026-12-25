@@ -52,8 +52,12 @@ const [, , url, shots = path.join(os.tmpdir(), "ttr-viewer")] = process.argv;
     await p.fill("#replayIdInput", "nonsense");
     await p.click("#loadIdForm button");
     check(/아니에요/.test(await p.innerText("#loadNote")), "a wrong link is not called wrong");
+    // The row that was clicked is covered now: Enter means "play", not that row once more
     await p.click("#sampleList .preset-item");
-    await play();
+    await p.waitForSelector("#btnOverviewPlay:enabled");
+    await p.keyboard.press("Enter");
+    await p.click("#intro.on", { timeout: 5000 }).catch(() => check(false, "Enter on the overview does not play"));
+    await p.waitForTimeout(1200);
     await shot("main");
     // On a phone every button is big enough for a finger, and the speeds open from one of them
     if (touch) {
@@ -92,7 +96,18 @@ const [, , url, shots = path.join(os.tmpdir(), "ttr-viewer")] = process.argv;
     await p.waitForTimeout(300);
     await p.selectOption("#detailCompare select", { index: 2 });
     await shot("player");
-    await p.click("#modalLoad .modal-close");
+    check((await back()) && (await p.locator("#rankingListView").isVisible()), "back on a player's page does not lead to the list");
+    check((await back()) && (await p.locator("#modalLoad").isHidden()), "back does not close the list");
+    // Only looking at another match: the one on screen goes on afterwards
+    const before = await time();
+    await p.click("#btnLoad");
+    await p.click("[data-tab=direct]");
+    await p.locator("#sampleList .preset-item").nth(1).click();
+    await p.waitForSelector("#btnOverviewPlay:enabled");
+    check((await back()) && (await p.locator("#modalLoad").isVisible()), "back from an overview does not lead to the list");
+    await back();
+    await p.waitForTimeout(500);
+    check((await time()) !== before && (await p.locator("#icoPause").isVisible()), "the match stays held after a look at another one");
     // Analysis
     await p.click("#btnSummary");
     await p.waitForTimeout(900);
@@ -222,6 +237,25 @@ const [, , url, shots = path.join(os.tmpdir(), "ttr-viewer")] = process.argv;
     await p.waitForSelector("#btnErrorRetry:visible");
     check((await p.locator("#errorOverlay .btn:visible").allInnerTexts()).join() === "다시 시도,테트리오에서 보기,뒤로", "a match that does not load leaves no way on");
     await shot("failed");
+    // Picked in the list, it leads back there, also after another try and without overviews; so does a wrong file
+    const pick = async () => {
+      await p.fill("#replayIdInput", "abcdefabcdef");
+      await p.click("#loadIdForm button");
+      await p.waitForSelector("#btnErrorRetry:visible");
+    };
+    await p.goto("about:blank");
+    await p.goto(page);
+    await pick();
+    await p.click("#btnErrorRetry");
+    await p.waitForSelector("#modalOverview", { state: "hidden" });
+    check((await back()) && (await p.locator("#modalLoad").isVisible()), "after another try there is no way back to the list");
+    await p.evaluate(() => localStorage.setItem("ttr_viewer_settings_v1", '{"showOverview":false}'));
+    await p.reload();
+    await pick();
+    check((await back()) && (await p.locator("#modalLoad").isVisible()), "without overviews there is no way back to the list");
+    await p.setInputFiles("#fileInput", { name: "x.ttrm", mimeType: "text/plain", buffer: Buffer.from("no") });
+    await p.waitForFunction(() => /파일이 아니에요/.test(document.getElementById("loadNote").textContent), null, { timeout: 5000 }).catch(() => check(false, "a wrong file is not explained in the list"));
+    check(await p.locator("#modalLoad").isVisible(), "a wrong file closes the list");
     await c.close();
   };
 

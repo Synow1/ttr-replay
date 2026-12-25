@@ -152,7 +152,6 @@ class ReplayViewerApp {
   #danger = new WeakMap<object, { red: boolean; at: number }>();
   #idNow = ""; // the match on screen or on its way
   #download = new AbortController();
-  #errorOverList = false;
   readonly #report = new MatchReport(document.getElementById("reportBody")!);
   readonly #clip = new ClipRecorder();
   #clipFile: File | null = null;
@@ -168,7 +167,8 @@ class ReplayViewerApp {
   #singleTapTimer = 0;
   #skipRun: { zone: string; until: number; sec: number } | null = null; // more taps on a side after a double tap
   #resume = false; // the match was playing when a sheet stopped it
-  #focusBack: HTMLElement | null = null;
+  readonly #focusBack = new Map<HTMLElement, Element | null>();
+  #fromList = false; // the match on its way was picked in the list
 
   // DOM refs
   readonly elTitle = document.getElementById("matchTitle")!;
@@ -333,6 +333,7 @@ class ReplayViewerApp {
 
   async loadFromId(id: string) {
     if (!canPlay(id)) {
+      this.#fromList = this.#isOpen("modalLoad");
       this.#hideModals();
       this.#showNotBundled(id);
       return;
@@ -396,8 +397,11 @@ class ReplayViewerApp {
     if (this.#dropClip) this.#clip.stop();
     this.#download.abort();
     this.#download = new AbortController();
-    this.setPlaying(false);
-    this.#resume = false;
+    this.#fromList = this.#isOpen("modalLoad");
+    if (this.playing) {
+      this.setPlaying(false);
+      this.#resume = true; // unless the new one takes its place
+    }
     if (!this.settings.showOverview) return this.#hideModals();
     document.getElementById("overviewBody")!.innerHTML = `<div class="ov-wait"><span>경기 불러오는 중…</span></div>`;
     for (const b of ["btnOverviewKeep", "btnOverviewOwn", "btnOverviewOfficial"]) document.getElementById(b)!.classList.add("hidden");
@@ -507,9 +511,14 @@ class ReplayViewerApp {
     this.#syncBehind();
     const parsed = this.#waiting;
     this.#waiting = null;
-    if (this.replay) return this.#setAddress();
+    const list = this.#isOpen("modalLoad");
+    if (this.replay) {
+      this.#setAddress();
+      if (!list) this.#closeAllModals();
+      return;
+    }
     this.elTitle.textContent = "리플레이";
-    if (this.#isOpen("modalLoad")) return;
+    if (list) return;
     if (this.#cameFromSite) history.back();
     else if (parsed && PLAYABLE.has(parsed.gamemode.toLowerCase())) this.loadParsed(parsed, false);
     else this.#openModal("modalLoad");
@@ -517,6 +526,7 @@ class ReplayViewerApp {
 
   loadParsed(parsed: ParsedReplay, autoPlay = true, round = 0) {
     this.#hideOverlays();
+    this.#resume = false;
     this.replay = parsed;
     this.elDock.style.visibility = "";
     this.#setAddress();
@@ -1213,18 +1223,18 @@ class ReplayViewerApp {
   #failed(err: unknown, id = "") {
     const said = String((err as Error)?.message);
     const msg = /[가-힣]/.test(said) ? said : id ? "이 경기를 열지 못했어요." : NOT_A_REPLAY;
-    const list = this.#isOpen("modalLoad");
-    if (list && !id) {
+    if (this.#fromList && !id) {
+      this.#openModal("modalLoad");
       this.#closeOverview();
       document.getElementById("loadNote")!.textContent = msg;
       return;
     }
     this.#hideModals();
-    this.#showError(msg, id, !(err instanceof LoadError && err.gone), list);
+    this.#showError(msg, id, !(err instanceof LoadError && err.gone));
   }
 
-  /** `id`: the match in question, `again`: trying once more can help, `list`: closing leads back to the list. */
-  #showError(msg: string, id = "", again = false, list = false) {
+  /** `id`: the match in question, `again`: trying once more can help. */
+  #showError(msg: string, id = "", again = false) {
     document.getElementById("missingActions")!.classList.add("hidden");
     this.elLoading.classList.add("hidden");
     this.elErrorText.textContent = msg;
@@ -1232,23 +1242,28 @@ class ReplayViewerApp {
     if (!this.replay) this.elTitle.textContent = "못 열었어요";
     const retry = document.getElementById("btnErrorRetry")!;
     retry.classList.toggle("hidden", !id || !again);
-    retry.onclick = () => void this.loadFromId(id);
+    retry.onclick = () => {
+      if (this.#fromList) this.#openModal("modalLoad"); // under the overview again, as the first time
+      void this.loadFromId(id);
+    };
     const link = document.getElementById("btnErrorOfficial") as HTMLAnchorElement;
     link.classList.toggle("hidden", !realId(id));
     link.classList.toggle("primary", !again);
     link.href = officialUrl(id);
     link.target = APP ? "" : "_blank";
-    const close = document.getElementById("btnErrorClose")!;
-    close.textContent = this.replay ? "닫기" : "뒤로";
-    this.#errorOverList = list;
+    document.getElementById("btnErrorClose")!.textContent = this.replay ? "닫기" : "뒤로";
   }
 
-  /** Back to the match on screen or to the list; false when there is neither. */
-  #closeError(): boolean {
-    if (!this.replay && !this.#errorOverList) return false;
+  /** From an error or a download back to the match on screen or to the list; false when there is neither. */
+  #closeOverlay(): boolean {
+    if (!this.replay && !this.#fromList) return false;
+    this.#opening++;
+    this.#download.abort();
     this.#hideOverlays();
-    if (this.replay) this.#setAddress();
-    else this.#openModal("modalLoad");
+    if (this.replay) {
+      this.#setAddress();
+      this.#closeAllModals();
+    } else this.#openModal("modalLoad");
     return true;
   }
 
@@ -1276,30 +1291,33 @@ class ReplayViewerApp {
   #hideModals() {
     (document.getElementById("clipVideo") as HTMLVideoElement).pause();
     document.querySelectorAll(".modal-backdrop").forEach((m) => m.classList.add("hidden"));
-    this.#resume = false;
     this.#syncBehind();
   }
 
-  /** Closes what is open and lets the match go on from where the sheet stopped it. */
+  /** Closes what is open and lets the match go on from where the sheet stopped it, unless an error covers it. */
   #closeAllModals() {
-    const resume = this.#resume;
     this.#hideModals();
-    if (!resume) return;
+    if (!this.#resume || !this.elError.classList.contains("hidden")) return;
+    this.#resume = false;
     this.playing = true; // not setPlaying: between two rounds that would start the ended one again
     this.#syncTransportUI();
   }
 
-  /** The keyboard stays out of what is behind an open sheet, and comes back to where it was. */
+  /** The keyboard stays out of what is behind an open sheet, the list under an overview too, and comes back to where it was. */
   #syncBehind() {
-    const app = document.querySelector<HTMLElement>(".app")!;
-    const open = !!document.querySelector(".modal-backdrop:not(.hidden)");
-    if (open === app.inert) return;
-    if (open) this.#focusBack = document.activeElement as HTMLElement | null;
-    app.inert = open;
-    if (!open) this.#focusBack?.focus({ preventScroll: true });
+    const covered: [HTMLElement, boolean][] = [
+      [document.querySelector<HTMLElement>(".app")!, !!document.querySelector(".modal-backdrop:not(.hidden)")],
+      [document.getElementById("modalLoad")!, this.#isOpen("modalOverview")]
+    ];
+    for (const [el, now] of covered) {
+      if (now === el.inert) continue;
+      if (now) this.#focusBack.set(el, document.activeElement);
+      el.inert = now;
+      if (!now) (this.#focusBack.get(el) as HTMLElement | null)?.focus({ preventScroll: true });
+    }
   }
 
-  /** ✕, a tap beside the sheet, Esc and the phone's back key. False when there is nothing left to close but the page. */
+  /** ✕, a tap beside the sheet and (after #stepBack) Esc and the phone's back key. False when there is nothing left to close but the page. */
   #closeTop(): boolean {
     if (this.#closeSpeeds()) return true;
     const list = this.#isOpen("modalLoad");
@@ -1310,8 +1328,15 @@ class ReplayViewerApp {
     } else if (document.querySelector(".modal-backdrop:not(.hidden)")) {
       if (bare && list) return false;
       this.#closeAllModals();
-    } else return !this.elError.classList.contains("hidden") && this.#closeError();
+    } else return !!document.querySelector(".stage-overlay:not(.hidden)") && this.#closeOverlay();
     return true;
+  }
+
+  /** The back key and Esc also go from a player's page back to the list it was opened from. */
+  #stepBack(): boolean {
+    const inPlayer = !this.#isOpen("modalOverview") && document.getElementById("playerDetailView")!.offsetParent;
+    if (inPlayer) this.#setLoadTab(this.detailReturnTab);
+    return !!inPlayer || this.#closeTop();
   }
 
   /** The person closes a sheet: the first one, with nothing behind it, leads back to where they came from. */
@@ -1940,7 +1965,7 @@ class ReplayViewerApp {
       this.#leave();
     });
     // The app asks this before it leaves the page: true means that something was closed instead
-    (window as any).ttrBack = () => this.#closeTop();
+    (window as any).ttrBack = () => this.#stepBack();
 
     // Scrubber
     this.elScrubber.addEventListener("pointerdown", () => {
@@ -2029,7 +2054,7 @@ class ReplayViewerApp {
     document.getElementById("btnLoad")!.addEventListener("click", () => {
       this.#openModal("modalLoad");
     });
-    document.getElementById("btnErrorClose")!.addEventListener("click", () => this.#closeError() || this.#leave());
+    document.getElementById("btnErrorClose")!.addEventListener("click", () => this.#closeOverlay() || this.#leave());
     document.getElementById("btnErrorDemo")!.addEventListener("click", () => this.loadFromId(DEMO));
     document.getElementById("btnSummary")!.addEventListener("click", () => {
       this.#openReport();
@@ -2342,7 +2367,7 @@ class ReplayViewerApp {
     // Keyboard shortcuts
     window.addEventListener("keydown", (e) => {
       const at = e.target instanceof Element ? e.target : document.body;
-      if (e.key === "Escape" && !e.isComposing) return this.#dismiss();
+      if (e.key === "Escape" && !e.isComposing) return void (this.#stepBack() || this.#dismiss());
       if (document.querySelector(".modal-backdrop:not(.hidden)")) {
         // The match behind a sheet hears no keys; the overview takes the obvious ones as "play"
         if (this.#isOpen("modalOverview") && (e.key === "Enter" || e.code === "Space") && !at.closest("a, button")) {
