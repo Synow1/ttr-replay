@@ -409,9 +409,8 @@ final class PadView extends View {
         return free;
     }
 
-    /** Never replaces one that is there. */
+    /** Keeps what save() wrote down last. Never replaces one that is there. */
     void keep(String name) {
-        save(); // so that a later change of the defaults does not change it
         add(name, current());
     }
 
@@ -457,11 +456,7 @@ final class PadView extends View {
     void use(int i) {
         String now = current(), pad = list().get(i).optString("pad");
         if (pad.equals(now)) return;
-        List<String> named = new ArrayList<>();
-        for (JSONObject o : list()) named.add(o.optString("pad"));
-        String before = prefs.getString("previous", null);
-        // One without a name is only here: a switch between two with names does not push it out
-        boolean only = before != null && !named.contains(before) && named.contains(now);
+        boolean only = onlyPrevious();
         try {
             use(pad);
             if (!only) prefs.edit().putString("previous", now).apply();
@@ -474,7 +469,15 @@ final class PadView extends View {
         return prefs.contains("previous");
     }
 
-    /** Back to before the last change; once more undoes that. */
+    /** Whether that one has no name while the one in use has: a switch to another with a name does not push it out. */
+    boolean onlyPrevious() {
+        List<String> named = new ArrayList<>();
+        for (JSONObject o : list()) named.add(o.optString("pad"));
+        String before = prefs.getString("previous", null);
+        return before != null && !named.contains(before) && named.contains(current());
+    }
+
+    /** Back to before the last change, or to the last one without a name (see above); once more undoes that. */
     void previous() {
         String now = current();
         try {

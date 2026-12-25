@@ -486,6 +486,18 @@ public class AppTest {
             app.pad.previous();
         });
         assertFalse(app.pad.isNow(0) || app.pad.isNow(1));
+        // ... and the menu says which of the two it goes back to
+        in.runOnMainSync(() -> {
+            app.pad.use(0);
+            app.pad.use(1);
+            app.back();
+            assertTrue(tapText(app.play, "배치 저장·불러오기"));
+            assertTrue(tapText(app.play, "저장 안 한 배치로 돌아가기"));
+            assertFalse(app.pad.isNow(0) || app.pad.isNow(1));
+            assertTrue(tapText(app.play, "바꾸기 전으로 되돌리기"));
+            assertTrue(app.pad.isNow(1));
+            app.back();
+        });
         // Kept when the app is opened again
         in.runOnMainSync(app::recreate);
         SystemClock.sleep(1500);
@@ -592,6 +604,21 @@ public class AppTest {
         assertTrue(app.prefs.getBoolean("pad", true));
         assertEquals(x, app.pad.button("ccw").x, 0);
         assertEquals(app.play.getHeight(), app.pad.getHeight());
+        // Naming an arrangement never changed, with the keyboard up, keeps it as it was
+        float size = app.pad.button("ccw").size;
+        in.runOnMainSync(() -> {
+            app.back();
+            assertTrue(tapText(app.play, "배치 저장·불러오기"));
+            assertTrue(tapText(app.play, "지금 배치 저장"));
+        });
+        for (int ime : new int[]{600, 0}) {
+            in.runOnMainSync(() -> root.dispatchApplyWindowInsets(new android.view.WindowInsets.Builder()
+                .setInsets(android.view.WindowInsets.Type.ime(), android.graphics.Insets.of(0, 0, 0, ime)).build()));
+            SystemClock.sleep(500);
+            if (ime > 0) in.runOnMainSync(() -> app.menu.dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).performClick());
+        }
+        assertEquals(size, app.pad.button("ccw").size, .01);
+        assertTrue(app.pad.isNow(0));
     }
 
     /** Standing still while being played is written down, with whose fault it was. */

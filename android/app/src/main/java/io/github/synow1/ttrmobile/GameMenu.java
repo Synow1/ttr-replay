@@ -9,6 +9,7 @@ import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.content.res.ColorStateList;
 import android.os.SystemClock;
+import android.provider.Settings;
 import android.text.InputFilter;
 import android.text.TextUtils;
 import android.view.HapticFeedbackConstants;
@@ -186,7 +187,10 @@ final class GameMenu {
         right.addView(row("진동", app.pad.haptics ? "켜짐" : "꺼짐", v -> {
             app.pad.haptics = !app.pad.haptics;
             app.pad.save();
-            if (app.pad.haptics && !app.pad.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)) say("폰 설정에서 터치 진동이 꺼져 있어요");
+            if (app.pad.haptics) {
+                app.pad.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP); // from Android 15 on it returns true even if nothing moves
+                if (Settings.System.getInt(app.getContentResolver(), Settings.System.HAPTIC_FEEDBACK_ENABLED, 1) == 0) say("폰 설정에서 터치 진동이 꺼져 있어요");
+            }
             redo();
         }));
         right.addView(row("문제 해결", null, v -> show(this::repairs)));
@@ -284,9 +288,10 @@ final class GameMenu {
         list.addView(row("지금 배치 저장", "+", v -> {
             int n = 1;
             while (names.contains("배치 " + n)) n++;
+            pad.save(); // before the keyboard comes, which makes the defaults smaller
             name("배치 " + n, pad::keep);
         }));
-        if (pad.hasPrevious()) list.addView(row("바꾸기 전으로 되돌리기", null, v -> {
+        if (pad.hasPrevious()) list.addView(row(pad.onlyPrevious() ? "저장 안 한 배치로 돌아가기" : "바꾸기 전으로 되돌리기", null, v -> {
             pad.previous();
             redo();
         }));
