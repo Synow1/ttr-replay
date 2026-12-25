@@ -34,6 +34,10 @@ import android.widget.FrameLayout;
 import android.widget.Toast;
 import android.window.OnBackInvokedDispatcher;
 
+import java.util.Map;
+import java.util.HashMap;
+import java.io.ByteArrayInputStream;
+
 /** Two pages, one shown at a time: the TTR Mobile site, and TETR.IO itself with buttons over it. */
 public final class MainActivity extends Activity {
     static final String SITE = "https://synow1.github.io/ttr-replay/";
@@ -325,7 +329,28 @@ public final class MainActivity extends Activity {
         }
     }
 
+    // TETR.IO's own visitor counter (Matomo). The game does not need it, and nearly every standstill came with a request to it
+    private static final String COUNTER = "moon.kagari.moe";
+    private volatile boolean quiet; // the counter is kept out; read from a thread of the WebView's own
+
+    boolean quiet() {
+        return prefs.getBoolean("quiet", true);
+    }
+
+    /** An empty answer, as if from the server: nothing is sent and the page sees no error to repeat. */
+    private static WebResourceResponse nothing(WebResourceRequest r) {
+        Map<String, String> head = new HashMap<>();
+        String from = r.getRequestHeaders().get("Origin");
+        head.put("Access-Control-Allow-Origin", from == null ? "*" : from);
+        if (from != null) head.put("Access-Control-Allow-Credentials", "true");
+        String path = r.getUrl().getPath();
+        boolean script = path != null && path.endsWith(".js");
+        return new WebResourceResponse(script ? "application/javascript" : "text/plain", "utf-8", script ? 200 : 204, script ? "OK" : "No Content",
+            head, new ByteArrayInputStream(new byte[0]));
+    }
+
     void openGame(String url) {
+        quiet = quiet();
         if (game != null) {
             if (url == null) url = game.getUrl();
             play.removeView(game);
@@ -348,7 +373,7 @@ public final class MainActivity extends Activity {
             @Override
             public WebResourceResponse shouldInterceptRequest(WebView w, WebResourceRequest r) {
                 stalls.fetching(r.getUrl().getHost());
-                return null; // everything loads as it would
+                return quiet && COUNTER.equals(r.getUrl().getHost()) ? nothing(r) : null; // everything else loads as it would
             }
 
             @Override
@@ -370,6 +395,11 @@ public final class MainActivity extends Activity {
         place();
         if (BuildConfig.DEBUG && testPage != null) game.loadDataWithBaseURL(GAME, testPage, "text/html", "utf-8", null);
         else game.loadUrl(url == null ? GAME : url);
+    }
+
+    void reload() {
+        quiet = quiet();
+        game.reload();
     }
 
     /** Upright, the game takes the top and leaves the rest to the buttons. */

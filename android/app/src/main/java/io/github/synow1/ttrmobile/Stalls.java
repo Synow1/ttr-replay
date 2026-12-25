@@ -138,7 +138,7 @@ final class Stalls {
         if (app.pad == null || SystemClock.uptimeMillis() - ms - app.pad.pressed > PLAYING) return; // nobody was playing
         List<JSONObject> l = all();
         try {
-            JSONObject o = new JSONObject().put("at", System.currentTimeMillis()).put("who", who).put("ms", ms).put("key", (SystemClock.uptimeMillis() - ms - app.pad.pressed) / 1000.0);
+            JSONObject o = new JSONObject().put("at", System.currentTimeMillis()).put("who", who).put("ms", ms).put("quiet", app.quiet()).put("key", (SystemClock.uptimeMillis() - ms - app.pad.pressed) / 1000.0);
             if (Build.VERSION.SDK_INT >= 29) o.put("heat", ((PowerManager) app.getSystemService(Context.POWER_SERVICE)).getCurrentThermalStatus());
             ActivityManager.MemoryInfo m = new ActivityManager.MemoryInfo();
             ((ActivityManager) app.getSystemService(Context.ACTIVITY_SERVICE)).getMemoryInfo(m);
@@ -190,7 +190,8 @@ final class Stalls {
             + (heat < 0 ? "" : " · 발열 " + heat) + " · 남은 메모리 " + o.optLong("free") + "MB" + (o.optBoolean("low") ? " (부족)" : "")
             + (o.has("min") ? " · " + o.optInt("min") + "분째" : "") + (o.has("temp") ? " · 배터리 " + o.optDouble("temp") + "도" + (o.optBoolean("plug") ? " 충전 중" : "") : "")
             + (!o.has("key") ? "" : o.optDouble("key") < 0 ? " · 멈춘 중에도 침" : String.format(Locale.KOREA, " · 마지막 입력 %.1f초 전", o.optDouble("key")))
-            + (o.has("round") ? " · R 누르고 " + o.optInt("round") + "초" : "") + hosts(o);
+            + (o.has("round") ? " · R 누르고 " + o.optInt("round") + "초" : "") + hosts(o)
+            + (o.optBoolean("quiet") ? " · 통계 막음" : "");
     }
 
     private static String hosts(JSONObject o) {

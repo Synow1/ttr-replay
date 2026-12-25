@@ -127,11 +127,16 @@ final class GameMenu {
             app.pad.save();
             redo();
         }));
+        list.addView(row("테트리오 방문 통계", app.quiet() ? "막음" : "보냄", v -> {
+            app.prefs.edit().putBoolean("quiet", !app.quiet()).apply();
+            app.say("테트리오 새로고침을 누르면 바뀌어요");
+            redo();
+        }));
         int stood = app.stalls.all().size();
         list.addView(row("멈춤 기록", stood > 0 ? stood + "번" : "없음", v -> stalls()));
         list.addView(row("테트리오 새로고침", null, v -> {
             close();
-            app.game.reload();
+            app.reload();
         }));
         show(list);
     }

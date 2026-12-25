@@ -547,6 +547,22 @@ public class AppTest {
         assertEquals(0, app.pad.seen(left), 0);
     }
 
+    /** TETR.IO's visitor counter gets an empty answer from the app and hears nothing. */
+    @Test
+    public void counter() throws Exception {
+        assertTrue(app.quiet());
+        openPlay(false);
+        in.runOnMainSync(() -> app.game.evaluateJavascript("window.got=[];"
+            + "fetch('https://moon.kagari.moe/matomo.php?a=1',{method:'POST',body:'x',credentials:'include'}).then(r=>got.push('fetch '+r.status),e=>got.push('fetch '+e));"
+            + "var x=new XMLHttpRequest();x.open('GET','https://moon.kagari.moe/matomo.php');x.onloadend=()=>got.push('xhr '+x.status);x.send();"
+            + "var s=document.createElement('script');s.src='https://moon.kagari.moe/matomo.js';s.onload=()=>got.push('script');s.onerror=()=>got.push('script error');document.head.append(s)", null));
+        SystemClock.sleep(3000);
+        assertEquals("\"fetch 204,script,xhr 204\"", js(app.game, "got.sort().join()"));
+        in.runOnMainSync(app::back);
+        in.runOnMainSync(() -> assertTrue(tapText(app.play, "테트리오 방문 통계")));
+        assertFalse(app.quiet());
+    }
+
     /** Pressed or not, Space hides little of the board under it. */
     @Test
     public void space() throws Exception {
