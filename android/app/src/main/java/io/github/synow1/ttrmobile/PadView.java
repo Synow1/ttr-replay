@@ -539,9 +539,9 @@ final class PadView extends View {
         return clamp(1 - gone / (float) FADE, 0, 1);
     }
 
-    /** Space lies over the bottom of TETR.IO's board, is hit with every piece and never missed: pressing it shows nothing. */
+    /** Laid out like a keyboard, Space lies over the bottom of TETR.IO's board, is hit with every piece and never missed: pressing it shows nothing. For two thumbs it is a button like the others. */
     private boolean silent(Button b) {
-        return b.id.equals("hard") && !editing;
+        return keyboard && b.id.equals("hard") && !editing;
     }
 
     void pick(Button b) {
