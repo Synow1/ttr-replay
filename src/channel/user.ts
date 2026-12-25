@@ -12,7 +12,7 @@ import {
   achValue, ago, avatar, bigResult, CATEGORIES, countryName, day, duration, flag, MEDALS, minutes, MODE_NAME, mods, newsText, num, outcome, placeMark, playButton, rankBadge, replayLink, result, short, showStat, skeleton, topText
 } from "./format";
 import { everyone, find, ladderRow, near } from "./find";
-import { usual } from "./mine";
+import { form, LAST, usual } from "./mine";
 import { choice, failure, type Page } from "./page";
 
 // One player: header, then tabs that fit a phone.
@@ -474,7 +474,7 @@ function records(el: HTMLElement, x: Ctx) {
   if (sprint) void lately(box, x);
 }
 
-/** Every 40L run, not only the records: how they usually do, and where that is going. */
+/** Every 40L run, not only the records: how fast they are when it goes well, and where that is going. */
 function usually(box: HTMLElement, x: Ctx) {
   const u = usual(x.p!.runs);
   if (!u) return;
@@ -486,14 +486,12 @@ function usually(box: HTMLElement, x: Ctx) {
     const start = Math.min(runs.length - 5, Math.max(0, runs.findIndex((r) => r[0] >= from)));
     const dots = runs.slice(runs.some((r) => r[0] >= from) ? start : -5);
     const first = runs.length - dots.length;
-    const line = dots.map(([t], i): [number, number] => {
-      const ten = runs.slice(Math.max(0, first + i - 9), first + i + 1);
-      return [t, ten.reduce((s, r) => s + r[1], 0) / ten.length];
-    });
+    const line = dots.map(([t], i): [number, number] => [t, form(runs.slice(Math.max(0, first + i + 1 - LAST), first + i + 1).map((r) => r[1]))]);
     const middle = dots.map((d) => d[1]).sort((a, b) => a - b)[dots.length >> 1];
-    el.innerHTML = `<h2>40라인 평소 실력</h2><div class="stats three"><div><small>최근 10판 평균</small><b>${duration(u.avg)}</b></div><div><small>최근 10판 최고</small><b>${duration(u.best)}</b></div>${u.today ? `<div><small>오늘 ${u.today.n}판 최고</small><b>${duration(u.today.best)}</b></div>` : ""}</div>
+    const n = Math.min(LAST, runs.length);
+    el.innerHTML = `<h2>40라인 실력</h2><div class="stats three"><div><small>최근 ${n}판 상위 10%</small><b>${duration(u.top)}</b></div><div><small>최근 ${n}판 최고</small><b>${duration(u.best)}</b></div>${u.today ? `<div><small>오늘 ${u.today.n}판 최고</small><b>${duration(u.today.best)}</b></div>` : ""}</div>
       <div class="plot"></div>${ranges(range.v)}`;
-    lineChart(el.querySelector(".plot")!, { title: "추세", sub: "선은 10판 평균, 점은 한 판", points: line, dots, most: middle * 1.6, invert: true, fmt: (v) => duration(v), tick: (v) => duration(v, 0), when: (t) => day(t) });
+    lineChart(el.querySelector(".plot")!, { title: "추세", sub: "선은 상위 10%, 점은 한 판", points: line, dots, most: middle * 1.6, invert: true, fmt: (v) => duration(v), tick: (v) => duration(v, 0), when: (t) => day(t) });
     pickRange(el, (n) => ((range.v = n), draw()));
   };
   draw();

@@ -20,7 +20,7 @@
       lab.check((await page.$$(".ten .on")).length === 6, "profile: not six of ten placement games");
       lab.check(!/NaN|undefined|null/.test(await page.innerText(".tab-body")), "profile: a number that is none");
       await page.click("[data-t=records]");
-      lab.check(await has(page, ".sprint", "최근 10판 평균"), "records: no usual 40L time");
+      lab.check(await has(page, ".sprint", "판 상위 10%"), "records: no usual 40L time");
       lab.check(await has(page, ".sprint", "최근 40라인"), "records: no list of the last runs");
       await page.click(".sprint .more");
       lab.check((await page.$$(".sprint .match")).length > 8, "records: 더 보기 shows no more runs");

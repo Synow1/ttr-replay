@@ -9,16 +9,21 @@ import type { Page } from "./page";
 
 const DAY = (t: number | string) => new Date(t).toDateString();
 export interface Usual {
-  avg: number; // ms, of the last ten
-  best: number;
+  top: number; // ms, see `form`
+  best: number; // of the same runs
   today: { n: number; best: number } | null;
 }
-/** How someone usually does in 40 LINES; null while there are too few runs to tell. */
+/** What an average is made of depends on how many runs were practice, so instead: how fast the best tenth of the last runs is. */
+export const LAST = 50;
+export function form(ms: number[]): number {
+  return ms.slice().sort((a, b) => a - b)[Math.floor((ms.length - 1) / 10)];
+}
+/** How someone does in 40 LINES these days; null while there are too few runs to tell. */
 export function usual(runs: [time: number, ms: number][] | undefined): Usual | null {
   if (!runs || runs.length < 5) return null;
-  const ten = runs.slice(-10).map((r) => r[1]);
+  const last = runs.slice(-LAST).map((r) => r[1]);
   const today = runs.filter((r) => DAY(r[0]) === DAY(Date.now())).map((r) => r[1]);
-  return { avg: ten.reduce((a, b) => a + b, 0) / ten.length, best: Math.min(...ten), today: today.length ? { n: today.length, best: Math.min(...today) } : null };
+  return { top: form(last), best: Math.min(...last), today: today.length ? { n: today.length, best: Math.min(...today) } : null };
 }
 
 function card(name: string, x: Found | null, f: Field | null, note: string): string {
@@ -39,7 +44,7 @@ function card(name: string, x: Found | null, f: Field | null, note: string): str
   const u = usual(p?.runs);
   const cells: [string, string][] = [];
   if (best) cells.push(["40라인 최고", duration(best)]);
-  if (u) cells.push(["최근 10판 평균", duration(u.avg)]);
+  if (u) cells.push(["최근 상위 10%", duration(u.top)]);
   if (last.length) cells.push([`리그 최근 ${last.length}경기`, `${won}승 ${last.length - won}패`]);
   return `<a class="me-card" href="#/u/${encodeURIComponent(name)}"><div class="me-head">${avatar({ i: p?.id || (i >= 0 ? f!.id(i) : ""), av: p?.av }, "lg")}
       <span class="who"><b>${flag(p?.c || (i >= 0 ? f!.c[i] : ""))}${esc(name)}</b><small>${where}</small></span>
