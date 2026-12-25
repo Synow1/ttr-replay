@@ -2,8 +2,9 @@
 # Runs the app's tests on the connected phone or emulator; pictures go to shots/
 P=io.github.synow1.ttrmobile.debug
 ./gradlew --console=plain -q installDebug installDebugAndroidTest || exit 1
-# The emulator's own launcher sometimes hangs, and its "not responding" window then lies over the app. This app failing still fails the tests.
-adb shell settings put global hide_error_dialogs 1
+# The emulator's own launcher sometimes hangs, and its "not responding" window then lies over the app and takes its touches
+# (hide_error_dialogs did not keep it away): no launcher, no window. This app failing still fails the tests.
+case "$(adb shell getprop ro.kernel.qemu)$(adb shell getprop ro.boot.qemu)" in *1*) adb shell pm disable-user --user 0 com.google.android.apps.nexuslauncher ;; esac
 adb logcat -c
 adb shell settings put secure immersive_mode_confirmations confirmed # its first-time notice would cover the game
 adb shell am instrument -w ${REAL:+-e real 1} $P.test/androidx.test.runner.AndroidJUnitRunner | tee out.txt
