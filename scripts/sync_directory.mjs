@@ -47,6 +47,14 @@ function save(payload) {
   return b64.length;
 }
 
+/** Without a new ranking the site keeps the one it has; the copy in the repository is weeks older. The run still counts as failed. */
+async function giveUp(why) {
+  const old = await fetchJson(LIVE_COPY);
+  if (old?.v === VERSION) save(old);
+  console.error(`${why}; ${old?.v === VERSION ? `kept the ranking on the site (${old.syncedAt} UTC)` : "falling back to the copy in the repository"}`);
+  process.exit(1);
+}
+
 // A code push does not need a new ranking: reuse what the site already serves if it is recent
 const maxAgeH = Number(process.env.SYNC_MAX_AGE_H || 0);
 if (maxAgeH > 0) {
@@ -61,7 +69,7 @@ if (maxAgeH > 0) {
 
 console.log(`Fetching live TETR.IO Top ${TOP} Tetra League leaderboard...`);
 const lbRes = await fetchJson(`https://ch.tetr.io/api/users/by/league?limit=${TOP}`);
-if (!lbRes?.success) throw new Error("Failed to fetch the Tetra League leaderboard");
+if (!lbRes?.success) await giveUp("Failed to fetch the Tetra League leaderboard");
 await sleep(1000);
 
 const players = [];
@@ -193,7 +201,7 @@ for (const [name, place] of checks) {
 console.log(`Hidden players found: ${hidden} (${players.filter((p) => p.es).map((p) => `~${p.es} ${p.u}`).join(", ")})`);
 
 if (players.length < TOP || totalReplays < 300) {
-  throw new Error(`Sync looks incomplete (${players.length} players, ${totalReplays} replays); keeping the previous data`);
+  await giveUp(`Sync looks incomplete (${players.length} players, ${totalReplays} replays)`);
 }
 
 const payload = { v: VERSION, syncedAt: new Date().toISOString().slice(0, 16).replace("T", " "), players };

@@ -47,8 +47,9 @@ jobs:
           git commit -qm "Archive new replays"
           git pull -q --rebase origin main
           git push -q origin HEAD:main
-      # Falls back to the ranking snapshot in the repository when TETR.IO cannot be reached
+      # When TETR.IO cannot be reached: the ranking already on the site, or else the snapshot in the repository
       - name: Refresh ranking and recent matches
+        id: ranking
         run: npm run sync
         env:
           # A code push or a run by hand reuses the ranking on the site if it is recent; the scheduled runs always fetch
@@ -83,5 +84,5 @@ jobs:
         uses: actions/deploy-pages@v5
       # GitHub emails the owner when a scheduled run fails, so broken collecting does not go unnoticed
       - name: Report collection problems
-        if: steps.archive.outcome == 'failure' || steps.channel.outcome == 'failure' || steps.commit.outcome == 'failure'
+        if: steps.archive.outcome == 'failure' || steps.ranking.outcome == 'failure' || steps.channel.outcome == 'failure' || steps.commit.outcome == 'failure'
         run: exit 1
