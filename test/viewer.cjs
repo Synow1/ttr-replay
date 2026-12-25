@@ -272,7 +272,9 @@ const [, , url, shots = path.join(os.tmpdir(), "ttr-viewer")] = process.argv;
     const p = await c.newPage();
     p.on("pageerror", (e) => bad.push(`placing: ${e.message}`));
     const kept = JSON.parse(fs.readFileSync(path.join(__dirname, "../archive/index.json"))).replays;
-    await p.goto(`${page}#R:${kept.find((r) => r.m === "league").id}`);
+    // Against someone the list inside the page does not know, or nobody would be asked for
+    const listed = new Set(JSON.parse(fs.readFileSync(path.join(__dirname, "../directory.json"))).players.map((q) => q.u));
+    await p.goto(`${page}#R:${kept.find((r) => r.m === "league" && !listed.has(r.opp)).id}`);
     await p.waitForFunction(() => document.querySelectorAll(".ov-now b").length === 6, null, { timeout: 20000 });
     const said = await p.locator(".ov-vs").innerText();
     if (!/배치 6\/10/.test(said) || !said.includes("54.4") || /-1/.test(said)) bad.push(`placing: ${said}`);

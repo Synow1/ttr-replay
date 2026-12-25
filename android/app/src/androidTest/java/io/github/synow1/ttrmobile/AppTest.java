@@ -77,7 +77,7 @@ public class AppTest {
             if ("true".equals(js(w, "!!(" + code + ")"))) return;
             SystemClock.sleep(500);
         }
-        throw new AssertionError("never true: " + code);
+        throw new AssertionError("never true: " + code + " in " + js(w, "location.href+' '+document.readyState+' '+(document.body?document.body.innerText.slice(0,200):'')"));
     }
 
     private void shot(String name) throws Exception {
@@ -877,8 +877,10 @@ public class AppTest {
         in.runOnMainSync(() -> app.play("https://tetr.io/#R:abc"));
         assertTrue(app.watching && app.game != played);
         in.runOnMainSync(app::leave);
-        // A match in the viewer
+        // A match in the viewer, from its list
         js(app.site, "location.href='watch.html';0");
+        until(app.site, "document.querySelector('#sampleList .preset-item')", 60);
+        js(app.site, "document.querySelector('#sampleList .preset-item').click();0");
         until(app.site, "/VS/i.test(document.querySelector('#matchTitle')?.textContent||'')", 60);
         painted("viewer");
         SystemClock.sleep(3000);
@@ -1024,10 +1026,10 @@ public class AppTest {
         } finally {
             shell("cmd connectivity airplane-mode disable");
         }
-        for (int i = 0; i < 30; i++) {
+        // The connection takes a while to come back, and the page that says so may come once more
+        for (int i = 0; i < 30 && !"true".equals(js(app.site, "location.href.endsWith('#R:abcdef012345')&&!!document.querySelector('#matchTitle')")); i++) {
+            js(app.site, "if(/다시 시도/.test(document.body?.textContent))document.querySelector('a').click();0");
             SystemClock.sleep(2000);
-            if (!"true".equals(js(app.site, "/다시 시도/.test(document.body.textContent)"))) break;
-            js(app.site, "document.querySelector('a').click();0");
         }
         url("#R:abcdef012345");
         until(app.site, "document.querySelector('#matchTitle')", 60);
