@@ -117,8 +117,8 @@ async function run(replay: ParsedReplay, index: number): Promise<RoundAnalysis> 
   out.pieces.forEach((a, p) => a.push(runner.players[p].engine.stats.pieces));
   out.height.forEach((a) => a.push(a[a.length - 1] ?? 0));
   out.highlights = findHighlights(out);
-  const { finaltime } = runner.players[0].data.stats;
-  if (!replay.isMultiplayer && locks.length >= 8) out.pace = paceOf(locks.map((l) => l.f), finaltime / 1000, faults);
+  const { finaltime } = runner.players[0].data.stats; // missing in files of old runs
+  if (!replay.isMultiplayer && locks.length >= 8) out.pace = paceOf(locks.map((l) => l.f), finaltime > 0 ? finaltime / 1000 : runner.maxFrame / 60, faults);
   return out;
 }
 
