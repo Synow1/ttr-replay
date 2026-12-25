@@ -720,7 +720,7 @@ public class AppTest {
         shot("viewer");
     }
 
-    /** The update button up to Android's own question, with this very app as the file; saying yes would end the test. */
+    /** The update button up to Android's own question, with this very app as the file. It is made to ask, for doing it would end the test. */
     @Test
     public void update() throws Exception {
         java.io.File f = new java.io.File(app.getCacheDir(), "t.apk");
@@ -729,9 +729,9 @@ public class AppTest {
         in.getUiAutomation().executeShellCommand("appops set " + app.getPackageName() + " REQUEST_INSTALL_PACKAGES allow").close();
         SystemClock.sleep(1500);
         assertTrue(app.getPackageManager().canRequestPackageInstalls());
-        js(app.site, "window.said=[];window.onTTRUpdate=s=>said.push(s);0");
+        js(app.site, "window.said=[];window.onTTRUpdate=(s,more)=>said.push(more||s);0");
         java.nio.file.Files.copy(java.nio.file.Paths.get(app.getPackageCodePath()), f.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-        app.updater.install(f);
+        app.updater.install(f, true);
         String who = "";
         for (int i = 0; i < 40 && !who.contains("packageinstaller"); i++) {
             SystemClock.sleep(500);
@@ -742,7 +742,7 @@ public class AppTest {
         assertTrue(who, who.contains("packageinstaller"));
         in.getUiAutomation().performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK);
         SystemClock.sleep(2000);
-        assertEquals("\"ask,bad\"", js(app.site, "said.join()"));
+        assertEquals("\"installing,ask,cancel\"", js(app.site, "said.join()"));
     }
 
     /** Waits until the page has drawn itself a few times, and notes how long that took and whether it fits its view. */

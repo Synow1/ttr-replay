@@ -137,6 +137,8 @@ const PIXEL = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQ
     await p.tap(".update-card .btn");
     await p.evaluate(() => onTTRUpdate("40"));
     check((await p.evaluate(() => log.shift())) === "update" && (await p.textContent(".update-card .btn")).includes("40%"), "the update button did nothing");
+    await p.evaluate(() => onTTRUpdate("bad", "net"));
+    check((await p.textContent(".update-card .btn")).startsWith("인터넷이 끊겼어요"), "does not say why the update failed");
     await p.tap(".play-card");
     await p.tap(".tabbar button");
     check((await p.evaluate(() => log.join())) === "play,play", "the play buttons did not reach the app");
