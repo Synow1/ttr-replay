@@ -641,7 +641,11 @@ public class AppTest {
         tap(r[0], r[1], "KeyR");
         for (String who : new String[]{"page", "app"}) {
             tap(z[0], z[1], "KeyZ");
-            if (who.equals("page")) in.runOnMainSync(() -> app.game.evaluateJavascript("new Image().src='https://ads.example.com/a.png';new Image().src='https://tetr.io/b.png';" + busy, null));
+            if (who.equals("page")) {
+                js(app.game, "new Image().src='https://ads.example.com/a.png';new Image().src='https://tetr.io/b.png';0");
+                SystemClock.sleep(300); // the app hears of them on another thread
+                in.runOnMainSync(() -> app.game.evaluateJavascript(busy, null));
+            }
             else in.runOnMainSync(() -> SystemClock.sleep(1500));
             SystemClock.sleep(3000);
             int found = 0;
