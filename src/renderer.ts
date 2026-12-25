@@ -164,6 +164,12 @@ const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v
 
 type SpriteKind = "normal" | "bright" | "dim";
 
+export interface FrameRect {
+  y: number;
+  w: number;
+  h: number;
+}
+
 interface TextOpts {
   align?: "left" | "center" | "right";
   spacing?: number; // px between glyphs
@@ -208,6 +214,12 @@ export class BoardRenderer {
     this.#sprites.clear();
   }
 
+  /** The part of the canvas that shows the match, without the strips under header and dock; in device pixels. */
+  get frameRect(): FrameRect {
+    const { top, bottom } = this.#insets;
+    return { y: Math.round(top * this.#dpr), w: this.canvas.width, h: Math.round((this.#h - top - bottom) * this.#dpr) };
+  }
+
   setBackground(img: HTMLImageElement | null) {
     this.#userBg = img;
     this.#backdrop = null;
@@ -234,7 +246,7 @@ export class BoardRenderer {
 
     // One shared cell size, both boards packed around the center like the official client
     const cellsW = compact ? 10 + RAIL + 0.2 : 20.9;
-    const gapCells = compact ? 0.55 : 0.9;
+    let gapCells = compact ? 0.55 : 0.9;
     const keys = settings.showKeys ? 1.5 : 0;
     // buffer 2.3 + well 20 + name plate 1.3 (+ strip and stats when compact)
     const cellsH = (compact ? 3.5 + 2.4 + VISIBLE + 1.3 + (settings.showStats ? 2.5 : 0) : 2.3 + VISIBLE + 1.3) + keys;
@@ -242,18 +254,23 @@ export class BoardRenderer {
     const raw = Math.min((W - 10) / (cellsW * n + gapCells * (n - 1)), areaH / cellsH, 34);
     const cell = Math.max(6, Math.floor(raw * step) / step);
 
+    // Of the room left at the sides of a wide, low screen a little goes between the boards
+    if (!compact && n === 2) gapCells = clamp((W - 10) / cell - 2 * cellsW - 8, gapCells, 2.2);
+
     const groupW = (cellsW * n + gapCells * (n - 1)) * cell;
     const slackY = Math.max(0, areaH - cellsH * cell);
+    // The names of clears go under the boards, a little smaller when it is tight there
+    const words = compact && slackY > 4 * cell ? Math.min(0.92, slackY / cell / 5.6) : 0;
     const x0 = (W - groupW) / 2;
-    const y0 = top + (compact ? Math.min(slackY * 0.35, cell * 2) : slackY / 2);
+    const y0 = top + (compact ? Math.min(slackY * 0.35, cell * 2, words ? Math.max(0, slackY - 5.2 * cell) : Infinity) : slackY / 2);
 
     const anchors = slots.map((s, i) => {
       const x = Math.round(x0 + i * (cellsW + gapCells) * cell);
       ctx.save();
       this.#applyKnockout(s, x + (cellsW * cell) / 2, y0 + 12 * cell, cell);
       const a = compact
-        ? this.#slotCompact(s, x, Math.round(y0), cell, settings, frame, slackY)
-        : this.#slotFull(s, x, Math.round(y0), cell, settings, frame);
+        ? this.#slotCompact(s, x, Math.round(y0), cell, settings, frame, words)
+        : this.#slotFull(s, x, Math.round(y0), cell, settings, frame, i ? gapCells * cell : x - 4);
       ctx.restore();
       return a;
     });
@@ -391,7 +408,8 @@ export class BoardRenderer {
     return dy;
   }
 
-  #slotFull(s: PlayerCanvasSlot, x: number, y: number, c: number, set: RenderSettings, frame: number): SlotAnchor {
+  /** `free`: how far the texts left of the board may reach beyond it, to the screen's edge or the other board. */
+  #slotFull(s: PlayerCanvasSlot, x: number, y: number, c: number, set: RenderSettings, frame: number, free: number): SlotAnchor {
     const danger = this.isDanger(s.sim);
     const col = danger ? DANGER : WHITE;
     const wing = 5.12 * c;
@@ -414,8 +432,9 @@ export class BoardRenderer {
     if (hudOf(s).name) this.#namePlate(s.label, boardX, wellY + 20.35 * c, 10 * c, c, danger ? DANGER : WHITE);
 
     const left = wellX - 0.32 * c;
-    this.#callout(s.sim, left, wellY + 6.9 * c, c, frame, "right");
-    if (set.showStats) this.#sideStats(s, left, nextX + 0.35 * c, wellY, c, col, set.moreStats);
+    const room = left - x + free;
+    this.#callout(s.sim, left, wellY + 6.9 * c, c, frame, "right", { room });
+    if (set.showStats) this.#sideStats(s, left, room, nextX + 0.35 * c, wellY, c, col, set.moreStats);
     this.#boardNumbers(s.sim, boardX, wellY, c, frame);
     if (set.showKeys) this.#keys(s.sim, boardX, wellY + 21.75 * c, 10 * c, 1.2 * c, frame);
     return { boardX, boardTopY: wellY, boardH: 20 * c, railX, cell: c };
@@ -428,7 +447,7 @@ export class BoardRenderer {
     c: number,
     set: RenderSettings,
     frame: number,
-    slackY: number
+    words: number // size of the callouts below the board, 0 = no room there
   ): SlotAnchor {
     const danger = this.isDanger(s.sim);
     const col = danger ? DANGER : WHITE;
@@ -460,8 +479,8 @@ export class BoardRenderer {
       cy += 2.5 * c;
     }
     // Callouts sit under the board when the phone is tall enough; otherwise over the top rows.
-    if (slackY > 7 * c) this.#callout(s.sim, x + w / 2, cy + 2.1 * c, c * 0.92, frame, "center");
-    else this.#callout(s.sim, boardX + 5 * c, wellY + 4.4 * c, c * 0.92, frame, "center", true);
+    if (words) this.#callout(s.sim, x + w / 2, cy + 2.3 * words * c, words * c, frame, "center");
+    else this.#callout(s.sim, boardX + 5 * c, wellY + 4.4 * c, c * 0.92, frame, "center", { outlined: true });
     this.#boardNumbers(s.sim, boardX, wellY, c, frame);
     return { boardX, boardTopY: wellY, boardH: 20 * c, railX: x, cell: c };
   }
@@ -836,7 +855,9 @@ export class BoardRenderer {
     return w;
   }
 
-  #bigSmall(big: string, small: string, x: number, y: number, c: number, col: string, align: "left" | "right") {
+  #bigSmall(big: string, small: string, x: number, y: number, c: number, col: string, align: "left" | "right", room = Infinity) {
+    const wide = this.#measure(big, 1.32 * c, 0.02 * c) + this.#measure(small, 0.84 * c, 0.02 * c) + 0.06 * c;
+    c *= Math.min(1, room / wide); // smaller rather than cut off
     const bs = 1.32 * c;
     const ss = 0.84 * c;
     const sp = 0.02 * c;
@@ -860,13 +881,13 @@ export class BoardRenderer {
     return hud.left.filter((k) => rows[k]).map((k) => rows[k]()).reverse();
   }
 
-  #sideStats(s: PlayerCanvasSlot, rightX: number, sideX: number, wellY: number, c: number, col: string, more: boolean) {
+  #sideStats(s: PlayerCanvasSlot, rightX: number, room: number, sideX: number, wellY: number, c: number, col: string, more: boolean) {
     const hud = hudOf(s);
     const rows = this.#statRows(s, hud);
     rows.forEach((r, i) => {
       const y = wellY + (19.75 - (rows.length - 1 - i) * 2.33) * c;
       this.#text(r.label, rightX, y - 1.22 * c, 0.68 * c, col, { align: "right", weight: 0.04, spacing: 0.05 * c });
-      this.#bigSmall(r.big, r.small, rightX, y, c, col, "right");
+      this.#bigSmall(r.big, r.small, rightX, y, c, col, "right", room);
     });
     const st = s.sim.getLiveStats();
     const line = (t: string, y: number, spacing = 0.03) => this.#text(t, sideX, wellY + y * c, 0.68 * c, col, { weight: 0.04, spacing: spacing * c });
@@ -915,7 +936,7 @@ export class BoardRenderer {
     c: number,
     frame: number,
     align: "right" | "center",
-    outlined = false
+    { room = Infinity, outlined = false } = {}
   ) {
     const co = sim.callout;
     if (!co) return;
@@ -923,14 +944,11 @@ export class BoardRenderer {
     if (dt < 0 || dt > co.ttl) return;
     const p = dt / co.ttl;
     const ctx = this.ctx;
-    // On a narrow screen the words get smaller and drift less, rather than run off its edge
-    let drift = 0.45;
-    if (align === "right" && co.clear) {
-      const wide = (spread: number) => this.#measure(co.clear, 1.55 * c, (0.13 + spread) * c);
-      const room = x - 4;
-      if (wide(0) > room) c *= room / wide(0);
-      drift = clamp((room - wide(0)) / (co.clear.length * c), 0, drift);
-    }
+    // Without room the words get smaller and drift less, rather than run off the screen or over the other board
+    const lines: [string, number, number][] = [[co.clear, 1.55, 0], [co.spin, 0.86, co.mini ? 1.7 : 0], [co.b2b > 0 ? `B2B ×${co.b2b}` : "", 0.86, 0]];
+    const wide = Math.max(...lines.map(([t, size, more]) => this.#measure(t, size * c, 0.13 * c) + more * c));
+    c *= Math.min(1, room / Math.max(1, wide));
+    const drift = clamp((room - wide) / (Math.max(1, ...lines.map(([t]) => t.length)) * c), 0, 0.45);
     ctx.save();
     ctx.globalAlpha *= clamp((1 - p) / 0.5, 0, 1);
     const o = (sp: number, weight: number): TextOpts => ({
