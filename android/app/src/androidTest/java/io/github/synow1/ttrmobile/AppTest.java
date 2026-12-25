@@ -206,6 +206,12 @@ public class AppTest {
         in.runOnMainSync(app::leave);
         openPlay(false);
         assertFalse("asked again", app.menu.close());
+        // The menu loads the game anew without a detour
+        js(app.game, "window.mark=1");
+        in.runOnMainSync(app::back);
+        shot("menu_first");
+        in.runOnMainSync(() -> assertTrue(tapText(app.play, "테트리오 새로고침")));
+        until(app.game, "window.log&&!window.mark", 20);
     }
 
     /** The layout for two thumbs. */

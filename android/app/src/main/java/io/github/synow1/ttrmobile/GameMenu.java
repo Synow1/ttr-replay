@@ -189,6 +189,10 @@ final class GameMenu {
             redo();
         }));
         (wide ? left : both).addView(line());
+        left.addView(row("테트리오 새로고침", null, v -> {
+            close();
+            app.reload();
+        }));
         left.addView(row("← 사이트로 나가기", null, v -> app.leave()));
         if (wide) right.addView(line());
         right.addView(row("문제 해결", null, v -> show(this::repairs)));
@@ -233,10 +237,6 @@ final class GameMenu {
     private View repairs() {
         LinearLayout list = list();
         list.addView(row("← 메뉴", null, v -> show(this::menu)));
-        list.addView(row("테트리오 새로고침", null, v -> {
-            close();
-            app.reload();
-        }));
         int stood = app.stalls.all().size();
         list.addView(row("멈춤 기록", stood > 0 ? stood + "번" : "없음", v -> show(this::stalls)));
         list.addView(row("멈춤 원인 찾기", app.stalls.probe.on() ? "켜짐" : "꺼짐", v -> {
