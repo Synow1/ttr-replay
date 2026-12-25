@@ -31,7 +31,7 @@ import java.util.Map;
 /**
  * Writes down when the game stood still while it was being played, and whose fault it was: this app's own thread, or
  * TETR.IO's page, which is asked now and then for its next picture. Nothing is put into the page for it.
- * What the page fetched from elsewhere (advertisements, mostly) just before is written down too; it is only watched, never stopped.
+ * What the page fetched from elsewhere (advertisements, mostly) just before is written down too, whether it was let through or not.
  */
 final class Stalls {
     private static final int STEP = 250, LONG = 400, PLAYING = 4000, KEEP = 100, BEFORE = 3000;

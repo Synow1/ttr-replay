@@ -786,6 +786,24 @@ public class AppTest {
         assertFalse(app.quiet());
     }
 
+    /** Advertisements come as always until the player has them kept out in the menu; then their servers hear nothing, and others still do. */
+    @Test
+    public void adverts() throws Exception {
+        assertFalse(app.plain());
+        openPlay(false);
+        in.runOnMainSync(app::back);
+        shot("menu_ads");
+        in.runOnMainSync(() -> assertTrue(tapText(app.play, "광고 막기")));
+        assertTrue(app.plain());
+        in.runOnMainSync(() -> assertTrue(tapText(app.play, "테트리오 새로고침")));
+        SystemClock.sleep(3000);
+        in.runOnMainSync(() -> app.game.evaluateJavascript("window.got=[];"
+            + "for(const [n,h] of [['a','a.pub.network'],['b','securepubads.g.doubleclick.net'],['c','notpub.network.invalid']]){"
+            + "const s=document.createElement('script');s.src='https://'+h+'/x.js';s.onload=()=>got.push(n);s.onerror=()=>got.push(n+' none');document.head.append(s)}", null));
+        SystemClock.sleep(4000);
+        assertEquals("\"a,b,c none\"", js(app.game, "got.sort().join()"));
+    }
+
     /** Pressing Space shows nothing, for the board lies under it; where buttons show only when pressed it is never there. */
     @Test
     public void space() throws Exception {
@@ -1148,6 +1166,13 @@ public class AppTest {
         in.runOnMainSync(() -> app.play(null));
         SystemClock.sleep(30000);
         shot("real_wide");
+        String hosts = "[...new Set(performance.getEntriesByType('resource').map(e=>new URL(e.name).host))].join(' ')";
+        Log.i("TTRTEST", "hosts: " + js(app.game, hosts));
+        app.prefs.edit().putBoolean("plain", true).commit();
+        in.runOnMainSync(app::reload);
+        SystemClock.sleep(30000);
+        shot("real_plain");
+        Log.i("TTRTEST", "hosts without ads: " + js(app.game, hosts));
         Log.i("TTRTEST", "real: " + js(app.game, "document.title+' '+location.href+' '+innerWidth+'x'+innerHeight"));
         app.prefs.edit().putBoolean("tall", true).commit();
         in.runOnMainSync(app::applyWindow);

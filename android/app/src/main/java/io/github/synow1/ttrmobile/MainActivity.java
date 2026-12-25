@@ -454,8 +454,24 @@ public final class MainActivity extends Activity {
     private static final String COUNTER = "moon.kagari.moe";
     private volatile boolean quiet; // the counter is kept out; read from a thread of the WebView's own
 
+    // TETR.IO's advertisements all come through Freestar (pub.network), which then calls on the others
+    private static final String[] ADS = {"pub.network", "primis.tech", "doubleclick.net", "googlesyndication.com", "googletagservices.com", "amazon-adsystem.com"};
+    private volatile boolean plain; // no advertisements
+
     boolean quiet() {
         return prefs.getBoolean("quiet", true);
+    }
+
+    /** Only if the player wants it so: they are what TETR.IO lives on. */
+    boolean plain() {
+        return prefs.getBoolean("plain", false);
+    }
+
+    private boolean unwanted(String host) {
+        if (host == null) return false;
+        if (quiet && host.equals(COUNTER)) return true;
+        if (plain) for (String ad : ADS) if (host.equals(ad) || host.endsWith("." + ad)) return true;
+        return false;
     }
 
     /** An empty answer, as if from the server: nothing is sent and the page sees no error to repeat. */
@@ -472,6 +488,7 @@ public final class MainActivity extends Activity {
 
     private void openGame(String url) {
         quiet = quiet();
+        plain = plain();
         game = web(this);
         WebSettings s = game.getSettings();
         s.setMediaPlaybackRequiresUserGesture(false);
@@ -499,7 +516,7 @@ public final class MainActivity extends Activity {
             @Override
             public WebResourceResponse shouldInterceptRequest(WebView w, WebResourceRequest r) {
                 stalls.fetching(r.getUrl().getHost());
-                return quiet && COUNTER.equals(r.getUrl().getHost()) ? nothing(r) : null; // everything else loads as it would
+                return unwanted(r.getUrl().getHost()) ? nothing(r) : null; // everything else loads as it would
             }
 
             @Override
@@ -533,6 +550,7 @@ public final class MainActivity extends Activity {
 
     void reload() {
         quiet = quiet();
+        plain = plain();
         game.reload();
     }
 

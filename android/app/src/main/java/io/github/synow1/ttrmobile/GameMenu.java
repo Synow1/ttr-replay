@@ -195,6 +195,11 @@ final class GameMenu {
         }));
         left.addView(row("← 사이트로 나가기", null, v -> app.leave()));
         if (wide) right.addView(line());
+        right.addView(row("광고 막기", app.plain() ? "켜짐" : "꺼짐", v -> {
+            app.prefs.edit().putBoolean("plain", !app.plain()).apply();
+            say("테트리오 새로고침을 누르면 바뀌어요");
+            redo();
+        }));
         right.addView(row("문제 해결", null, v -> show(this::repairs)));
         return both;
     }
