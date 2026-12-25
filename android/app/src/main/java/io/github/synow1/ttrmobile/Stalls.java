@@ -11,6 +11,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.PowerManager;
 import android.os.SystemClock;
+import android.view.Display;
 import android.webkit.WebView;
 
 import org.json.JSONArray;
@@ -64,6 +65,7 @@ final class Stalls {
         if (on) return;
         on = true;
         asked = 0;
+        question++; // an answer from before the pause is none of this stretch's
         since = SystemClock.uptimeMillis();
         synchronized (fetched) {
             often.clear();
@@ -150,7 +152,7 @@ final class Stalls {
         if (app.pad == null || SystemClock.uptimeMillis() - ms - app.pad.pressed > PLAYING) return; // nobody was playing
         List<JSONObject> l = all();
         try {
-            JSONObject o = new JSONObject().put("at", System.currentTimeMillis()).put("who", who).put("ms", ms).put("quiet", app.quiet()).put("key", (SystemClock.uptimeMillis() - ms - app.pad.pressed) / 1000.0);
+            JSONObject o = new JSONObject().put("at", System.currentTimeMillis()).put("who", who).put("ms", ms).put("quiet", app.quiet()).put("hz", hz()).put("key", (SystemClock.uptimeMillis() - ms - app.pad.pressed) / 1000.0);
             if (Build.VERSION.SDK_INT >= 29) o.put("heat", ((PowerManager) app.getSystemService(Context.POWER_SERVICE)).getCurrentThermalStatus());
             ActivityManager.MemoryInfo m = new ActivityManager.MemoryInfo();
             ((ActivityManager) app.getSystemService(Context.ACTIVITY_SERVICE)).getMemoryInfo(m);
@@ -182,6 +184,11 @@ final class Stalls {
         kept().edit().remove("stalls").apply();
     }
 
+    private int hz() {
+        Display d = app.pad.getDisplay();
+        return d == null ? 0 : Math.round(d.getRefreshRate());
+    }
+
     /** What they have in common. For reading (`plain`) it says first whose fault most were and leaves out what never was; a copy keeps every number. */
     String summary(boolean plain) {
         int page = 0, own = 0, hot = 0, low = 0, out = 0, plug = 0;
@@ -193,7 +200,7 @@ final class Stalls {
             if (o.optInt("out") > 0) out++;
             if (o.optBoolean("plug")) plug++;
         }
-        int hz = Math.round(app.pad.getDisplay().getRefreshRate());
+        int hz = hz();
         if (!plain) return "테트리오 " + page + "번 · 앱 " + own + "번\n직전에 광고 같은 바깥 요청 " + out + "번 · 충전 중 " + plug + "번\n폰이 뜨거울 때 " + hot + "번 · 메모리 부족할 때 " + low + "번 · 화면 " + hz + "Hz";
         int all = page + own;
         return (page == own ? "테트리오 " + page + "번, 앱 " + own + "번" : (page > own ? "대부분 테트리오 페이지가" : "대부분 앱 쪽이") + " 멈췄어요 (" + all + "번 중 " + Math.max(page, own) + "번)")
@@ -207,7 +214,7 @@ final class Stalls {
         int heat = o.optInt("heat", -1);
         return new SimpleDateFormat("M/d HH:mm:ss", Locale.KOREA).format(new Date(o.optLong("at"))) + "  " + (o.optString("who").equals("page") ? "테트리오" : "앱")
             + String.format(Locale.KOREA, " %.1f초", o.optLong("ms") / 1000.0)
-            + (heat < 0 ? "" : " · " + (plain ? HEAT[Math.min(3, heat)] : "발열 " + heat)) + " · 남은 메모리 " + o.optLong("free") + "MB" + (o.optBoolean("low") ? " (부족)" : "")
+            + (heat < 0 ? "" : " · " + (plain ? HEAT[Math.min(3, heat)] : "발열 " + heat)) + (o.optInt("hz") > 0 ? " · " + o.optInt("hz") + "Hz" : "") + " · 남은 메모리 " + o.optLong("free") + "MB" + (o.optBoolean("low") ? " (부족)" : "")
             + (o.has("min") ? " · " + o.optInt("min") + "분째" : "") + (o.has("temp") ? " · 배터리 " + o.optDouble("temp") + "도" + (o.optBoolean("plug") ? " 충전 중" : "") : "")
             + (!o.has("key") ? "" : o.optDouble("key") < 0 ? " · 멈춘 중에도 침" : String.format(Locale.KOREA, " · 마지막 입력 %.1f초 전", o.optDouble("key")))
             + (o.has("round") ? " · R 누르고 " + o.optInt("round") + "초" : "") + hosts(o, plain)

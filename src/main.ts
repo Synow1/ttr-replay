@@ -53,7 +53,7 @@ import { MatchIntro } from "./intro";
 import { me } from "./me";
 import { fillPace, fillStandings, firstTo, modeKorean, modeName, overviewHtml } from "./overview";
 import { MatchReport, reportTabs, type ReportTab } from "./report";
-import { canShare, saveFile } from "./savefile";
+import { canShare, saveFile, shareFile } from "./savefile";
 import { importSkin, loadSavedSkin, type CustomSkin } from "./skin";
 import { loadBundledPack, loadSavedPack, readPackFiles, savePack } from "./soundpack";
 
@@ -2084,8 +2084,12 @@ class ReplayViewerApp {
       await this.#save(this.#clipFile.name, this.#clipFile);
       saveClip.disabled = false;
     });
-    document.getElementById("btnClipShare")!.addEventListener("click", () => {
-      if (this.#clipFile) navigator.share({ files: [this.#clipFile] }).catch(() => {});
+    const share = document.getElementById("btnClipShare") as HTMLButtonElement;
+    share.addEventListener("click", async () => {
+      if (!this.#clipFile) return;
+      share.disabled = true;
+      if (!(await shareFile(this.#clipFile))) this.#toast("공유하지 못했어요");
+      share.disabled = false;
     });
     document.getElementById("sortRow")!.addEventListener("click", (e) => {
       const key = (e.target as HTMLElement).closest<HTMLElement>("[data-sort]")?.dataset.sort as SortKey | undefined;

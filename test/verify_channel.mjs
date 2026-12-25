@@ -58,7 +58,7 @@ for (let x = 0, l = 0; x < 1e9; x = x * 1.5 + 100) assert.ok(level(x) >= l && (l
 globalThis.window = globalThis;
 globalThis.document ??= {};
 const out = await esbuild.build({
-  stdin: { contents: 'export * from "./src/channel/format"; export { topShare, stat, loadRuns, loadProfile } from "./src/channel/data"; export { winChance } from "./src/channel/pages"; export { estimatedPlace } from "./src/directory";', resolveDir: root },
+  stdin: { contents: 'export * from "./src/channel/format"; export { topShare, stat, loadRuns, loadProfile } from "./src/channel/data"; export { winChance } from "./src/channel/pages"; export { estimatedPlace, searchDirectory } from "./src/directory";', resolveDir: root },
   bundle: true, format: "esm", write: false, logLevel: "error"
 });
 const m = await import(`data:text/javascript;base64,${Buffer.from(out.outputFiles[0].text).toString("base64")}`);
@@ -107,4 +107,14 @@ const stages = [];
 const got = await m.loadProfile("someone", (x) => stages.push([...x.missing].join()));
 assert.deepEqual([[...got.failed], got.lost, got.busy, got.p.league.tr], [["recent"], true, false, p.league.tr]);
 assert.deepEqual(stages, ["sum,recent,flow,pbs,news", "recent,flow,pbs,news", "flow,pbs,news", "pbs,news", "news"]);
+// The dates of the matches found carry no year: on 3 January those of December are the older ones
+{
+  const now = Date.now;
+  Date.now = () => Date.UTC(2027, 0, 3);
+  const tl = ["12-30", "01-02", "12-31", "01-01"].map((d) => ["r" + d, d, "other", 7, 0, 1, 1, 1]);
+  const found = m.searchDirectory({ players: [{ u: "someone", tl }] }, "someone").matches.map((x) => x.date).join();
+  Date.now = now;
+  assert.equal(found, "01-02,01-01,12-31,12-30");
+}
+
 console.log("channel: records, profiles, levels, formats, win chance, estimated places, lookups OK");

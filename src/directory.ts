@@ -200,8 +200,10 @@ export function searchDirectory(
     }
   }
 
-  // Sort matches newest first (MM-DD desc; handle Dec/Jan naturally enough for recent feed)
-  matches.sort((a, b) => b.date.localeCompare(a.date));
+  // Newest first. The dates are MM-DD: one later than today (the day ahead is for time zones) is last year's.
+  const today = new Date(Date.now() + 86400_000).toISOString().slice(5, 10);
+  const when = (d: string) => (d > today ? "0" : "1") + d;
+  matches.sort((a, b) => when(b.date).localeCompare(when(a.date)));
 
   return {
     players: [...exact, ...prefix, ...partial],
@@ -243,7 +245,7 @@ export async function fetchLiveUserViaProxy(rawUsername: string): Promise<Direct
   if (tlRes?.success && Array.isArray(tlRes.data?.entries)) {
     for (const e of tlRes.data.entries) {
       const lb = e.results?.leaderboard;
-      if (!Array.isArray(lb) || lb.length !== 2 || !e.replayid) continue;
+      if (!Array.isArray(lb) || lb.length !== 2 || !e.replayid || e.stub) continue; // a stub's replay is gone
       const me = lb.find((x: any) => x.id === uid) || lb[0];
       const opp = lb.find((x: any) => x.id !== uid) || lb[1];
       tl.push([
@@ -260,7 +262,7 @@ export async function fetchLiveUserViaProxy(rawUsername: string): Promise<Direct
   }
 
   let s40: Directory40L | null = null;
-  if (s40Res?.success && s40Res.data?.entries?.[0]?.replayid) {
+  if (s40Res?.success && s40Res.data?.entries?.[0]?.replayid && !s40Res.data.entries[0].stub) {
     const e = s40Res.data.entries[0];
     s40 = [
       e.replayid,

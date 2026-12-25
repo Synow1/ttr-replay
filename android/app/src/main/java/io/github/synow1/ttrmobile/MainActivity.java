@@ -11,6 +11,7 @@ import android.graphics.Insets;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.PowerManager;
 import android.os.SystemClock;
 import android.view.Display;
 import android.view.InputDevice;
@@ -85,6 +86,7 @@ public final class MainActivity extends Activity {
             return Build.VERSION.SDK_INT >= 30 ? WindowInsets.CONSUMED : in.consumeSystemWindowInsets();
         });
         if (Build.VERSION.SDK_INT >= 33) getOnBackInvokedDispatcher().registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::back);
+        if (Build.VERSION.SDK_INT >= 29) getSystemService(PowerManager.class).addThermalStatusListener(warmth = this::warmed);
         // Android may have ended the app in the background: it comes back where it was
         String at = saved == null ? null : saved.getString("at");
         boolean fresh = saved == null && (getIntent().getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) == 0;
@@ -175,16 +177,28 @@ public final class MainActivity extends Activity {
         else if (playing()) turn = prefs.getBoolean("tall", false) ? ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT : ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE;
         setRequestedOrientation(turn);
         WindowManager.LayoutParams a = getWindow().getAttributes();
-        float hz = playing() ? fastest() : 0;
+        float hz = playing() ? hot ? 60 : fastest() : 0;
         if (a.preferredRefreshRate != hz) {
             a.preferredRefreshRate = hz;
             getWindow().setAttributes(a);
+            if (Build.VERSION.SDK_INT >= 35 && game != null && hz > 0) game.setRequestedFrameRate(hz);
         }
         String at = site == null ? null : site.getUrl();
         boolean awake = whole || (at != null && at.contains("watch.html"));
         if (awake) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         root.requestApplyInsets();
+    }
+
+    private boolean hot;
+    private PowerManager.OnThermalStatusChangedListener warmth;
+
+    /** A phone that slows itself down against the heat stutters: fewer pictures a second then, until it is cool again. */
+    private void warmed(int status) {
+        boolean now = status >= PowerManager.THERMAL_STATUS_MODERATE || hot && status > PowerManager.THERMAL_STATUS_NONE;
+        if (now == hot) return;
+        hot = now;
+        applyWindow();
     }
 
     /** From Android 15 on, a game gets 60 pictures a second unless it asks for what the screen can do. */
@@ -451,7 +465,7 @@ public final class MainActivity extends Activity {
         s.setMediaPlaybackRequiresUserGesture(false);
         CookieManager.getInstance().setAcceptThirdPartyCookies(game, true);
         zoom();
-        if (Build.VERSION.SDK_INT >= 35) game.setRequestedFrameRate(fastest());
+        if (Build.VERSION.SDK_INT >= 35) game.setRequestedFrameRate(hot ? 60 : fastest());
         // What the page makes itself (blob:, data:) could only be read by code put into it
         game.setDownloadListener((from, agent, disposition, mime, size) -> {
             if (from.startsWith("https:")) outside(Uri.parse(from));
@@ -651,6 +665,7 @@ public final class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        if (Build.VERSION.SDK_INT >= 29) getSystemService(PowerManager.class).removeThermalStatusListener(warmth);
         if (now == this) now = null;
         root.removeAllViews();
         site.destroy();

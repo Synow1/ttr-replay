@@ -25,5 +25,17 @@ export async function saveFile(name: string, data: Blob): Promise<string> {
 
 /** True if this device can hand the file to another app. */
 export function canShare(file: File): boolean {
+  if (APP) return !!APP.share; // a web view has no sharing of its own
   return !BUNDLED && typeof navigator.canShare === "function" && navigator.canShare({ files: [file] });
+}
+
+let inPhone: File | null = null; // what the app offered last
+
+/** Hands the file to another app. From the app that needs it saved first; a second time it is not saved again. */
+export async function shareFile(file: File): Promise<boolean> {
+  if (!APP) return navigator.share({ files: [file] }).then(() => true, () => true); // thought better of: nothing to say
+  if (inPhone !== file && !(await saveInApp(APP, file.name, file))) return false;
+  inPhone = file;
+  APP.share!();
+  return true;
 }
