@@ -1,7 +1,7 @@
 import { derived, numbersFor } from "./analysis";
 import { countryToFlag, getAvatarUrl, getRankStyle } from "./directory";
 import { duelRows, esc, type DuelRow } from "./duel";
-import type { ParsedReplay, ReplayUser } from "./engine";
+import { clock, type ParsedReplay, type ReplayUser } from "./engine";
 import { BUNDLED } from "./presets";
 import { standingOf, type Standing } from "./standing";
 
@@ -26,12 +26,6 @@ export const picture = (p: ReplayUser) =>
   BUNDLED || p.id === "solo" ? "" : `<span class="face"><img src="${esc(getAvatarUrl(p))}" alt="" decoding="async" data-who="${esc(p.id)}" /></span>`;
 export const trText = (s: Standing) => Math.round(s.tr).toLocaleString();
 
-const time = (ms: number, digits = 0) => {
-  const s = ms / 1000;
-  const m = Math.floor(s / 60);
-  const sec = (s - m * 60).toFixed(digits).padStart(digits ? digits + 3 : 2, "0");
-  return `${m}:${sec}`;
-};
 
 const when = (ts: string) => {
   const d = new Date(ts);
@@ -46,7 +40,7 @@ function head(r: ParsedReplay): string {
 function player(p: ReplayUser, i: number, link: boolean): string {
   const name = `${countryToFlag(p.country)} ${esc(p.username)}`;
   return `<div class="ov-player p${i + 1}" data-id="${esc(p.id)}">${picture(p)}
-    ${link && p.id !== "solo" ? `<a href="./#/u/${encodeURIComponent(p.username)}">${name}</a>` : `<strong>${name}</strong>`}
+    ${link && p.id !== "solo" ? `<a href="./#/u/${encodeURIComponent(p.username)}">${name} ›</a>` : `<strong>${name}</strong>`}
     <span class="ov-stand num"></span><span class="ov-now num"></span></div>`;
 }
 
@@ -69,7 +63,7 @@ export function overviewHtml(r: ParsedReplay, slots: number[], link: boolean): s
       ["쿼드", `${n.clears.quads || 0}`],
       ["최대 B2B", `${n.b2b}`]
     ];
-    return `${head(r)}<div class="ov-solo">${player(who[0], 0, link)}<b class="ov-time num">${time(n.sec * 1000, 3)}</b></div>
+    return `${head(r)}<div class="ov-solo">${player(who[0], 0, link)}<b class="ov-time num">${clock(n.sec).join("")}</b></div>
       <div class="ov-cells">${cells.map(([k, v]) => `<div><small>${k}</small><b class="num">${v}</b></div>`).join("")}</div>`;
   }
 
@@ -81,7 +75,7 @@ export function overviewHtml(r: ParsedReplay, slots: number[], link: boolean): s
       const side = (s: typeof a, i: number) =>
         `<span class="ov-side ${won === i ? "won" : ""} num"><b>${s ? s.pps.toFixed(2) : "—"}</b><small>${s ? `${s.apm.toFixed(0)} · ${s.vs.toFixed(0)}` : ""}</small></span>`;
       return `<button class="ov-round w${won + 1}" data-round="${k}" aria-label="${k + 1}라운드부터 보기${won >= 0 ? `, ${esc(who[won].username)} 승` : ""}">
-        ${side(a, 0)}<span class="ov-mid num"><b>${k + 1}</b><i><u style="width:${((rd.maxFrame / longest) * 100).toFixed(0)}%"></u></i><small>${time((rd.maxFrame / 60) * 1000)}</small></span>${side(b, 1)}</button>`;
+        ${side(a, 0)}<span class="ov-mid num"><b>${k + 1}</b><i><u style="width:${((rd.maxFrame / longest) * 100).toFixed(0)}%"></u></i><small>${clock(rd.maxFrame / 60)[0]}</small></span>${side(b, 1)}</button>`;
     })
     .join("");
   const [w1, w2] = who.map((p) => p.wins);
@@ -96,6 +90,7 @@ export function overviewHtml(r: ParsedReplay, slots: number[], link: boolean): s
       row("APP", 3, (i) => ratio[i]?.app),
       row("DS/S", 3, (i) => ratio[i]?.dss)
     ])}</section>
+    ${link ? `<a class="btn ov-compare" href="./#/vs/${who.map((p) => encodeURIComponent(p.username)).join("/")}">두 유저 비교</a>` : ""}
     <div><div class="section-label">라운드 <small>누르면 거기부터 봐요 · PPS, APM · VS</small></div><div class="ov-rounds">${rounds}</div></div>`;
 }
 

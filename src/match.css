@@ -1,4 +1,8 @@
 /* Match overview */
+/* About as tall as it will be, so the sheet does not jump when the match arrives */
+.ov-wait { display: grid; place-items: center; min-height: 60dvh; color: var(--muted); font-size: 13px; }
+.ov-tools { display: flex; gap: 8px; }
+.ov-compare { flex: none; height: 40px; text-decoration: none; }
 .ov-mode {
   display: flex;
   justify-content: space-between;
@@ -73,7 +77,6 @@
 
 .ov-go { flex: none; display: flex; gap: 8px; padding: 10px 14px calc(12px + env(safe-area-inset-bottom)); border-top: 1px solid var(--border); }
 .ov-go .btn { height: 46px; font-size: 14px; text-decoration: none; }
-.ov-go .btn.hidden { display: none; }
 .ov-go .btn.primary { flex: 1; border: 0; background: var(--accent-strong); color: #140a02; font-size: 16px; }
 .ov-go .btn.primary:hover { background: var(--accent); }
 .ov-go .btn.primary:disabled { opacity: 0.45; }

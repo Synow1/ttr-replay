@@ -1,6 +1,6 @@
 import { derived } from "./analysis";
 import type { Mino } from "@haelp/teto/engine";
-import type { PlayerSimulator, ReplayKey } from "./engine";
+import { clock, type PlayerSimulator, type ReplayKey } from "./engine";
 import { EDGE, type CustomSkin } from "./skin";
 
 // full   = official replay layout: HOLD left, NEXT right, stats beside the well, name plate below
@@ -20,6 +20,8 @@ export interface RenderSettings {
   showAttackBeams: boolean;
   showOverview: boolean; // the match overview before playing
   showIntro: boolean; // the players come in before the first round
+  autoNext: boolean; // the next round follows by itself
+  speed: number; // 1 or 2: what a match starts at
 }
 
 export const DEFAULT_RENDER_SETTINGS: RenderSettings = {
@@ -33,7 +35,9 @@ export const DEFAULT_RENDER_SETTINGS: RenderSettings = {
   boardBounce: true,
   showAttackBeams: true,
   showOverview: true,
-  showIntro: true
+  showIntro: true,
+  autoNext: true,
+  speed: 1
 };
 
 export interface PlayerCanvasSlot {
@@ -845,12 +849,9 @@ export class BoardRenderer {
 
   #statRows(s: PlayerCanvasSlot, hud: Hud): { label: string; big: string; small: string }[] {
     const st = s.sim.getLiveStats();
-    const total = Math.min(s.sim.currentFrame, s.sim.data.stopFrame) / 60;
-    const sec = total % 60;
     const row = (label: string, big: string, small: string) => ({ label, big, small });
     const rows: Record<string, () => { label: string; big: string; small: string }> = {
-      stopwatch: () =>
-        row("TIME", `${Math.floor(total / 60)}:${String(Math.floor(sec)).padStart(2, "0")}`, `.${String(Math.floor((sec % 1) * 1000)).padStart(3, "0")}`),
+      stopwatch: () => row("TIME", ...clock(s.sim.seconds)),
       pieces: () => row("PIECES", `${st.pieces}`, `, ${st.pps.toFixed(2)}/S`),
       attack: () => row("ATTACK", `${st.attack}`, `, ${st.apm.toFixed(2)}/M`),
       lines: () => row("LINES", `${st.lines}`, hud.lineGoal ? `/${hud.lineGoal}` : ""),
