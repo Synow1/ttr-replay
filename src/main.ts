@@ -1,6 +1,6 @@
 import { APP } from "./app";
 import { archivedReplayText, loadArchive, type ArchivedReplay } from "./archive";
-import { analyzeRound, derived, type Highlight } from "./analysis";
+import { analyzeRound, derived, numbersFor, type Highlight } from "./analysis";
 import { ReplayAudio } from "./audio";
 import { ClipRecorder } from "./clip";
 import {
@@ -22,6 +22,7 @@ import { clock, cue, NOT_A_REPLAY, parseReplayJSON, RoundRunner, type ParsedRepl
 import {
   BUNDLED,
   canPlay,
+  DEMO,
   extractReplayId,
   FEATURED_REPLAYS,
   fetchReplayById,
@@ -57,7 +58,6 @@ import { loadBundledPack, loadSavedPack, readPackFiles, savePack } from "./sound
 
 const KEPT_DAYS = 21; // TETR.IO deletes replays after a few weeks
 const COPY_DAYS = 9; // some already after this; a match opened from a copy is then played here
-const DEMO = "__offline_demo__";
 const IN_GAME = "▶ 테트리오로 보기";
 const HERE = "▶ 리플레이 보기";
 const officialUrl = (id: string) => `https://tetr.io/#R:${encodeURIComponent(id)}`;
@@ -330,7 +330,7 @@ class ReplayViewerApp {
   }
 
   async loadFromId(id: string) {
-    if (id !== DEMO && !canPlay(id)) {
+    if (!canPlay(id)) {
       this.#hideModals();
       this.#showNotBundled(id);
       return;
@@ -375,7 +375,7 @@ class ReplayViewerApp {
       {
         id: parsed.id,
         title: parsed.isMultiplayer ? `${a.username} vs ${b.username}` : `${a.username} · ${MODES[mode] || parsed.gamemode}`,
-        score: parsed.isMultiplayer ? `${a.wins} - ${b.wins}` : mode === "40l" ? clock(parsed.rounds[0].players[0].stats.finaltime / 1000).join("") : "",
+        score: parsed.isMultiplayer ? `${a.wins} - ${b.wins}` : mode === "40l" ? clock(numbersFor(parsed.rounds, a.id)!.sec).join("") : "",
         date: parsed.ts.slice(0, 10),
         ts: Date.now()
       },
@@ -1191,7 +1191,7 @@ class ReplayViewerApp {
     this.elLoading.classList.add("hidden");
     this.elErrorText.textContent = msg;
     this.elError.classList.remove("hidden");
-    if (!this.replay) this.elTitle.textContent = "리플레이를 못 열었어요";
+    if (!this.replay) this.elTitle.textContent = "못 열었어요";
     const retry = document.getElementById("btnErrorRetry")!;
     retry.classList.toggle("hidden", !id || !again);
     retry.onclick = () => void this.loadFromId(id);
@@ -1637,8 +1637,8 @@ class ReplayViewerApp {
           </div>
         </div>
         <div class="hint-card">
-          <div>• 닉네임 일부만 입력해도 <strong>TOP 100 · 한국 상위권 · ? 랭크 고수</strong>와 이들과 대전한 상대방 경기까지 바로 찾습니다.</div>
-          <div>• <span class="num">tetr.io/#R:...</span> 링크나 리플레이 ID를 검색창에 그대로 붙여넣고 엔터를 눌러도 바로 열립니다.</div>
+          <div>• 닉네임 일부만 입력해도 <strong>TOP 100 · 한국 상위권 · ? 랭크 고수</strong>와 그 상대들의 경기까지 바로 찾아요.</div>
+          <div>• <span class="num">tetr.io/#R:...</span> 링크나 리플레이 ID를 붙여 넣고 엔터를 눌러도 바로 열려요.</div>
         </div>
       `;
       outEl.querySelectorAll<HTMLButtonElement>(".quick-search-chip").forEach((btn) => {
@@ -1670,7 +1670,7 @@ class ReplayViewerApp {
     }
 
     if (!this.directory) {
-      statusEl.textContent = "색인 로딩 중…";
+      statusEl.textContent = "목록 불러오는 중…";
       outEl.innerHTML = "";
       return;
     }
@@ -1712,14 +1712,14 @@ class ReplayViewerApp {
     const exactFound = players.some((p) => p.u.toLowerCase() === q.toLowerCase());
     if (hasProxy) {
       parts.push(`<div class="hint-card">
-        <div>TETR.IO 서버에서 <strong>${escHtml(q)}</strong> 계정의 최신 전적을 실시간 조회할 수 있습니다.</div>
+        <div>TETR.IO 서버에서 <strong>${escHtml(q)}</strong> 님의 최근 전적을 바로 조회할 수 있어요.</div>
         <div class="hint-actions">
           <button id="btnRunLiveLookup" class="btn primary" style="height:30px">실시간 조회: ${escHtml(q)}</button>
         </div>
       </div>`);
     } else if (!exactFound) {
       parts.push(`<div class="hint-card">
-        <div><strong>${escHtml(q)}</strong> 계정은 목록에 있는 ${this.directory.players.length}명 중에 없습니다. ${BUNDLED ? "프로필에서 경기를 골라 테트리오에서 보거나, 리플레이 파일을 받아 링크 · 파일 탭에서 열어 주세요." : `TETR.IO 공식 API(ch.tetr.io)가 브라우저 직접 요청을 차단해, 프로필에서 <span class="num">#R:...</span> 링크를 복사하거나 설정에서 무료 프록시를 연결하면 모든 유저를 실시간 검색할 수 있습니다.`}</div>
+        <div><strong>${escHtml(q)}</strong> 계정은 목록에 있는 ${this.directory.players.length}명 중에 없어요. ${BUNDLED ? "프로필에서 경기를 골라 테트리오에서 보거나, 리플레이 파일을 받아 열기 탭에서 열어 주세요." : `TETR.IO 공식 API(ch.tetr.io)가 브라우저의 요청을 막아서, 프로필에서 <span class="num">#R:...</span> 링크를 복사하거나 설정에서 무료 프록시를 연결하면 모든 유저를 바로 찾을 수 있어요.`}</div>
         <div class="hint-actions">
           <a class="btn primary" style="height:29px;text-decoration:none" href="https://ch.tetr.io/u/${encodeURIComponent(q.toLowerCase())}" target="_blank" rel="noopener noreferrer">ch.tetr.io/u/${escHtml(q)} 열기 ↗</a>
           ${BUNDLED ? "" : `<button id="btnOpenProxySettings" class="btn" style="height:29px">프록시 설정</button>`}
@@ -1765,7 +1765,7 @@ class ReplayViewerApp {
       statusEl.textContent = `'${livePlayer.u}' 실시간 조회 완료`;
       await this.#openPlayerDetail(livePlayer, "search");
     } catch (err: any) {
-      statusEl.textContent = err?.message || "실시간 조회에 실패했습니다.";
+      statusEl.textContent = err?.message || "조회하지 못했어요";
     }
   }
 

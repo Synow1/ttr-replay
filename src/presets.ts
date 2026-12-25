@@ -10,6 +10,8 @@ export interface FeaturedReplay {
   meta: string;
 }
 
+export const DEMO = "__offline_demo__"; // part of the page itself
+
 export const FEATURED_REPLAYS: FeaturedReplay[] = [
   {
     id: "27fe56e1a65f",
@@ -32,7 +34,7 @@ export const FEATURED_REPLAYS: FeaturedReplay[] = [
     meta: "6.34 PPS · 101P"
   },
   {
-    id: "__offline_demo__",
+    id: DEMO,
     title: "caboozled_pie vs vincehd (샘플 2R)",
     meta: "내장 오프라인 · 즉시 재생"
   }
@@ -72,7 +74,7 @@ export const realId = (id: string) => /^[\w-]{8,64}$/.test(id) && !id.startsWith
 const packs = (window as any).__TTR_BUNDLE__ as Record<string, number> | undefined;
 export const BUNDLED: ReadonlyMap<string, number> | null = packs ? new Map(Object.entries(packs)) : null;
 
-export const canPlay = (id: string) => !BUNDLED || BUNDLED.has(id);
+export const canPlay = (id: string) => !BUNDLED || BUNDLED.has(id) || id === DEMO;
 
 function gunzipJson(b64: string): any {
   const bin = atob(b64);
@@ -95,7 +97,7 @@ export interface FetchedReplay {
 }
 
 export async function fetchReplayById(replayId: string, stop: AbortSignal): Promise<FetchedReplay> {
-  if (replayId === "__offline_demo__") return { raw: await loadOfflineDemoReplay(), text: "", copy: true };
+  if (replayId === DEMO) return { raw: await loadOfflineDemoReplay(), text: "", copy: true };
   if (BUNDLED) {
     const r = await fetch(`p/${BUNDLED.get(replayId)}.json`).catch(() => null);
     if (!r?.ok) throw new LoadError("경기 파일을 못 받아 왔어요. 다시 눌러 주세요.");
