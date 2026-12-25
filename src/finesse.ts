@@ -1,4 +1,4 @@
-import type { RawReplayEvent } from "./engine";
+import type { RawReplayEvent } from "./replay";
 
 // Finesse as TETR.IO counts it: how many presses beyond the fewest that put a piece in the same place.
 // Worked out from the official results in the archive; every 40 LINES run there gives the same three numbers.

@@ -1,6 +1,6 @@
-import { derived } from "./analysis";
 import type { Mino } from "@haelp/teto/engine";
-import { clock, type PlayerSimulator, type ReplayKey } from "./engine";
+import type { PlayerSimulator, ReplayKey } from "./engine";
+import { clock, derived } from "./replay";
 import { EDGE, type CustomSkin } from "./skin";
 
 // full   = official replay layout: HOLD left, NEXT right, stats beside the well, name plate below

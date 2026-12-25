@@ -1,5 +1,5 @@
 import { loadField } from "./channel/data";
-import { estimatedPlace, fetchLiveUserViaProxy, getChProxyUrl, loadDirectory, type DirectoryPlayer } from "./directory";
+import { estimatedPlace, fetchLiveUserViaProxy, getChProxyUrl, type DirectoryPlayer } from "./directory";
 import { BUNDLED } from "./presets";
 
 /** Where a player stands in TETRA LEAGUE now; replay files do not say what it was at the time. */
@@ -18,6 +18,10 @@ const fromList = (p: DirectoryPlayer, all: DirectoryPlayer[]): Standing => {
   return { tr: Math.max(0, p.tr), rank: p.r, games: p.gp, apm: p.apm, pps: p.pps, vs: p.vs, place: p.s > 0 ? `#${p.s.toLocaleString()}` : guess ? `≈${guess}` : "" };
 };
 
+let list: () => Promise<DirectoryPlayer[]> = async () => [];
+/** The viewer has a list of the best inside its page; the site's pages do without. */
+export const lookFirstIn = (l: typeof list) => void (list = l);
+
 const known = new Map<string, Promise<Standing | null>>();
 
 /** The list inside the page first, then the whole ladder, then a live look where that is possible. */
@@ -28,10 +32,10 @@ export function standingOf(id: string, name: string): Promise<Standing | null> {
 }
 
 async function find(id: string, name: string): Promise<Standing | null> {
-  const list = (await loadDirectory().catch(() => null))?.players ?? [];
-  const p = list.find((q) => q.id === id);
+  const near = await list().catch(() => []);
+  const p = near.find((q) => q.id === id);
   if (p && p.tr > 0) {
-    const s = fromList(p, list);
+    const s = fromList(p, near);
     if (s.place || p.r === "z" || BUNDLED) return s;
     // Ranked but outside the list's top hundred: the ladder knows the place. The introduction waits 0.9 s at most
     const f = await Promise.race([loadField().catch(() => null), new Promise<null>((ok) => setTimeout(() => ok(null), 700))]);

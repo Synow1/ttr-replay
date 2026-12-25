@@ -10,7 +10,7 @@ const [, , url, shots = path.join(os.tmpdir(), "ttr-viewer")] = process.argv;
 
 (async () => {
   fs.mkdirSync(shots, { recursive: true });
-  const types = { ".html": "text/html", ".json": "application/json" };
+  const types = { ".js": "text/javascript", ".html": "text/html", ".json": "application/json" };
   const server = http.createServer((q, r) => {
     const f = path.join(dist, decodeURIComponent(q.url.split("?")[0]));
     if (!f.startsWith(dist) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) return r.writeHead(404).end();
@@ -164,20 +164,23 @@ const [, , url, shots = path.join(os.tmpdir(), "ttr-viewer")] = process.argv;
     check((await p.evaluate(() => navigator.clipboard.readText())).includes("#R:"), "the link was not copied");
     // A match opens as an overview; playing it brings the players in once, and both can be turned off
     const m = kept.find((r) => r.m === "league" && r.w !== r.l);
+    // Out of the list: with a match in the address the site's own page for it opens instead (test/ui_match.cjs)
     const open = async (id) => {
       await p.goto("about:blank");
-      await p.goto(`${page}#R:${id}`);
+      await p.goto(page);
+      await p.fill("#replayIdInput", id);
+      await p.click("#loadIdForm button");
     };
     const intro = () => p.evaluate(() => /\bon\b/.test(document.getElementById("intro").className) && !/off/.test(document.getElementById("intro").className));
     await open(m.id);
     await p.waitForSelector("#btnOverviewPlay:enabled");
-    check((await p.locator(".ov-score b").allInnerTexts()).map(Number).sort().join() === [m.w, m.l].sort().join(), "the overview shows another score");
-    check((await p.locator(".ov-round").count()) === m.w + m.l, "the overview misses rounds");
+    check((await p.locator(".mt-score b").allInnerTexts()).map(Number).sort().join() === [m.w, m.l].sort().join(), "the overview shows another score");
+    check((await p.locator(".mt-rounds [data-round]").count()) === m.w + m.l, "the overview misses rounds");
     check((await p.locator("#timeReadout").innerText()) === "", "the match started behind its overview");
-    await p.waitForFunction(() => document.querySelectorAll(".ov-stand .rank-badge").length === 2).catch(() => check(false, "no rank and TR in the overview"));
-    check((await p.locator(".ov-now b").allInnerTexts()).filter((t) => Number(t) > 0).length === 6, "the overview does not say how the two play");
+    await p.waitForFunction(() => document.querySelectorAll(".mt-stand .mt-rank").length === 2).catch(() => check(false, "no rank and TR in the overview"));
+    check((await p.locator("[data-usual]").allInnerTexts()).filter((t) => Number(t) > 0).length === 10, "the overview does not say how the two play");
     await shot("overview");
-    await p.locator(".ov-round").nth(1).click();
+    await p.locator(".mt-rounds [data-round]").nth(1).click();
     await p.waitForSelector(".intro.on");
     await p.waitForTimeout(1600);
     await shot("intro");
@@ -211,7 +214,7 @@ const [, , url, shots = path.join(os.tmpdir(), "ttr-viewer")] = process.argv;
     await p.waitForSelector(".pace button");
     const parts = (await p.locator(".pace b").allInnerTexts()).map(parseFloat);
     check(parts.length === 4 && Math.abs(parts.reduce((a, b) => a + b) - run.sec) < 0.03, `the parts ${parts} do not add up to ${run.sec}`);
-    check(!(await p.locator(".ov-now span").count()), "league numbers stand beside a solo run");
+    check(!(await p.locator("[data-usual]").count()), "league numbers stand beside a solo run");
     await p.locator(".ov-cells [data-about=KPP]").click();
     check((await p.innerText("#toast")).startsWith("KPP: "), "KPP does not say what it means");
     await shot("run");
@@ -230,7 +233,7 @@ const [, , url, shots = path.join(os.tmpdir(), "ttr-viewer")] = process.argv;
     await c.route(/\/archive\/|inoue\.szy\.lol/, (r) => r.abort());
     await open(m.id);
     await p.waitForSelector("#btnOverviewPlay:enabled").catch(() => check(false, "the match was not kept on the device"));
-    check((await p.locator(".ov-player a").first().innerText()).includes(m.opp), "one's own side is not on the left");
+    check((await p.locator(".mt-player a").first().innerText()).includes(m.opp), "one's own side is not on the left");
     await p.click("#btnOverviewKeep");
     await p.waitForSelector("#btnOverviewKeep.active");
     await open("abcdefabcdef");
@@ -274,9 +277,11 @@ const [, , url, shots = path.join(os.tmpdir(), "ttr-viewer")] = process.argv;
     const kept = JSON.parse(fs.readFileSync(path.join(__dirname, "../archive/index.json"))).replays;
     // Against someone the list inside the page does not know, or nobody would be asked for
     const listed = new Set(JSON.parse(fs.readFileSync(path.join(__dirname, "../directory.json"))).players.map((q) => q.u));
-    await p.goto(`${page}#R:${kept.find((r) => r.m === "league" && !listed.has(r.opp)).id}`);
-    await p.waitForFunction(() => document.querySelectorAll(".ov-now b").length === 6, null, { timeout: 20000 });
-    const said = await p.locator(".ov-vs").innerText();
+    await p.goto(page);
+    await p.fill("#replayIdInput", kept.find((r) => r.m === "league" && !listed.has(r.opp)).id);
+    await p.click("#loadIdForm button");
+    await p.waitForFunction(() => [...document.querySelectorAll("[data-usual]")].filter((x) => x.textContent).length === 10, null, { timeout: 20000 });
+    const said = await p.locator("#overviewBody").innerText();
     if (!/배치 6\/10/.test(said) || !said.includes("54.4") || /-1/.test(said)) bad.push(`placing: ${said}`);
     await p.screenshot({ path: `${shots}/placing.png` });
     await c.close();

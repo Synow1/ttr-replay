@@ -1,6 +1,7 @@
 import { encoder, Field, Mino } from "tetris-fumen";
 import type { EncodePage } from "tetris-fumen/lib/encoder";
-import { RoundRunner, type ParsedReplay, type PlayerSimulator } from "./engine";
+import { RoundRunner, type PlayerSimulator } from "./engine";
+import type { ParsedReplay } from "./replay";
 
 // Boards as fumen (tetris board notation), so they can be edited in any fumen editor.
 

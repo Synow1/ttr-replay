@@ -77,10 +77,10 @@ const PAGES = ["", "lb/league", "lb/40l", "lb/zenith", "lb/xp", "lb/s1", "league
     await p.waitForTimeout(300);
     const tapped = await p.textContent(".map-card");
     check(tapped.includes("turtle"), `tapping the found player picked "${tapped.slice(0, 40)}"`);
-    // An old link goes to the viewer, and a match plays there
+    // An old link leads to the match, and it plays in the viewer
     const v = await c.newPage();
-    await v.goto(`${base}#R:${match.split(":")[1]}`);
-    await v.locator("#btnOverviewPlay:enabled").click({ timeout: 40000 }).catch(() => check(false, "old link showed no match"));
+    await v.goto(`${base}#R:${match.match(/match\/([^?]+)/)[1]}`);
+    await v.locator(".mt-act .primary").click({ timeout: 40000 }).catch(() => check(false, "old link showed no match"));
     await v.waitForFunction(() => /watch\.html/.test(location.href) && /VS/i.test(document.querySelector("#matchTitle")?.textContent || ""), null, { timeout: 40000 }).catch(() => check(false, "old link did not play"));
   };
 

@@ -1,4 +1,5 @@
-import { RoundRunner, type ParsedReplay, type ParsedRound } from "./engine";
+import { RoundRunner } from "./engine";
+import type { ParsedReplay, ParsedRound } from "./replay";
 
 // Plays rounds without showing them, to know what happens when: attack over time, stack height, big moments.
 
@@ -202,84 +203,4 @@ export function rate(total: number[], windowSec: number, per: number): number[] 
     const sec = Math.max(2, ((i - from) * SAMPLE) / 60);
     return ((v - total[from]) / sec) * per;
   });
-}
-
-// ---------------------------------------------------------------- numbers for one player
-
-export interface PlayerNumbers {
-  apm: number;
-  pps: number;
-  vs: number;
-  sec: number;
-  attack: number;
-  sent: number;
-  received: number;
-  dug: number;
-  pieces: number;
-  inputs: number;
-  holds: number;
-  perfect: number;
-  faults: number;
-  spike: number;
-  combo: number;
-  b2b: number;
-  clears: Record<string, number>;
-}
-
-/** From the official counters in the file. Rates over several rounds are weighted by play time, as TETR.IO does it. */
-export function numbersFor(rounds: ParsedRound[], userId: string): PlayerNumbers | null {
-  const ps = rounds.map((r) => r.players.find((p) => p.userId === userId)).filter((p) => p !== undefined);
-  if (!ps.length) return null;
-  const sum = (f: (s: any) => number | undefined) => ps.reduce((a, p) => a + (f(p.stats) || 0), 0);
-  const max = (f: (s: any) => number | undefined) => ps.reduce((a, p) => Math.max(a, f(p.stats) || 0), 0);
-  const time = (p: (typeof ps)[number]) => (p.stats.finaltime || (p.stopFrame / 60) * 1000) / 1000;
-  const sec = ps.reduce((a, p) => a + time(p), 0);
-  const mean = (k: "apm" | "pps" | "vs") => ps.reduce((a, p) => a + p.summary[k] * time(p), 0) / (sec || 1);
-  const clears: Record<string, number> = {};
-  for (const p of ps) for (const [k, v] of Object.entries(p.stats.clears || {})) clears[k] = (clears[k] || 0) + (Number(v) || 0);
-  return {
-    apm: mean("apm"),
-    pps: mean("pps"),
-    vs: mean("vs"),
-    sec,
-    attack: sum((s) => s.garbage?.attack),
-    sent: sum((s) => s.garbage?.sent),
-    received: sum((s) => s.garbage?.received),
-    dug: sum((s) => s.garbage?.cleared),
-    pieces: sum((s) => s.piecesplaced),
-    inputs: sum((s) => s.inputs),
-    holds: sum((s) => s.holds),
-    perfect: sum((s) => s.finesse?.perfectpieces),
-    faults: sum((s) => s.finesse?.faults),
-    spike: max((s) => s.garbage?.maxspike),
-    combo: max((s) => s.topcombo),
-    b2b: max((s) => s.topbtb),
-    clears
-  };
-}
-
-/** What the short names mean, for whoever taps one. */
-export const MEANING: Record<string, string> = {
-  APM: "분당 공격",
-  PPS: "초당 블록",
-  VS: "공격 + 쓰레기 처리",
-  APP: "블록당 공격",
-  "DS/S": "초당 지운 쓰레기 줄",
-  "DS/P": "블록당 지운 쓰레기 줄",
-  "VS/APM": "높을수록 처리 위주",
-  GXE: "평균 유저 상대 승률",
-  KPP: "블록당 키 입력",
-  KPS: "초당 키 입력",
-  피네스: "최소 입력으로 놓은 비율"
-};
-
-/** Ratios the community uses. VS counts attack plus garbage lines cleared per second (x100), which gives the DS ones. */
-export function derived(n: { apm: number; pps: number; vs: number }) {
-  const dss = Math.max(0, n.vs / 100 - n.apm / 60);
-  return {
-    app: n.pps ? n.apm / 60 / n.pps : 0,
-    dss,
-    dsp: n.pps ? dss / n.pps : 0,
-    vsapm: n.apm ? n.vs / n.apm : 0
-  };
 }

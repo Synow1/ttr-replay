@@ -1,6 +1,6 @@
-import { analyzeRound, derived, MEANING, numbersFor, rate, SAMPLE, type Highlight, type PlayerNumbers, type RoundAnalysis } from "./analysis";
+import { analyzeRound, rate, SAMPLE, type Highlight, type RoundAnalysis } from "./analysis";
 import { COLORS, dot, duelRows, esc, namesRow, type DuelRow } from "./duel";
-import type { ParsedReplay } from "./engine";
+import { derived, MEANING, numbersFor, type ParsedReplay, type PlayerNumbers } from "./replay";
 import { paceHtml } from "./pace";
 
 // The match report: graphs over time, numbers side by side, big moments, round table.

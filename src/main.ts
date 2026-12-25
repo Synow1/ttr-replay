@@ -1,8 +1,9 @@
 import { APP } from "./app";
 import { archivedReplayText, loadArchive, type ArchivedReplay } from "./archive";
-import { analyzeRound, derived, MEANING, numbersFor, type Highlight } from "./analysis";
+import { analyzeRound, type Highlight } from "./analysis";
 import { ReplayAudio } from "./audio";
 import { MODE_NAME, result } from "./channel/format";
+import { cue } from "./cue";
 import { ClipRecorder } from "./clip";
 import {
   countryToFlag,
@@ -19,7 +20,7 @@ import {
   type DirectoryPayload,
   type DirectoryPlayer
 } from "./directory";
-import { clock, cue, NOT_A_REPLAY, parseReplayJSON, RoundRunner, type ParsedReplay } from "./engine";
+import { RoundRunner } from "./engine";
 import {
   BUNDLED,
   canPlay,
@@ -50,18 +51,25 @@ import { noPicture } from "./identicon";
 import { boardFumen } from "./fumen";
 import { duelRows, namesRow, type DuelRow } from "./duel";
 import { MatchIntro } from "./intro";
+import { firstTo, fromReplay, PLAYABLE, slotsFor, stillThere, type MatchInfo } from "./match";
 import { me } from "./me";
-import { fillPace, fillStandings, firstTo, modeKorean, modeName, overviewHtml } from "./overview";
+import { fillPace, fillStandings, modeKorean, modeName, overviewHtml, recentItem } from "./overview";
+import { clock, derived, MEANING, NOT_A_REPLAY, numbersFor, parseReplayJSON, type ParsedReplay } from "./replay";
 import { MatchReport, reportTabs, type ReportTab } from "./report";
 import { canShare, saveFile, shareFile } from "./savefile";
+import { lookFirstIn } from "./standing";
 import { importSkin, loadSavedSkin, type CustomSkin } from "./skin";
 import { loadBundledPack, loadSavedPack, readPackFiles, savePack } from "./soundpack";
 
-const KEPT_DAYS = 21; // TETR.IO deletes replays after a few weeks
-const COPY_DAYS = 9; // some already after this; a match opened from a copy is then played here
 const IN_GAME = "▶ 테트리오에서 보기";
 const HERE = "▶ 리플레이 보기";
 const officialUrl = (id: string) => `https://tetr.io/#R:${encodeURIComponent(id)}`;
+
+/** Where playing starts. */
+interface Spot {
+  round: number;
+  frame: number;
+}
 
 type ViewMode = "2p" | "p1" | "p2";
 type LoadTab = "ranking" | "search" | "direct";
@@ -85,7 +93,6 @@ const REEL_LEAD = 90; // frames shown before and after a moment
 
 const SPEEDS = [0.25, 0.5, 1, 2, 5, 10];
 // The engine follows these exactly; the rest would play a wrong game, so TETR.IO shows them
-const PLAYABLE = new Set(["league", "40l", "custom"]);
 const MULTI_NAMES: Record<string, string> = { league: "TETRA LEAGUE" };
 // After a round: FINISH!, then the score screen, then the next round
 const SCORE_SCREEN_AT = 1300;
@@ -111,12 +118,6 @@ function escHtml(s: string): string {
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;");
-}
-
-/** Who is shown left and right: the person whose phone this is comes first. */
-function slotsFor(r: ParsedReplay): [number, number] {
-  if (r.players.length === 2 && r.players[1].username.toLowerCase() === me()) return [1, 0];
-  return [0, Math.min(1, Math.max(0, r.players.length - 1))];
 }
 
 class ReplayViewerApp {
@@ -296,6 +297,9 @@ class ReplayViewerApp {
     }
   }
 
+  /** The match the address asked to play at once (?play=<round>&at=<frame>): a reload does so again. */
+  #playsFrom = new URLSearchParams(location.search).has("play") ? extractReplayId(location.hash.slice(1)) : null;
+
   async #bootInitialReplay() {
     this.#probePictures();
     const link = document.getElementById("channelLink")!;
@@ -306,8 +310,10 @@ class ReplayViewerApp {
       const id = this.#idInAddress();
       if (id && id !== this.#idNow) void this.loadFromId(id);
     });
+    const q = new URLSearchParams(location.search);
     const id = this.#idInAddress() || extractReplayId(location.search);
-    if (id && canPlay(id)) return this.loadFromId(id);
+    if (id && pages && !q.has("play") && this.settings.showOverview) return location.replace(`./#/match/${encodeURIComponent(id)}`); // the site shows what a match was
+    if (id && canPlay(id)) return this.loadFromId(id, q.has("play") ? { round: Number(q.get("play")) || 0, frame: Number(q.get("at")) || 0 } : undefined);
     if (pages) return this.#openModal("modalLoad");
     if (BUNDLED && canPlay(FEATURED_REPLAYS[0].id)) return this.loadFromId(FEATURED_REPLAYS[0].id);
     this.loadParsed(parseReplayJSON(await loadOfflineDemoReplay()), true);
@@ -325,13 +331,13 @@ class ReplayViewerApp {
     try {
       if (BUNDLED) {
         if (id) location.hash = id;
-      } else history.replaceState(history.state, "", id ? `#R:${id}` : location.pathname);
+      } else history.replaceState(history.state, "", location.pathname + (this.#playsFrom && this.#playsFrom === id ? location.search : "") + (id ? `#R:${id}` : ""));
     } catch {
       // ignore in sandboxed iframes
     }
   }
 
-  async loadFromId(id: string) {
+  async loadFromId(id: string, at?: Spot) {
     if (!canPlay(id)) {
       this.#fromList = this.#isOpen("modalLoad");
       this.#hideModals();
@@ -340,14 +346,14 @@ class ReplayViewerApp {
     }
     const job = ++this.#opening;
     this.#idNow = id;
-    this.#beforeOpening(id);
+    this.#beforeOpening(id, !!at);
     this.#showLoading("경기 불러오는 중…");
     try {
       const { raw, text, copy } = await fetchReplayById(id, this.#download.signal);
       if (job !== this.#opening) return; // closed, or another match was picked meanwhile
       const parsed = parseReplayJSON(raw);
       this.#remember(parsed, text);
-      this.#present(parsed, copy ? "copy" : "server");
+      this.#present(parsed, copy ? "copy" : "server", at);
     } catch (err) {
       if (job === this.#opening) this.#failed(err, id);
     }
@@ -372,25 +378,14 @@ class ReplayViewerApp {
   /** Into the list of recent matches, with its file. */
   #remember(parsed: ParsedReplay, text: string) {
     if (!realId(parsed.id)) return;
-    const [a, b] = slotsFor(parsed).map((i) => parsed.players[i]);
-    const mode = parsed.gamemode.toLowerCase();
-    saveRecentReplay(
-      {
-        id: parsed.id,
-        title: parsed.isMultiplayer ? `${a.username} vs ${b.username}` : `${a.username} · ${modeKorean(parsed)}`,
-        score: parsed.isMultiplayer ? `${a.wins} - ${b.wins}` : mode === "40l" ? result("40l", numbersFor(parsed.rounds, a.id)!.sec * 1000) : "",
-        date: parsed.ts.slice(0, 10),
-        ts: Date.now()
-      },
-      text
-    );
+    saveRecentReplay(recentItem(fromReplay(parsed, slotsFor(parsed))), text);
     this.#renderRecent();
   }
 
   // ===== OVERVIEW, THEN THE PLAYERS COME IN, THEN PLAY =====
 
   /** With the overview on, it opens at once and fills in when the match is there; the list stays open below it. */
-  #beforeOpening(id = "") {
+  #beforeOpening(id = "", plays = false) {
     this.#intro.skip();
     document.getElementById("loadNote")!.textContent = "";
     this.#dropClip = this.#clip.active;
@@ -402,7 +397,7 @@ class ReplayViewerApp {
       this.setPlaying(false);
       this.#resume = true; // unless the new one takes its place
     }
-    if (!this.settings.showOverview) return this.#hideModals();
+    if (plays || !this.settings.showOverview) return this.#hideModals();
     document.getElementById("overviewBody")!.innerHTML = `<div class="ov-wait"><span>경기 불러오는 중…</span></div>`;
     for (const b of ["btnOverviewKeep", "btnOverviewOwn", "btnOverviewOfficial"]) document.getElementById(b)!.classList.add("hidden");
     const go = document.getElementById("btnOverviewPlay") as HTMLButtonElement;
@@ -420,29 +415,29 @@ class ReplayViewerApp {
   }
 
   /** TETR.IO shows a match itself as long as it still has it: in the app that is the way to watch. */
-  #present(parsed: ParsedReplay, from: "server" | "copy" | "file") {
+  #present(parsed: ParsedReplay, from: "server" | "copy" | "file", at?: Spot) {
     this.#hideOverlays();
     const plays = PLAYABLE.has(parsed.gamemode.toLowerCase());
-    if (!this.settings.showOverview && plays) return void this.#start(parsed, 0);
+    if (plays && (at || !this.settings.showOverview)) return void this.#start(parsed, at?.round ?? 0, at?.frame);
     this.#waiting = parsed;
     const slots = slotsFor(parsed).slice(0, parsed.players.length);
+    const match = fromReplay(parsed, slots);
     const id = realId(parsed.id) ? parsed.id : "";
     const names = slots.map((i) => parsed.players[i].username);
     if (!this.replay) this.elTitle.textContent = names.join(" vs ");
     const body = document.getElementById("overviewBody")!;
-    body.innerHTML = (plays ? "" : `<div class="hint-card">이 모드는 테트리오에서만 볼 수 있어요.</div>`) + overviewHtml(parsed, slots, !!document.getElementById("channelLink"));
+    body.innerHTML = (plays ? "" : `<div class="hint-card">이 모드는 테트리오에서만 볼 수 있어요.</div>`) + overviewHtml(match, { link: !!document.getElementById("channelLink"), plays });
     body.scrollTop = 0;
-    fillStandings(body, parsed, slots);
-    void fillPace(body, parsed, (frame) => void this.#start(parsed, 0, frame));
+    fillStandings(body, match);
+    void fillPace(body, async () => (await analyzeRound(parsed, 0)).pace, (frame) => void this.#start(parsed, 0, frame));
     body.querySelectorAll<HTMLElement>("[data-round]").forEach((b) => b.addEventListener("click", () => void this.#start(parsed, Number(b.dataset.round))));
     const go = document.getElementById("btnOverviewPlay") as HTMLButtonElement;
     const own = document.getElementById("btnOverviewOwn") as HTMLButtonElement;
     const link = document.getElementById("btnOverviewOfficial") as HTMLAnchorElement;
-    const age = (Date.now() - Date.parse(parsed.ts)) / 864e5;
-    const inGame = !plays || (!!APP && !!id && from !== "file" && age < (from === "copy" ? COPY_DAYS : KEPT_DAYS));
+    const inGame = !plays || (!!APP && !!id && from !== "file" && stillThere(parsed.ts, from === "copy"));
     go.textContent = inGame ? IN_GAME : HERE;
     go.disabled = inGame && !id;
-    go.onclick = () => (!inGame ? void this.#start(parsed, 0) : APP ? void this.#inGame(parsed, slots, id) : this.#official(id));
+    go.onclick = () => (!inGame ? void this.#start(parsed, 0) : APP ? void this.#inGame(match, id) : this.#official(id));
     own.classList.toggle("hidden", !inGame || !plays);
     own.onclick = () => void this.#start(parsed, 0);
     link.classList.toggle("hidden", !!APP || !id || !plays);
@@ -473,11 +468,11 @@ class ReplayViewerApp {
   }
 
   /** In the app: the same entrance, then TETR.IO plays it. The overview is still there on the way back. */
-  async #inGame(parsed: ParsedReplay, slots: number[], id: string) {
+  async #inGame(match: MatchInfo, id: string) {
     const job = ++this.#opening;
     this.setPlaying(false);
     if (this.settings.showIntro) {
-      await this.#intro.play(parsed, slots, () => this.audio.play(cue("intro")));
+      await this.#intro.play(match, () => this.audio.play(cue("intro")));
       if (job !== this.#opening) return;
     }
     this.#official(id);
@@ -495,7 +490,7 @@ class ReplayViewerApp {
     this.loadParsed(parsed, false, round);
     if (frame) this.#jump(round, frame, false);
     if (this.settings.showIntro) {
-      await this.#intro.play(parsed, this.slotIndices, () => this.audio.play(cue("intro")));
+      await this.#intro.play(fromReplay(parsed, this.slotIndices), () => this.audio.play(cue("intro")));
       if (job !== this.#opening) return;
     }
     this.setPlaying(true);
@@ -562,7 +557,7 @@ class ReplayViewerApp {
     const p1 = r.players[i1];
     const p2 = r.players[i2];
     if (!r.isMultiplayer || !p1 || !p2) {
-      this.elTitle.innerHTML = `<span class="w">Watching</span><span><em>${escHtml(p1?.username || "Solo")}</em></span><span>play <em>${escHtml(modeName(r))}</em></span>`;
+      this.elTitle.innerHTML = `<span class="w">Watching</span><span><em>${escHtml(p1?.username || "Solo")}</em></span><span>play <em>${escHtml(modeName(r.gamemode.toLowerCase(), r.players.length))}</em></span>`;
       this.elPill.hidden = true;
       return;
     }
@@ -570,7 +565,8 @@ class ReplayViewerApp {
       `<span class="w">Watching</span><span class="v"><em>${escHtml(p1.username)}</em> vs <em>${escHtml(p2.username)}</em><i class="c">,</i></span>` +
       `<span>Round <em>${this.roundIdx + 1}<small>/${r.rounds.length}</small></em></span><span class="s" id="titleScore"></span>`;
     const set = (id: string, v: string) => (document.getElementById(id)!.textContent = v);
-    const ft = firstTo(r) ? ` FT${firstTo(r)}` : "";
+    const target = firstTo(fromReplay(r, this.slotIndices));
+    const ft = target ? ` FT${target}` : "";
     set("pillMode", `${MULTI_NAMES[r.gamemode.toLowerCase()] || "VERSUS"}${ft}`);
     set("pillName1", p1.username);
     set("pillName2", p2.username);
@@ -947,7 +943,7 @@ class ReplayViewerApp {
     if (tab) this.#report.tab = tab;
     const slots = r.isMultiplayer ? this.slotIndices : [0];
     const [a, b] = slots.map((i) => r.players[i]);
-    document.getElementById("summaryModalTitle")!.textContent = b ? `${a.username} ${a.wins} - ${b.wins} ${b.username}` : `${a.username} · ${modeKorean(r)}`;
+    document.getElementById("summaryModalTitle")!.textContent = b ? `${a.username} ${a.wins} - ${b.wins} ${b.username}` : `${a.username} · ${modeKorean(r.gamemode.toLowerCase(), 1)}`;
     this.#openModal("modalSummary"); // first, so the graphs can measure their width
     this.#report.open({
       replay: r,
@@ -2111,8 +2107,8 @@ class ReplayViewerApp {
 
     // The short names of numbers say what they mean when tapped
     document.addEventListener("click", (e) => {
-      const el = (e.target as Element).closest<HTMLElement>("[data-about], .ov-duel .duel");
-      const name = el && (el.dataset.about ?? el.querySelector(".duel-label")!.textContent!);
+      const el = (e.target as Element).closest<HTMLElement>("[data-about]");
+      const name = el?.dataset.about;
       if (name && (MEANING[name] || el.dataset.more)) this.#toast([MEANING[name] ? `${name}: ${MEANING[name]}` : name, el.dataset.more].filter(Boolean).join(" · "));
     });
 
@@ -2424,4 +2420,5 @@ class ReplayViewerApp {
   }
 }
 
+lookFirstIn(async () => (await loadDirectory()).players);
 new ReplayViewerApp();

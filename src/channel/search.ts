@@ -3,7 +3,7 @@ import { getChProxyUrl, setChProxyUrl } from "../directory";
 import { extractReplayId } from "../presets";
 import { hasLive, loadKnown, meetMissing, recents, stars } from "./data";
 import { cleanName, everyone, find, ladderRow, near, redraw } from "./find";
-import { esc, num } from "./format";
+import { esc, num, replayLink } from "./format";
 import type { Page } from "./page";
 
 const enc = encodeURIComponent;
@@ -49,7 +49,7 @@ export async function searchPage(el: HTMLElement, page: Page) {
     const raw = (page.state.typed = input.value.trim());
     const bare = /^([0-9a-f]{12}|[0-9a-f]{24})$/i.test(raw); // may be a nickname just as well
     const id = bare ? raw : /R:|[?&]r=/i.test(raw) ? extractReplayId(raw) : null;
-    const replay = id ? `<a class="card goto" href="watch.html#R:${enc(id)}"><b>▶ 리플레이 열기</b><small>${esc(id)}</small></a>` : "";
+    const replay = id ? `<a class="card goto" href="${replayLink("league", id)!.href}"><b>▶ 리플레이 열기</b><small>${esc(id)}</small></a>` : "";
     if (replay && !bare) return void (out.innerHTML = replay);
     const q = cleanName(raw);
     if (!q) {

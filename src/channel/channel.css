@@ -1,5 +1,6 @@
 @import "../tokens.css";
 @import "../duel.css";
+@import "../match.css";
 
 /* One column made for a thumb; wider screens get more columns, not bigger type. */
 @property --glow { syntax: "<number>"; inherits: true; initial-value: 0; }
@@ -516,3 +517,29 @@ tbody th a { display: inline-flex; min-height: 30px; align-items: center; }
   *, ::before, ::after { animation: none !important; transition: none !important; }
 }
 .search input::-webkit-search-cancel-button { filter: grayscale(1) brightness(1.7); }
+
+/* One match */
+.match-page { display: grid; gap: 14px; }
+.match-page > * { min-width: 0; }
+.match-page > section:not(.mt-top), .match-page > .ov-cells, .match-page > #ovPace { padding: 16px; border-radius: 20px; background: var(--lift); }
+.match-page > .mt-rounds { padding: 16px 8px 8px; }
+.match-page > .mt-rounds:empty { display: none; }
+.mt-rounds .mt-h { padding: 0 8px; }
+.mt-act { display: flex; flex-wrap: wrap; gap: 8px; }
+.mt-act .btn { flex: 1 1 auto; min-height: 48px; }
+.mt-act .btn.primary { flex: 1 1 100%; font-size: 16px; }
+.mt-act .btn.on { color: var(--accent); }
+.mt-act .note { flex: 1 1 100%; text-align: center; margin: 0; }
+@media (min-width: 700px) {
+  [data-page="match"] #main { max-width: 1080px; }
+  .match-page { grid-template-columns: 1fr 1fr; align-items: start; }
+  .match-page > :is(.mt-top, .mt-act, .skel, .empty) { grid-column: 1 / -1; }
+}
+/* A phone on its side: who, what to do and the numbers on the left, the rounds on the right */
+@media (orientation: landscape) and (max-height: 500px) {
+  .match-page { grid-template-rows: auto auto 1fr; }
+  .match-page:has(> :is(.mt-rounds, .ov-cells)) > :is(.mt-top, .mt-act, .mt-stats) { grid-column: 1; }
+  .match-page > .mt-rounds { grid-column: 2; grid-row: 1 / span 3; }
+  .match-page > .ov-cells { grid-column: 2; grid-row: 1; }
+  .match-page > #ovPace { grid-column: 2; grid-row: 2 / span 2; }
+}

@@ -5,9 +5,9 @@ import * as esbuild from "esbuild";
 
 const root = path.resolve(import.meta.dirname, "..");
 
-// Bundle src/engine.ts for Node verification
+// Bundle the engine and the reading of replay files for Node verification
 const built = await esbuild.build({
-  entryPoints: [path.join(root, "src/engine.ts")],
+  stdin: { contents: 'export * from "./src/engine"; export * from "./src/replay";', resolveDir: root, loader: "ts" },
   bundle: true,
   format: "esm",
   platform: "node",

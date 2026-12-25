@@ -37,6 +37,11 @@ export interface Match {
   tr: (number | null)[] | null; // before and after; null while there was none
   ot?: [tr: number, rank: string] | null; // the opponent's before the match, from SHAPE 2
   res: string;
+  oi?: string; // the opponent's id; this and the rest are missing in what was collected before
+  x?: {
+    l: [tr: number, rank: string, place: number][][]; // of each of the two: before and after
+    rs: number[][]; // [who won: 0 me, 1 the other, -1 nobody; ms; my APM, PPS, VS; the other's]
+  };
 }
 export interface Profile {
   at: string;

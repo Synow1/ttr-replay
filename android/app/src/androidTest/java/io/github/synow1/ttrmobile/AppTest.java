@@ -1048,7 +1048,7 @@ public class AppTest {
     public void shared() throws Exception {
         until(app.site, "document.querySelector('.play-card')", 60);
         openPlay(false);
-        String[][] all = {{"이거 봐 https://tetr.io/#R:abcdef012345 ㅋㅋ", "#R:abcdef012345"}, {"https://tetr.io/#R:abcdef543210", "#R:abcdef543210"}, {"https://ch.tetr.io/u/some_one", "#/u/some_one"}, {"hello", "#/u/some_one"}};
+        String[][] all = {{"이거 봐 https://tetr.io/#R:abcdef012345 ㅋㅋ", "#/match/abcdef012345"}, {"https://tetr.io/#R:abcdef543210", "#/match/abcdef543210"}, {"https://ch.tetr.io/u/some_one", "#/u/some_one"}, {"hello", "#/u/some_one"}};
         for (String[] s : all) {
             js(app.site, "window.old=1;0");
             in.getTargetContext().startActivity(send(s[0]));
@@ -1056,7 +1056,7 @@ public class AppTest {
             assertFalse(app.playing());
             url(s[1]);
             // The address alone says little: each match has to be a page loaded anew
-            if (s[1].contains("R:")) until(app.site, "!window.old&&location.pathname.endsWith('watch.html')", 20);
+            if (s[1].contains("match")) until(app.site, "!window.old", 20);
         }
         // Sent while Android brings an ended app back: the match, not the game that was open
         openPlay(false);
@@ -1071,7 +1071,7 @@ public class AppTest {
         in.runOnMainSync(() -> ActivityLifecycleMonitorRegistry.getInstance().removeLifecycleCallback(early));
         app = MainActivity.now;
         assertFalse(app.playing());
-        url("#R:abcdef678901");
+        url("#/match/abcdef678901");
     }
 
     /** A dead page of the one does not start anything behind the other. */
@@ -1109,7 +1109,7 @@ public class AppTest {
         try {
             shell("cmd connectivity airplane-mode enable");
             SystemClock.sleep(3000);
-            js(app.site, "location.href='watch.html?t=" + System.currentTimeMillis() + "#R:abcdef012345';0"); // not in the cache
+            js(app.site, "location.href='watch.html?play=0&t=" + System.currentTimeMillis() + "#R:abcdef012345';0"); // not in the cache
             until(app.site, "/다시 시도/.test(document.body.textContent)", 60);
             shot("offline");
         } finally {

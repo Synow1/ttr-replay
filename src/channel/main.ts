@@ -7,6 +7,8 @@ import { achOnePage, achPage } from "./achieve";
 import { homePage, PAD } from "./home";
 import { leaguePage } from "./league";
 import { mapPage } from "./mappage";
+import { matchPage } from "./matchpage";
+import { extractReplayId } from "../presets";
 import { admitSlow, failure, type Page } from "./page";
 import { searchPage } from "./search";
 import { userPage } from "./user";
@@ -17,7 +19,7 @@ import { vsPage } from "./versus";
 // also outlives a visit to the viewer (a document of its own).
 
 const main = document.getElementById("main")!;
-const TITLES: Record<string, string> = { lb: "랭킹", search: "검색", ach: "업적", league: "테트라 리그", vs: "비교", map: "랭커 지도" };
+const TITLES: Record<string, string> = { lb: "랭킹", search: "검색", ach: "업적", league: "테트라 리그", vs: "비교", map: "랭커 지도", match: "경기" };
 
 interface Shown {
   n: number; // the history entry's
@@ -71,7 +73,7 @@ function parse(hash: string) {
 
 function mark(hash: string) {
   const { page, a } = parse(hash);
-  const tab = page === "u" || page === "vs" ? "search" : page === "league" || page === "map" ? "lb" : page || "home";
+  const tab = page === "u" || page === "vs" || page === "match" ? "search" : page === "league" || page === "map" ? "lb" : page || "home";
   document.querySelectorAll<HTMLElement>(".tabbar a").forEach((x) => {
     const on = x.dataset.tab === tab;
     x.classList.toggle("on", on);
@@ -100,6 +102,8 @@ function render(el: HTMLElement, hash: string, to: Page): Promise<void> {
       return leaguePage(el, to);
     case "ach":
       return /^\d+$/.test(a) ? achOnePage(el, Number(a), new URLSearchParams(q).get("u") ?? "", to) : achPage(el, to);
+    case "match":
+      return matchPage(el, a, new URLSearchParams(q), to);
     case "vs":
       return vsPage(el, a, b, to);
     default:
@@ -171,7 +175,8 @@ function go(under = top?.n ?? 0) {
   const hash = location.hash || "#/";
   // An old link to a replay, typed or tapped while this page is open
   if (!hash.startsWith("#/")) {
-    location.replace(`watch.html${hash}`);
+    const id = extractReplayId(hash.slice(1));
+    location.replace(id ? `#/match/${encodeURIComponent(id)}` : "#/");
     return;
   }
   remember();

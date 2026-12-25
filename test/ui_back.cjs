@@ -43,7 +43,13 @@ const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
     await p.evaluate(() => scrollTo(0, 900));
     await wait(200);
     await p.evaluate(() => [...document.querySelectorAll(".matches a")].find((a) => a.getBoundingClientRect().top > 100).click());
-    await p.waitForURL(/watch\.html/);
+    // The match has a page of its own; its replay is another document
+    await p.waitForSelector(".mt-top");
+    check(/^#\/match\//.test(await p.evaluate(() => location.hash)), "a match does not open on its page");
+    await p.evaluate(() => document.querySelector(".mt-act .primary").click());
+    await p.waitForURL(/watch\.html\?play=0/);
+    await p.goBack();
+    await p.waitForSelector(".mt-top");
     await p.goBack();
     await until(p, () => Math.abs(scrollY - 900) < 3, "a match and back: another place");
     check((await p.textContent(".tabs .on")) === "경기", "a match and back: another tab");

@@ -20,7 +20,7 @@ const path = require("path");
 const dist = path.join(__dirname, "../dist");
 const PHONE = [384, 780];
 const PC = [1280, 800];
-const TYPES = { ".html": "text/html", ".json": "application/json", ".css": "text/css", ".woff2": "font/woff2", ".png": "image/png" };
+const TYPES = { ".js": "text/javascript", ".html": "text/html", ".json": "application/json", ".css": "text/css", ".woff2": "font/woff2", ".png": "image/png" };
 
 module.exports = async (name, url) => {
   const shots = path.join(os.tmpdir(), "ttr-ui");
@@ -126,11 +126,19 @@ function players() {
         const won = i % 3 !== 1;
         const foe = { id: `f0e0000000000000000000${String(i % 5).padStart(2, "0")}`, username: `rival_${i % 5}` };
         const side = (who, wins, k) => ({ ...who, wins, stats: { apm: 40 * k + i, pps: 1.6 * k, vsscore: 85 * k + i } });
-        const at = (tr, rank) => ({ glicko: 1500, rd: 80, tr, rank, placement: null });
+        const at = (tr, rank) => ({ glicko: 1500, rd: 80, tr, rank, placement: tr > 0 ? 9120 : null });
+        // Round by round; the newest match has none, as in what was collected before they were noted
+        const [a, b] = [side({ id, username }, won ? 5 : i % 5, 1), side(foe, won ? i % 5 : 5, 1.1)];
+        const rounds = Array.from({ length: a.wins + b.wins }, (_, k) => {
+          const last = k === a.wins + b.wins - 1;
+          const mineWon = last ? won : won ? k >= b.wins : k < a.wins;
+          const one = (x, alive, f) => ({ id: x.id, username: x.username, active: true, alive, lifetime: 20000 + ((k * 7 + i) % 9) * 9000, stats: { apm: x.stats.apm * f, pps: x.stats.pps * f, vsscore: x.stats.vsscore * f } });
+          return [one(a, mineWon, mineWon ? 1.15 : 0.85), one(b, !mineWon, mineWon ? 0.9 : 1.1)];
+        });
         const mine = league.tr > 0 ? [at(league.tr - 30, league.rank), at(league.tr, league.rank)] : [at(-1, "z"), at(-1, "z")];
         return {
           replayid: `${id.slice(-4)}1ea${String(i).padStart(5, "0")}`, stub: i > 15, ts: ts(3 + i * 20),
-          results: { leaderboard: [side({ id, username }, won ? 5 : i % 5, 1), side(foe, won ? i % 5 : 5, 1.1)] },
+          results: { leaderboard: [a, b], ...(i ? { rounds } : {}) },
           extras: { result: won ? "victory" : "defeat", league: { [id]: mine, [foe.id]: i % 5 === 4 ? [null, null] : [at(9000 + i * 400, "b+"), at(8980 + i * 400, "b+")] } }
         };
       })

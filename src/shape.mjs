@@ -10,6 +10,17 @@ export const newsItem = (e) => [e.type, e.ts, e.data];
 const kday = (ms) => Math.floor((ms + 9 * 3600000) / 86400000);
 const RECORDS = ["40l", "blitz", "zenith", "zenithex"];
 
+/** The rest of a match, for its own page: TR, rank and place before and after of both, and every round. */
+function more(e, me, op) {
+  const side = (id) => (e.extras?.league?.[id] || []).filter(Boolean).map((q) => [q.tr > 0 ? n(q.tr, 1) : 0, q.rank || "z", q.placement ?? 0]);
+  const rounds = (e.results.rounds || []).map((r) => {
+    const [a, b] = [me, op].map((id) => r.find((q) => q.id === id));
+    const three = (q) => [n(q?.stats?.apm, 1), n(q?.stats?.pps, 2), n(q?.stats?.vsscore, 1)];
+    return [a?.alive ? 0 : b?.alive ? 1 : -1, Math.max(a?.lifetime || 0, b?.lifetime || 0), ...three(a), ...three(b)];
+  });
+  return { l: [side(me), side(op)], rs: rounds };
+}
+
 /** One record as shown in lists: what was reached, how, and the replay. */
 export function run(e, mode) {
   const s = e.results.stats;
@@ -99,7 +110,7 @@ export function shapeProfile({ u, s, flow, score, recent, news }, at) {
       const tr = (q) => (q?.tr > 0 ? n(q.tr, 1) : null);
       const was = league(op)[0];
       const st = (x) => [x.wins ?? 0, n(x.stats?.apm, 1), n(x.stats?.pps, 2), n(x.stats?.vsscore, 1)];
-      return { r: e.stub ? "" : e.replayid, t: e.ts, o: op.username, me: st(me), op: st(op), tr: league(me).length ? league(me).map(tr) : null, ot: tr(was) && [tr(was), was.rank || "z"], res: e.extras?.result || "" };
+      return { r: e.stub ? "" : e.replayid, t: e.ts, o: op.username, me: st(me), op: st(op), tr: league(me).length ? league(me).map(tr) : null, ot: tr(was) && [tr(was), was.rank || "z"], res: e.extras?.result || "", oi: op.id, x: more(e, me.id, op.id) };
     }),
     news: (news?.news || []).map(newsItem)
   };

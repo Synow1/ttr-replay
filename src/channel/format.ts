@@ -1,5 +1,6 @@
 import { countryToFlag, getAvatarUrl, getRankStyle } from "../directory";
 import { esc } from "../duel";
+import { loadRenderSettings } from "../presets";
 import type { Match, Run } from "../shape.mjs";
 import { placeOf, STATS, type AchMeta, type Ladder, type RecordMode, type Stat } from "./data";
 
@@ -130,11 +131,11 @@ export function outcome(m: Match): "win" | "loss" | "none" {
   return m.res === "nocontest" || m.me[0] === m.op[0] ? "none" : m.me[0] > m.op[0] ? "win" : "loss";
 }
 
-/** Where a replay opens: this site plays league and 40L, the rest needs the official client. */
+/** Where a replay opens: league and 40L on their own page here (or at once in the viewer, if so chosen there), the rest in the official client. */
 export function replayLink(mode: string, id: string): { href: string; out: boolean } | null {
   if (!id) return null;
   return mode === "league" || mode === "40l"
-    ? { href: `watch.html#R:${encodeURIComponent(id)}`, out: false }
+    ? { href: loadRenderSettings().showOverview ? `#/match/${encodeURIComponent(id)}` : `watch.html?play=0#R:${encodeURIComponent(id)}`, out: false }
     : { href: `https://tetr.io/#R:${encodeURIComponent(id)}`, out: true };
 }
 export function playButton(mode: string, id: string): string {

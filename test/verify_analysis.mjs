@@ -11,7 +11,7 @@ const root = path.resolve(import.meta.dirname, "..");
 process.chdir(root);
 const tmp = path.join(root, "test/.analysis.tmp.mjs");
 await esbuild.build({
-  stdin: { contents: 'export * from "./src/analysis"; export * from "./src/engine"; export * from "./src/fumen";', resolveDir: root, loader: "ts" },
+  stdin: { contents: 'export * from "./src/analysis"; export * from "./src/engine"; export * from "./src/replay"; export * from "./src/fumen";', resolveDir: root, loader: "ts" },
   bundle: true,
   format: "esm",
   platform: "node",

@@ -1981,26 +1981,6 @@ label.seg-btn {
   min-width: 40px;
 }
 
-/* A solo run: its four parts, the longest stop, the pieces that went wrong */
-.pace-box {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.pace-box .section-label {
-  margin: 0;
-}
-
-#ovPace {
-  min-height: 210px;
-}
-
-.pace-line {
-  min-height: 44px;
-  font-size: 14px;
-}
-
 .pace-line b {
   font-weight: 400;
   text-align: right;

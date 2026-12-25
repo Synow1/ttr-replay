@@ -19,17 +19,16 @@ const stubChalkPlugin = {
   }
 };
 
+const browser = { bundle: true, minify: true, platform: "browser", target: ["es2020", "chrome85", "safari14"], plugins: [stubChalkPlugin] };
+
 /** One self-contained page: template with its script and styles inlined. */
 async function page(template, script, styles) {
   const js = await esbuild.build({
     entryPoints: [path.join(root, script)],
-    bundle: true,
-    minify: true,
+    ...browser,
     format: "iife",
-    platform: "browser",
-    target: ["es2020", "chrome85", "safari14"],
-    write: false,
-    plugins: [stubChalkPlugin]
+    external: ["./pace.js"],
+    write: false
   });
   const css = await esbuild.build({
     entryPoints: [path.join(root, styles)],
@@ -112,4 +111,6 @@ fs.cpSync(path.join(root, "app"), path.join(dist, "app"), { recursive: true });
 const channel = await page("channel.html", "src/channel/main.ts", "src/channel/channel.css");
 fs.writeFileSync(path.join(dist, "index.html"), channel);
 fs.writeFileSync(path.join(dist, "watch.html"), outHtml);
+// The engine for the match page, fetched only for 40 LINES runs
+await esbuild.build({ ...browser, entryPoints: [path.join(root, "src/pace_run.ts")], format: "esm", outfile: path.join(dist, "pace.js") });
 console.log(`Built dist/index.html (${(channel.length / 1024).toFixed(1)} KB) and dist/watch.html (${(outHtml.length / 1024).toFixed(1)} KB)`);

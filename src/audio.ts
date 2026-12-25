@@ -1,4 +1,4 @@
-import type { SimSoundEvent } from "./engine";
+import type { SimSoundEvent } from "./cue";
 import { fileNamesFor, type SoundPack } from "./soundpack";
 
 // Every built-in sound is synthesized; files the person loads themselves (soundpack.ts) replace them cue by cue. The set of cues (moves, rotations, hold, drops, rising combo notes,

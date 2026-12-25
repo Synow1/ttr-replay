@@ -1,5 +1,5 @@
 import { unzipSync } from "fflate";
-import type { SimSoundEvent } from "./engine";
+import type { SimSoundEvent } from "./cue";
 import { loadLocal, saveLocal } from "./localstore";
 
 // Sound files the person picks on their own device (a TETR.IO PLUS style .zip, or loose files with the

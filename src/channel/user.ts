@@ -12,6 +12,7 @@ import {
   achValue, ago, among, avatar, bigResult, CATEGORIES, countryName, day, duration, flag, MEDALS, minutes, MODE_NAME, mods, newsText, num, outcome, placeMark, placeTag, playButton, rankBadge, replayLink, result, short, showStat, skeleton, tier, topText
 } from "./format";
 import { everyone, find, ladderRow, near } from "./find";
+import { matchHref } from "./matchpage";
 import { form, LAST, usual } from "./mine";
 import { choice, failure, type Page } from "./page";
 
@@ -413,7 +414,7 @@ async function games(el: HTMLElement, x: Ctx) {
       <div class="form">${done.slice().reverse().map((m) => `<i class="${wins(m) ? "w" : "l"}" title="${esc(m.o)} ${m.me[0]}-${m.op[0]}"></i>`).join("")}</div>
       ${often.length ? `<p class="note">자주 만난 상대: ${often.map(([n, [a, b]]) => `<a href="#/u/${encodeURIComponent(n)}">${esc(n)}</a> ${a}승 ${b}패`).join(" · ")}</p>` : ""}${againstBetter(done)}</section>
       <p class="note legend-line">숫자는 APM / PPS / VS, 왼쪽이 ${esc(x.name)}</p>
-      <ol class="rows matches">${list.map((m) => matchRow(m, x.name)).join("")}</ol>` : `<p class="note pad">최근 리그 경기가 없어요.</p>`}
+      <ol class="rows matches">${list.map((m) => matchRow(m, x.p!, x.name)).join("")}</ol>` : `<p class="note pad">최근 리그 경기가 없어요.</p>`}
     <div class="kept"></div>`;
   const kept = (await loadArchive())?.replays.filter((r) => r.p === x.p!.id) || [];
   const box = el.querySelector<HTMLElement>(".kept");
@@ -426,8 +427,8 @@ async function games(el: HTMLElement, x: Ctx) {
     .map((r) => {
       const win = (r.w ?? 0) > (r.l ?? 0);
       return r.m === "league"
-        ? `<li class="match"><a href="watch.html#R:${esc(r.id)}"><i class="wl ${win ? "w" : "l"}">${win ? "승" : "패"}</i><span class="who"><b>${esc(r.opp || "?")}</b><small>${day(r.ts)} · ${num(r.apm || 0)} APM · ${(r.pps || 0).toFixed(2)} PPS</small></span><span class="val"><b>${r.w} : ${r.l}</b></span><span class="play">▶</span></a></li>`
-        : `<li class="match"><a href="watch.html#R:${esc(r.id)}"><i class="wl">40L</i><span class="who"><b>${(r.sec || 0).toFixed(3)}초</b><small>${day(r.ts)} · ${(r.pps || 0).toFixed(2)} PPS</small></span><span class="play">▶</span></a></li>`;
+        ? `<li class="match"><a href="${esc(replayLink(r.m, r.id)!.href)}"><i class="wl ${win ? "w" : "l"}">${win ? "승" : "패"}</i><span class="who"><b>${esc(r.opp || "?")}</b><small>${day(r.ts)} · ${num(r.apm || 0)} APM · ${(r.pps || 0).toFixed(2)} PPS</small></span><span class="val"><b>${r.w} : ${r.l}</b></span><span class="play">▶</span></a></li>`
+        : `<li class="match"><a href="${esc(replayLink(r.m, r.id)!.href)}"><i class="wl">40L</i><span class="who"><b>${(r.sec || 0).toFixed(3)}초</b><small>${day(r.ts)} · ${(r.pps || 0).toFixed(2)} PPS</small></span><span class="play">▶</span></a></li>`;
     })
     .join("")}</ol>`;
 }
@@ -441,7 +442,7 @@ function againstBetter(done: Match[]): string {
   return `<p class="note">${[above.length ? `TR이 더 높은 상대 ${score(above)}` : "", below.length ? `더 낮은 상대 ${score(below)}` : ""].filter(Boolean).join(" · ")}</p>`;
 }
 
-function matchRow(m: Match, name: string): string {
+function matchRow(m: Match, p: Profile, name: string): string {
   const how = outcome(m);
   const l = replayLink("league", m.r);
   const d = how !== "none" && m.tr && m.tr[0] != null && m.tr[1] != null ? m.tr[1] - m.tr[0] : null;
@@ -451,8 +452,9 @@ function matchRow(m: Match, name: string): string {
   const inner = `<i class="wl ${{ win: "w", loss: "l", none: "" }[how]}">${{ win: "승", loss: "패", none: "무효" }[how]}</i><span class="who"><b>${esc(m.o)}${m.ot ? rankBadge(m.ot[1]) : ""}</b><small>${ago(m.t)}${gain}${m.ot ? ` · 상대 ${num(m.ot[0])}` : ""}</small>
     <small class="duo">${three(m.me, m.op)} <i>vs</i> ${three(m.op, m.me)}</small></span>
     <span class="val"><b>${m.me[0]} : ${m.op[0]}</b></span><span class="play ${l ? "" : "off"}">${l ? "▶" : "만료"}</span>`;
-  // Once the replay is gone the line still leads to the opponent
-  return `<li class="match"><a href="${l ? l.href : `#/u/${encodeURIComponent(m.o)}`}" aria-label="${esc(l ? `${name} 대 ${m.o} 리플레이` : `${m.o} 프로필, 리플레이는 만료됨`)}">${inner}</a></li>`;
+  // How it went is known even once the replay is gone
+  const href = l && !l.href.startsWith("#") ? l.href : matchHref(m, { id: p.id, name, c: p.c, av: p.av });
+  return `<li class="match"><a href="${esc(href)}" aria-label="${esc(`${name} 대 ${m.o} 경기${l ? "" : ", 리플레이는 만료됨"}`)}">${inner}</a></li>`;
 }
 
 // ---------------------------------------------------------------- records

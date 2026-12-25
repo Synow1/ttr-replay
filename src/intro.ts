@@ -1,7 +1,7 @@
 import { countryToFlag, getRankStyle } from "./directory";
 import { esc } from "./duel";
-import type { ParsedReplay } from "./engine";
-import { firstTo, modeName, picture, trText } from "./overview";
+import { firstTo, type MatchInfo, type MatchPlayer } from "./match";
+import { modeName, picture, trText } from "./overview";
 import { standingOf, type Standing } from "./standing";
 
 // The moment before a replay starts: both players come in from their sides, with rank and TR.
@@ -37,16 +37,16 @@ export class MatchIntro {
   }
 
   /** Resolves once it has gone. The standings may still be on their way for a moment; it does not wait longer. */
-  async play(r: ParsedReplay, slots: number[], started: () => void): Promise<void> {
+  async play(m: MatchInfo, started: () => void): Promise<void> {
     this.skip();
-    const who = slots.slice(0, r.isMultiplayer ? 2 : 1).map((i) => r.players[i]);
+    const { who } = m;
     const wait = new Promise<null>((ok) => setTimeout(() => ok(null), 900));
-    const stands = await Promise.all(who.map((p) => (p.id === "solo" ? null : Promise.race([standingOf(p.id, p.username).then((s) => (s?.tr ? s : null)), wait]))));
+    const stands = await Promise.all(who.map((p) => (p.id === "solo" ? null : Promise.race([standingOf(p.id, p.name).then((s) => (s?.tr ? s : null)), wait]))));
 
-    const ft = firstTo(r);
+    const ft = firstTo(m);
     this.#box.innerHTML = `${who.map((p, i) => side(p, stands[i], i)).join("")}
       ${who.length > 1 ? `<div class="in-vs"><b>VS</b></div>` : ""}
-      <div class="in-mode"><b>${esc(modeName(r))}</b>${ft ? `<span>FIRST TO ${ft}</span>` : ""}</div>`;
+      <div class="in-mode"><b>${esc(modeName(m.mode, who.length))}</b>${ft ? `<span>FIRST TO ${ft}</span>` : ""}</div>`;
     this.#box.className = `intro on ${who.length > 1 ? "" : "solo"}`;
     this.#count(stands);
     started();
@@ -82,12 +82,12 @@ export class MatchIntro {
   }
 }
 
-function side(p: ParsedReplay["players"][number], s: Standing | null, i: number): string {
+function side(p: MatchPlayer, s: Standing | null, i: number): string {
   const st = s && getRankStyle(s.rank);
   return `<div class="in-side s${i + 1}"><div class="in-card">
     ${picture(p)}
-    <strong style="--n:${Math.max(8, p.username.length)}">${esc(p.username)}</strong>
+    <strong style="--n:${Math.max(8, p.name.length)}">${esc(p.name)}</strong>
     <div class="in-stand num">${st ? `<b class="in-rank" style="color:${st.fg};--glow:${st.border}">${st.label}</b><span><b data-tr="${i}">${trText(s!)}</b> <small>TR</small></span>` : ""}
-      ${s?.place ? `<span class="in-place">${s.place}</span>` : ""}<span class="in-flag">${countryToFlag(p.country)}</span></div>
+      ${s?.place ? `<span class="in-place">${s.place}</span>` : ""}<span class="in-flag">${countryToFlag(p.c)}</span></div>
   </div></div>`;
 }

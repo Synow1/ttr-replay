@@ -19,7 +19,7 @@
 
 프로필 사진·배너·배지는 tetr.io에서 바로 불러온다. 안 불러와지면 자리를 비운다. 글꼴은 [Pretendard](https://github.com/orioncactus/pretendard)(SIL OFL 1.1).
 
-리플레이 뷰어는 `watch.html`이다. 예전 주소(`…/ttr-replay/#R:<id>`)로 들어와도 뷰어로 넘어간다.
+리플레이 뷰어는 `watch.html`이다. 리플레이 주소(`…/ttr-replay/#R:<id>`, `watch.html#R:<id>`)로 들어오면 경기 화면이 먼저 뜨고, 거기서 뷰어로 넘어간다.
 
 ## 뷰어 주요 기능
 - **Zero-Desync 시즌 2 엔진:** `@haelp/teto/engine` (`Triangle.js` v4.2.9) 기반. 6분짜리 마진 타임 라운드 및 40L `no_szo`까지 100% 일치 검증 완료.
