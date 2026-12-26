@@ -382,22 +382,21 @@ function trChart(el: HTMLElement, x: Ctx) {
       } else plot.innerHTML = busy ? `<div class="skel" style="padding:0"><i style="height:155px"></i></div>` : `<p class="note pad">${lost ? "" : "이 기간에는 공식 순위가 없어요."}</p>`;
       note.innerHTML = lost ? `옛 순위를 다 받지 못했어요 <button class="renew">다시 시도</button>`
         : busy ? "옛 순위를 받는 중이에요. 받을수록 촘촘해져요"
-        : !hasLive() ? "최근 경기만 보여요. 앱에서는 옛날 것까지 나와요"
+        : !hasLive() && !places.has(days[0]) ? "최근 경기만 보여요. 앱에서는 옛날 것까지 나와요"
         : kind.v === "top" ? `그때 순위를 지금 순위에 있는 ${num(size)}명으로 나눈 값이에요`
         : none && some.length ? "빈 구간은 랭크가 ?라서 공식 순위가 없던 때예요" : "&nbsp;";
       note.querySelector("button")?.addEventListener("click", draw);
     };
-    line(hasLive());
-    if (!hasLive()) return;
+    line(true);
     let asked = -1;
     let held = false; // a finger is on it: the line must not change under it
     plot.addEventListener("pointerdown", () => (held = true));
     for (const end of ["pointerup", "pointerleave", "pointercancel"]) plot.addEventListener(end, () => (held = false));
     const on = () => mine === turn && el.isConnected && x.page.alive();
-    void loadPlaces(x.p!.id, days, places, () => {
+    void loadPlaces(x.p!.id, x.p!.u, days, (x.p!.league.gp * days.length) / flow.length, places, () => {
       if (!on()) return false;
       plot.classList.toggle("still", asked > 0); // it grows without starting over
-      if (++asked === 0 || (asked >= 6 && asked % 3 === 0 && !held)) line(true);
+      if (++asked === 0 || !held) line(true);
       return true;
     }).then(() => on() && line(false), () => on() && line(false, true));
   };

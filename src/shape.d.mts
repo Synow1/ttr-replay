@@ -86,3 +86,6 @@ export function newsItem(e: any): News;
 export function run(e: any, mode: string): Run;
 export function shapeProfile(raw: { u: any; s: any; flow: any; score: any; recent: any; news: any }, at: string): Profile;
 export function kday(ms: number): number;
+export function fillPlaces(
+  id: string, days: number[], count: number, places: Map<number, number>, ask: (path: string) => Promise<any>, step: () => boolean | Promise<boolean>
+): Promise<void>;

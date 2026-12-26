@@ -3,7 +3,7 @@ import assert from "assert";
 import fs from "fs";
 import path from "path";
 import * as esbuild from "esbuild";
-import { level, run, shapeProfile } from "../src/shape.mjs";
+import { fillPlaces, kday, level, run, shapeProfile } from "../src/shape.mjs";
 
 const root = path.resolve(import.meta.dirname, "..");
 const s = JSON.parse(fs.readFileSync(path.join(root, "test/fixtures/summaries_5han.json"), "utf8"));
@@ -119,6 +119,36 @@ assert.deepEqual(stages, ["sum,recent,flow,pbs,news", "recent,flow,pbs,news", "f
   const found = m.searchDirectory({ players: [{ u: "someone", tl }] }, "someone").matches.map((x) => x.date).join();
   Date.now = now;
   assert.equal(found, "01-02,01-01,12-31,12-30");
+}
+
+// The places of old, against a made-up history: few requests, the right place on every day asked for, and an end when told
+{
+  const T0 = Date.UTC(2024, 7, 16);
+  const history = (count, days, gap = () => false) => Array.from({ length: count }, (_, i) => T0 + ((i + 0.5) * days * 86400000) / count).filter((t) => !gap((t - T0) / 86400000)).map((t, i) => [t, i % 7 === 3 ? 0 : 20000 - i]);
+  const fill = async (all, days, places = new Map(), step = () => true) => {
+    let asked = 0;
+    await fillPlaces("me", days, all.length, places, async (p) => {
+      asked++;
+      const [, most, end] = /limit=(\d+)&after=(\d+):/.exec(p);
+      const list = all.filter(([t]) => t < +end).slice(-most).reverse();
+      return { entries: list.map(([t, pl]) => ({ ts: new Date(t).toISOString(), extras: { league: { me: [null, { placement: pl || null }] } } })) };
+    }, () => step(asked));
+    const truth = new Map(all.map(([t, pl]) => [kday(t), pl]));
+    for (const [d, v] of places) assert.equal(v, truth.get(d), `day ${d}`);
+    return [asked, places];
+  };
+  const daysOf = (all) => [...new Set(all.map(([t]) => kday(t)))];
+  for (const [count, len, most] of [[1, 1, 1], [60, 40, 1], [800, 860, 9], [2000, 860, 21], [14000, 860, 70]]) {
+    const all = history(count, len, (d) => d > 300 && d < 360);
+    const days = daysOf(all);
+    const [asked, places] = await fill(all, days);
+    assert(asked <= most, `${count} matches: ${asked} requests`);
+    assert(places.has(days[0]) && places.has(days.at(-1)));
+    const slot = (days.at(-1) - days[0]) / 36;
+    for (const d of days) assert(days.some((x) => places.has(x) && Math.abs(x - d) <= slot), `nothing near day ${d}`);
+    assert.equal((await fill(all, days, places))[0], 0, "asks for what is there");
+    assert((await fill(all, days, new Map(), (n) => n < 2))[0] <= 2, "goes on when told to stop");
+  }
 }
 
 console.log("channel: records, profiles, levels, formats, win chance, estimated places, lookups OK");

@@ -1,7 +1,7 @@
 import { getChProxyUrl } from "../directory";
 import { loadLocal, saveLocal } from "../localstore";
 import { ask } from "../net";
-import { kday, run, SHAPE, shapeProfile, type News, type Profile, type Run } from "../shape.mjs";
+import { fillPlaces, kday, run, SHAPE, shapeProfile, type News, type Profile, type Run } from "../shape.mjs";
 
 // Everything the pages read: files collected by scripts/sync_channel.mjs, plus live lookups when a proxy is set.
 // What a loader resolves to is known for sure; when something could not be fetched it throws.
@@ -399,6 +399,7 @@ export interface Known {
   a: number;
   p: number;
   gp?: number; // league games this season
+  pl?: 1; // the places of old were collected as well
   at?: number; // when it was looked up on this device; 0 while the league part is not there
 }
 /** Players whose full profile was collected. */
@@ -596,44 +597,33 @@ async function lookUp(name: string, old: Kept | undefined, step: Step, graphs: b
   return x;
 }
 
-/** The day to ask for next: the one furthest from those known. -1 once no gap is worth a request any more. */
-export function nextDay(days: number[], known: (day: number) => boolean): number {
-  const [first, last] = [days[0], days[days.length - 1]];
-  for (const d of [last, first]) if (!known(d)) return d;
-  const have = days.filter(known);
-  let [far, best] = [(last - first) / 36, -1];
-  let i = 0;
-  for (const d of days) {
-    while (have[i + 1] <= d) i++;
-    const gap = Math.min(d - have[i], (have[i + 1] ?? Infinity) - d);
-    if (gap > far) [far, best] = [gap, d];
-  }
-  return best;
-}
-
 /**
- * The official place after the last league match of a day; 0 when there was none (rank "?"). TETR.IO notes it with every
- * match, so a single old match is enough to know it. Fills `places` for the days, coarse first, one request a second.
- * `step` is called after each and says whether to go on. What was asked once is kept on this device.
+ * The official place after the last league match of a day; 0 when there was none (rank "?"). What the site has collected
+ * comes first, then the rest from TETR.IO, one request a second (see `fillPlaces`). Fills `places` for the days.
+ * `count` is about how many matches there were in them.
+ * `step` is called before each request and says whether to go on. What was asked once is kept on this device.
  */
-export async function loadPlaces(id: string, days: number[], places: Map<number, number>, step: () => boolean) {
+export async function loadPlaces(id: string, name: string, days: number[], count: number, places: Map<number, number>, step: () => boolean) {
   const key = `places:${id}`;
   const today = kday(Date.now());
-  for (const [d, v] of (await loadLocal<[number, number][]>(key).catch(() => undefined)) || []) if (!places.has(d)) places.set(d, v);
   const wait = (ms: number) => new Promise((ok) => setTimeout(ok, ms));
+  const add = (list?: [number, number][]) => {
+    for (const [d, v] of list || []) if (!places.has(d)) places.set(d, v);
+  };
+  add(await loadLocal<[number, number][]>(key).catch(() => undefined));
+  if ((await loadCollected()).get(name)?.pl) {
+    const got = await file<{ id: string; d: [number, number][] }>(`data/pl/${name}.json`).catch(() => null);
+    if (got?.id === id) add(got.d);
+  }
+  if (!hasLive()) return;
   try {
-    while (step()) {
-      const d = nextDay(days, (x) => places.has(x));
-      if (d < 0) return;
-      while (looking) {
+    await fillPlaces(id, days, count, places, inTurn, async () => {
+      while (step()) {
+        if (!looking) return true;
         await wait(300);
-        if (!step()) return;
       }
-      // The newest match that is older than the end of the day
-      const r = await inTurn(`users/${id}/records/league/recent?limit=1&after=${(d + 1) * 86400000 - 9 * 3600000}:0:0`);
-      const now = (r?.entries?.[0]?.extras?.league?.[id] || []).filter(Boolean).pop();
-      places.set(d, now?.placement > 0 ? now.placement : 0);
-    }
+      return false;
+    });
   } finally {
     await saveLocal(key, [...places].filter(([d]) => d < today)).catch(() => {}); // today goes on
   }

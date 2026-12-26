@@ -72,6 +72,8 @@ jobs:
         env:
           # A code push should be quick: a few profiles, unless nothing was kept from earlier runs
           PROFILE_BUDGET: ${{ github.event_name != 'schedule' && steps.kept.outputs.cache-matched-key != '' && '60' || '1100' }}
+          # Old places on the graphs: collected bit by bit, not while a code push waits
+          PLACES_BUDGET: ${{ github.event_name == 'push' && '0' || '900' }}
         continue-on-error: true
       - uses: actions/cache/save@v6
         with:

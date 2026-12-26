@@ -116,3 +116,64 @@ export function shapeProfile({ u, s, flow, score, recent, news }, at) {
     news: (news?.news || []).map(newsItem)
   };
 }
+
+// ---------------------------------------------------------------- places of old
+
+/** The day to ask for next: the one furthest from those known. -1 once no gap is worth a request any more. */
+function nextDay(days, known) {
+  const [first, last] = [days[0], days[days.length - 1]];
+  for (const d of [last, first]) if (!known(d)) return d;
+  const have = days.filter(known);
+  let [far, best] = [(last - first) / 36, -1];
+  let i = 0;
+  for (const d of days) {
+    while (have[i + 1] <= d) i++;
+    const gap = Math.min(d - have[i], (have[i + 1] ?? Infinity) - d);
+    if (gap > far) [far, best] = [gap, d];
+  }
+  return best;
+}
+
+/** The newest day of the newest stretch nothing is known of that is long enough to be worth a request; -1 for none. */
+function nextStretch(days, known) {
+  const slot = (days[days.length - 1] - days[0]) / 36;
+  for (let i = days.length - 1; i >= 0; i--) {
+    if (known(days[i])) continue;
+    let j = i;
+    while (j > 0 && !known(days[j - 1])) j--;
+    const [older, newer] = [days[j - 1] ?? -Infinity, days[i + 1] ?? Infinity];
+    if (days.slice(j, i + 1).some((d) => Math.min(d - older, newer - d) > slot)) return days[i];
+    i = j;
+  }
+  return -1;
+}
+
+/**
+ * Fills `places` with the official place after the last league match of the days (sorted), 0 for none.
+ * TETR.IO notes the place with every match, and a hundred matches take one request as one does. So it goes back a hundred
+ * at a time, unless so many were played that single matches here and there take fewer. `count` is about how many it were.
+ * `ask` gets a path of the API, `step` is called before each request and says whether to go on.
+ */
+export async function fillPlaces(id, days, count, places, ask, step) {
+  const most = count / 100 > Math.min(36, days.length) ? 1 : 100;
+  const known = (d) => places.has(d);
+  const end = (d) => (d + 1) * 86400000 - 9 * 3600000;
+  while (days.length && (await step())) {
+    const d = (most > 1 ? nextStretch : nextDay)(days, known);
+    if (d < 0) return;
+    const r = await ask(`users/${id}/records/league/recent?limit=${most}&after=${end(d)}:0:0`);
+    // Newest first
+    const list = (r?.entries || []).map((e) => {
+      const now = (e.extras?.league?.[id] || []).filter(Boolean).pop();
+      return [Date.parse(e.ts), now?.placement > 0 ? now.placement : 0];
+    });
+    for (const [t, place] of list) if (!known(kday(t))) places.set(kday(t), place);
+    for (const x of days) {
+      if (x > d) break;
+      if (known(x)) continue;
+      const was = list.find(([t]) => t < end(x));
+      if (was || list.length < most) places.set(x, was ? was[1] : 0);
+    }
+    if (!known(d)) places.set(d, 0);
+  }
+}

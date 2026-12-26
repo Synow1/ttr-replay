@@ -3,15 +3,16 @@
 // so a run only fetches what is due, and at most PROFILE_BUDGET requests go to player profiles, oldest first.
 import fs from "fs";
 import path from "path";
-import { level, n, newsItem, run, SHAPE, shapeProfile } from "../src/shape.mjs";
+import { fillPlaces, kday, level, n, newsItem, run, SHAPE, shapeProfile } from "../src/shape.mjs";
 
 const root = path.resolve(import.meta.dirname, "..");
 const dir = path.join(root, "data");
 const VERSION = SHAPE;
 const budget = Number(process.env.PROFILE_BUDGET ?? 1100);
+const placesBudget = Number(process.env.PLACES_BUDGET ?? 900); // requests for the places of old, see below
 const PER_PROFILE = 6;
 const H = 3600000;
-for (const d of ["", "b", "a", "u"]) fs.mkdirSync(path.join(dir, d), { recursive: true });
+for (const d of ["", "b", "a", "u", "pl"]) fs.mkdirSync(path.join(dir, d), { recursive: true });
 
 const read = (f, or = null) => {
   try {
@@ -278,10 +279,43 @@ for (const [name] of queue) {
 // Players who have not been wanted for two weeks
 for (const [name, t] of Object.entries(state.users))
   if (Date.now() - t > 14 * 24 * H) {
-    fs.rmSync(path.join(dir, "u", `${name}.json`), { force: true });
+    for (const d of ["u", "pl"]) fs.rmSync(path.join(dir, d, `${name}.json`), { force: true });
     delete state.users[name];
   }
 write("state.json", state);
+// The official places of old for the graph on a profile, so that nobody has to wait for them. Asked for once;
+// from then on the matches collected with the profile bring the new ones. The best players first.
+{
+  const today = kday(Date.now());
+  const before = requests;
+  const ladder = new Map((read("ladder.json")?.u || "").split(" ").map((u, i) => [u, i]));
+  let whole = 0;
+  for (const name of collected().sort((a, b) => (ladder.get(a) ?? 1e9) - (ladder.get(b) ?? 1e9))) {
+    const p = read(`u/${name}.json`);
+    if (!p?.flow?.length) continue;
+    const f = `pl/${name}.json`;
+    const kept = read(f);
+    const places = new Map(kept?.id === p.id ? kept.d : []);
+    const had = places.size;
+    // Oldest first: the last match of a day counts
+    for (const m of [...p.recent].reverse()) {
+      const now = m.x?.l[0]?.at(-1);
+      if (now) places.set(kday(Date.parse(m.t)), Math.max(0, now[2]));
+    }
+    const days = p.flow.map(([d]) => d);
+    const more = () => requests - before < placesBudget;
+    try {
+      // The last 90 days are what is looked at first, so they are filled more closely
+      for (const some of [days.filter((d) => d >= days[days.length - 1] - 90), days]) await fillPlaces(p.id, some, (p.league.gp * some.length) / days.length, places, api, more);
+    } catch (err) {
+      console.error(`places ${name}: ${err.message}`);
+    }
+    places.delete(today); // it goes on
+    if (places.size !== had || !kept) write(f, { id: p.id, d: [...places].sort((a, b) => a[0] - b[0]) });
+    if (more()) whole++;
+  }
+  console.log(`places of old: ${requests - before} requests, ${whole} players done`);
+}
 // Everyone found with a "?" and a TR, best first, in the ladder's own shape. Profiles are fresher than the scan.
 {
   const all = new Map((read("scan.json") || []).map((x) => [x.u, x]));
@@ -307,7 +341,7 @@ write("state.json", state);
 // Who has a full profile, with enough to list the ones that are not on the ladder
 const known = collected().map((u) => {
   const p = read(`u/${u}.json`);
-  return { u, i: p.id, av: p.av, c: p.c, r: p.league.r, tr: n(p.league.tr), a: n(p.league.a, 1), p: n(p.league.p, 2), gp: p.league.gp };
+  return { u, i: p.id, av: p.av, c: p.c, r: p.league.r, tr: n(p.league.tr), a: n(p.league.a, 1), p: n(p.league.p, 2), gp: p.league.gp, ...(fs.existsSync(path.join(dir, "pl", `${u}.json`)) ? { pl: 1 } : {}) };
 });
 write("index.json", { v: VERSION, at: now(), users: known });
 // Pages keep the ladder on the device; this tells them whether there is a newer one without fetching it
