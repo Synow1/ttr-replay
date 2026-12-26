@@ -264,11 +264,19 @@ export class LadderMap {
   // Moving it feels like a map app: it stays under the fingers, gives way softly past its edges, glides on when let go
   // and comes back by itself when it was pulled too far.
   #glide = 0;
-  /** From where to where the middle may go: nowhere when all is in sight, and up to the last player when close. */
+  #home = false; // made smaller than it may be: back to the middle
+  /**
+   * From where to where the middle may go: far enough to bring the last player well clear of the edge, however small the
+   * map is, for some stand outside of what is shown at first. Close by, up to that player.
+   */
   #range(axis: "x" | "y", zoom = this.zoom): [number, number] {
     const [lo, hi] = this.#to[axis].ends;
-    const close = 1 - 1 / Math.max(1, zoom) ** 2;
-    return [0.5 + (lo - 0.5) * close, 0.5 + (hi - 0.5) * close];
+    const rest = 0.3 / Math.max(1, zoom);
+    return this.#home ? [0.5, 0.5] : [Math.min(0.5, lo + rest), Math.max(0.5, hi - rest)];
+  }
+  /** Away from where everyone is in sight. */
+  get away() {
+    return this.zoom >= 1.3 || Math.max(Math.abs(this.cx - 0.5), Math.abs(this.cy - 0.5)) > 0.06;
   }
   /** Past an edge a step of `d` gets shorter the further out it already is. */
   #pull(at: number, d: number, [lo, hi]: [number, number]): number {
@@ -294,11 +302,13 @@ export class LadderMap {
   /** Stops a glide: a finger is on the map. */
   hold() {
     this.#glide++;
+    this.#home = false;
     this.#wheel = 0;
   }
   /** Let go at this speed, in pixels a millisecond; `px`, `py` is where the fingers were. */
   release(vx = 0, vy = 0, px = this.box().x, py = this.box().y) {
     const mine = ++this.#glide;
+    this.#home ||= this.zoom < 0.97;
     let last = performance.now();
     if (still()) [vx, vy] = [0, 0];
     const step = (now: number) => {
@@ -344,6 +354,7 @@ export class LadderMap {
     const left = this.#wheel;
     const mine = ++this.#glide;
     this.#wheel = clamp(Math.log(clamp(this.zoom * Math.exp(left) * factor, 1, DEEP) / this.zoom), -4, 4);
+    this.#home = factor < 1 && this.zoom * Math.exp(this.#wheel) < 1.02;
     let last = performance.now();
     const step = (now: number) => {
       if (mine !== this.#glide || !this.canvas.isConnected) return;
@@ -381,6 +392,7 @@ export class LadderMap {
     const start = performance.now();
     const mine = ++this.#glide;
     this.#wheel = 0;
+    this.#home = false;
     const step = (now: number) => {
       if (mine !== this.#glide) return;
       const k = matchMedia("(prefers-reduced-motion: reduce)").matches ? 1 : Math.min(1, (now - start) / ms);

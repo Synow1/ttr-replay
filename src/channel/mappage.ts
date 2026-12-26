@@ -95,7 +95,7 @@ export async function mapPage(el: HTMLElement, query: URLSearchParams, alive: ()
   }
   const names = new Map<number, Name>();
   map.onDraw = () => {
-    all.hidden = map.zoom < 1.3;
+    all.hidden = !map.away;
     if (measure()) return map.draw(); // the browser moved its own bars
     const [w, h] = [ink.clientWidth, ink.clientHeight];
     const dpr = Math.min(devicePixelRatio || 1, 3);

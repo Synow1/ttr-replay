@@ -43,17 +43,29 @@
     await page.waitForTimeout(pause);
   };
 
-  // All in sight: pulled, it gives way less than the finger and comes back
+  // All in sight: it can be pulled to reach those at the very edge, stays there, and the button brings everyone back
   await page.mouse.move(0, 0);
   await rest();
   const home = await names();
-  await drag([200, 420], [200, 560], 10, 150);
-  const pulled = await names();
-  const by = pulled[Object.keys(home).find((n) => pulled[n])]?.[1] - home[Object.keys(home).find((n) => pulled[n])]?.[1];
-  lab.check(by > 10 && by < 90, `pulled by ${by}`);
+  lab.check(!(await page.isVisible(".map-all")), "the button for all at the start");
+  const beside = await page.evaluate(() => {
+    const r = document.querySelector(".map-find input").getBoundingClientRect();
+    return document.elementFromPoint(r.right + 60, r.top + r.height / 2).className;
+  });
+  lab.check(beside === "map-ink", `beside the search box a tap reaches: ${beside}`);
+  await drag([200, 420], [200, 490], 10, 150);
+  await touch("touchEnd");
+  await rest();
+  lab.check(off(home, await names(), 0, 70) < 2, `not where it was pulled to: ${off(home, await names(), 0, 70)}`);
+  // Too far: it gives way less than the finger and comes back to its edge
+  await drag([200, 300], [200, 700], 20, 150);
+  const [pulled] = [await names()];
   await touch("touchEnd");
   lab.check(await rest(), "never rests after a pull");
-  lab.check(off(home, await names()) < 1.5, `not back after a pull: ${off(home, await names())}`);
+  lab.check(off(pulled, await names()) > 5, "stays pulled over its edge");
+  await page.click(".map-all");
+  await rest();
+  lab.check(off(home, await names()) < 1.5, `not back: ${off(home, await names())}`);
 
   // Pinching: what is between the fingers stays there
   const key = Object.keys(home)[0];

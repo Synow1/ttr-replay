@@ -442,6 +442,8 @@ tbody th .rank { width: 28px; height: 28px; min-width: 28px; }
 .map-top .chips button:not(.on), .map-find input { background: rgba(38, 32, 26, 0.75) !important; -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); }
 .map-find input { width: min(240px, 60vw); min-height: 42px; border: 0; border-radius: 14px; padding: 0 14px; font-size: 16px; }
 .map-find { display: flex; gap: 6px; }
+.map-top > .map-find { pointer-events: none; } /* beside the box there are players to tap */
+.map-find > * { pointer-events: auto; }
 .map-all { min-height: 42px; padding: 0 14px; border: 0; border-radius: 14px; background: rgba(38, 32, 26, 0.75); color: var(--accent); font-weight: 600; }
 /* The name of an axis is a list to choose from: the real one lies over it, unseen */
 .map-axis { position: relative; display: inline-flex; align-items: center; min-height: 32px; padding: 0 12px; border-radius: 16px; background: rgba(38, 32, 26, 0.75); color: var(--accent); font-size: 13px; }
