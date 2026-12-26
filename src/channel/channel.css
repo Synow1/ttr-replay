@@ -38,7 +38,8 @@ button { cursor: pointer; }
 .wide { display: none; }
 .pad { padding: 14px 4px; }
 .rows .end { overflow-anchor: none; } /* rows come in before it, and must not push what is being read away */
-.end-note { text-align: center; padding: 18px 0 4px; }
+.end-note, .first-note { text-align: center; padding: 18px 0 4px; }
+.first-note { min-height: 40px; }
 .renew { padding: 12px 8px; margin: -12px 0; border: 0; background: none; color: var(--accent); font: inherit; font-weight: 600; }
 .rest .empty, .tab-body .empty, .starred .empty { padding: 32px 12px; }
 .page { font-size: 26px; letter-spacing: -0.02em; margin: 6px 0 16px; }
@@ -130,6 +131,7 @@ button { cursor: pointer; }
 .rows { margin-inline: calc(var(--edge) * -1); }
 .row, .match { display: flex; align-items: center; position: relative; content-visibility: auto; contain-intrinsic-size: auto 64px; }
 .row::after, .match::after { content: ""; position: absolute; inset: auto var(--edge) 0 58px; height: 1px; background: var(--line); }
+.match { contain-intrinsic-size: auto 81px; }
 .match::after { left: var(--edge); }
 .end { height: 1px; }
 .row > a:first-child, .match > a, .match > div { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; padding: 10px var(--edge) 10px 6px; color: var(--text); min-height: 64px; transition: background 0.25s; }

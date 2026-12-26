@@ -51,5 +51,31 @@
   await again.click(".flow .renew");
   await again.waitForTimeout(3000);
   check(old(app).length > before, "does not try again");
+  // The list of matches goes on as its end comes near, and says where it ends
+  const list = await context.newPage();
+  await list.goto(`${lab.base}#/u/veteran`);
+  await list.locator("[data-t=games]").click({ timeout: 15000 });
+  await list.waitForSelector(".matches .match");
+  const count = () => list.locator(".matches > .match").count();
+  await list.waitForFunction(() => /여기가 처음/.test(document.querySelector(".tab-body").textContent) || void scrollBy(0, 900), null, { timeout: 20000, polling: 200 }).catch(() => check(false, "the list never ends"));
+  const all = await count();
+  check(all > 40, `only ${all} matches`);
+  const whens = await list.evaluate(() => [...document.querySelectorAll(".matches > .match a")].map((a) => new URLSearchParams(a.href.split("?")[1]).get("t")));
+  check(whens.every((t, i) => !i || t < whens[i - 1]), "not in order, or one twice");
+  await lab.shot(list, "older");
+  // One of the old ones, and back: the list is as long and as far down as it was, also after the page was loaded anew
+  const one = list.locator(".matches > .match a").nth(all - 8);
+  await one.scrollIntoViewIfNeeded();
+  await list.waitForTimeout(300);
+  const y = await list.evaluate(() => scrollY);
+  await one.click();
+  await list.waitForSelector(".match-page .duel, .match-page h1, .match-page section", { timeout: 9000 }).catch(() => check(false, "an old match does not open"));
+  await list.reload();
+  await list.waitForFunction(() => /long_ago_/.test(document.querySelector(".match-page")?.textContent), null, { timeout: 15000 }).catch(() => check(false, "an old match is lost on loading the page again"));
+  const calls2 = old(app).length;
+  await list.goBack();
+  await list.waitForTimeout(3500);
+  check((await count()) === all && Math.abs((await list.evaluate(() => scrollY)) - y) < 60, `came back to ${await count()} matches at ${await list.evaluate(() => scrollY)}, not ${y}`);
+  check(old(app).length === calls2, "asked for them again");
   await lab.done("places filled in, kept, and tried again");
 })();

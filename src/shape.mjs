@@ -52,6 +52,21 @@ export function run(e, mode) {
   };
 }
 
+/** The league matches of a player out of what the API lists, newest first. */
+export function matches(list, id) {
+  return (list?.entries || []).filter((e) => e.results?.leaderboard?.length === 2).map((e) => {
+  const lb = e.results.leaderboard;
+  const me = lb.find((x) => x.id === id) || lb[0];
+  const op = lb.find((x) => x !== me);
+  // [before, after]; no TR during the placement games
+  const league = (x) => e.extras?.league?.[x.id] || [];
+  const tr = (q) => (q?.tr > 0 ? n(q.tr, 1) : null);
+  const was = league(op)[0];
+  const st = (x) => [x.wins ?? 0, n(x.stats?.apm, 1), n(x.stats?.pps, 2), n(x.stats?.vsscore, 1)];
+  return { r: e.stub ? "" : e.replayid, t: e.ts, o: op.username, me: st(me), op: st(op), tr: league(me).length ? league(me).map(tr) : null, ot: tr(was) && [tr(was), was.rank || "z"], res: e.extras?.result || "", oi: op.id, x: more(e, me.id, op.id) };
+  });
+}
+
 /** u: user info, s: all summaries, the rest: leagueflow, 40L scoreflow, recent league records, news (each may be null). */
 export function shapeProfile({ u, s, flow, score, recent, news }, at) {
   const days = new Map(); // day number -> TR after the last match that day
@@ -102,17 +117,7 @@ export function shapeProfile({ u, s, flow, score, recent, news }, at) {
     flow: [...days],
     pbs,
     runs: runs.slice(-1000),
-    recent: (recent?.entries || []).filter((e) => e.results?.leaderboard?.length === 2).map((e) => {
-      const lb = e.results.leaderboard;
-      const me = lb.find((x) => x.id === u._id) || lb[0];
-      const op = lb.find((x) => x !== me);
-      // [before, after]; no TR during the placement games
-      const league = (x) => e.extras?.league?.[x.id] || [];
-      const tr = (q) => (q?.tr > 0 ? n(q.tr, 1) : null);
-      const was = league(op)[0];
-      const st = (x) => [x.wins ?? 0, n(x.stats?.apm, 1), n(x.stats?.pps, 2), n(x.stats?.vsscore, 1)];
-      return { r: e.stub ? "" : e.replayid, t: e.ts, o: op.username, me: st(me), op: st(op), tr: league(me).length ? league(me).map(tr) : null, ot: tr(was) && [tr(was), was.rank || "z"], res: e.extras?.result || "", oi: op.id, x: more(e, me.id, op.id) };
-    }),
+    recent: matches(recent, u._id),
     news: (news?.news || []).map(newsItem)
   };
 }

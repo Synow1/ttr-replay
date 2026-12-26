@@ -84,6 +84,7 @@ export function n(v: number | null | undefined, d?: number): number;
 export function level(xp: number): number;
 export function newsItem(e: any): News;
 export function run(e: any, mode: string): Run;
+export function matches(list: any, id: string): Match[];
 export function shapeProfile(raw: { u: any; s: any; flow: any; score: any; recent: any; news: any }, at: string): Profile;
 export function kday(ms: number): number;
 /** How a day ended: the place after its last league match, 0 for none, and the numbers of then (the play ones over ten matches). */

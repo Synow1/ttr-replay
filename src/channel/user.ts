@@ -5,7 +5,7 @@ import { recentDays, type DayRow, type Match, type Mode, type Profile, type Run 
 import { achText } from "./achtext";
 import { lineChart, radar } from "./chart";
 import {
-  addRecent, column, dayNumbers, FRESH, hasLive, loadAch, loadField, loadHome, loadDays, loadLadder, loadProfile, loadRuns, met, rowNumbers, showable, stars, stat, STAT_GROUPS, STATS, toggleStar, usualTr,
+  addRecent, column, dayNumbers, FRESH, hasLive, loadAch, loadField, loadHome, loadDays, loadLadder, loadProfile, loadRuns, met, olderMatches, rowNumbers, showable, stars, stat, STAT_GROUPS, STATS, toggleStar, usualTr,
   type AchMeta, type Field, type Found, type Home, type Ladder, type Numbers, type Piece, type RecordMode, type Stat
 } from "./data";
 import {
@@ -82,7 +82,7 @@ export async function userPage(el: HTMLElement, raw: string, page: Page) {
     el.querySelector(".end-note")!.innerHTML = `${at ? `${esc(showable(at))} 기준` : ""}${
       busy ? " · 새로 받는 중…" : lost ? ` · 새로 받지 못했어요 ${el.querySelector(".lost") ? "" : `<button class="renew">다시 시도</button>`}` : hasLive() ? ` <button class="renew">새로 받기</button>` : ""
     }`;
-    el.querySelector(".renew")?.addEventListener("click", (e) => {
+    el.querySelector(".end-note .renew")?.addEventListener("click", (e) => {
       if (lost || Date.now() - got > FRESH) void run();
       else (e.currentTarget as HTMLElement).replaceWith("· 방금 받은 기록이에요");
     });
@@ -463,6 +463,73 @@ function achRow(m: AchMeta | undefined, [k, v, a, pos, total, rank]: Profile["ac
 
 // ---------------------------------------------------------------- matches
 
+const OLDER = "ttr_ch_older";
+interface Older {
+  id: string;
+  list: Match[]; // everything seen so far, newest first
+  end: boolean;
+}
+/** Kept until the app is closed, for coming back from a match or from the viewer. */
+function older(p: Profile): Older {
+  let o: Older | null = null;
+  try {
+    o = JSON.parse(sessionStorage.getItem(OLDER) || "null");
+  } catch {
+    // private mode
+  }
+  const last = p.recent[p.recent.length - 1].t;
+  // Matches played since must reach down to those kept, or there would be a hole between them
+  if (o?.id !== p.id || o.list[0].t < last) return { id: p.id, list: p.recent.slice(), end: p.recent.length < 20 }; // 25 are asked for
+  return { ...o, list: [...p.recent, ...o.list.filter((m) => m.t < last)] };
+}
+
+/** The matches, and older ones as the end of the list comes near, as far back as TETR.IO has them. */
+function allMatches(box: HTMLElement, x: Ctx) {
+  const p = x.p!;
+  const o = older(p);
+  const rows = (l: Match[]) => l.map((m) => matchRow(m, p, x.name)).join("");
+  box.innerHTML = `${rows(o.list)}<li class="end"></li>`;
+  const end = box.lastElementChild as HTMLElement;
+  const say = document.createElement("p");
+  say.className = "note first-note";
+  box.after(say);
+  const done = () => {
+    seen.disconnect();
+    say.textContent = o.end ? `여기가 처음이에요 · 모두 ${num(o.list.length)}경기` : "더 오래된 경기는 앱에서 볼 수 있어요";
+  };
+  let busy = false;
+  const more = async () => {
+    if (busy) return;
+    busy = true;
+    say.textContent = "더 받는 중…";
+    try {
+      const got = await olderMatches(p.id, Date.parse(o.list[o.list.length - 1].t));
+      o.list.push(...got.list);
+      o.end = got.end || !got.list.length;
+      try {
+        sessionStorage.setItem(OLDER, JSON.stringify({ ...o, list: o.list.slice(0, 1000), end: o.end && o.list.length <= 1000 }));
+      } catch {
+        // full: they are asked for again
+      }
+      if (!box.isConnected) return;
+      end.insertAdjacentHTML("beforebegin", rows(got.list));
+      if (o.end) return done();
+      say.textContent = "";
+      // Still near the end: the observer only tells of a change
+      seen.unobserve(end);
+      seen.observe(end);
+    } catch {
+      say.innerHTML = `더 받지 못했어요 <button class="renew">다시 시도</button>`;
+      say.querySelector("button")!.addEventListener("click", () => void more());
+    } finally {
+      busy = false;
+    }
+  };
+  const seen = new IntersectionObserver((e) => e.some((i) => i.isIntersecting) && box.isConnected && !say.querySelector("button") && void more(), { rootMargin: "1500px" });
+  if (o.end || !hasLive()) done();
+  else seen.observe(end);
+}
+
 async function games(el: HTMLElement, x: Ctx) {
   const list = x.p!.recent;
   const done = list.filter((m) => outcome(m) !== "none");
@@ -487,15 +554,18 @@ async function games(el: HTMLElement, x: Ctx) {
       <div class="form">${done.slice().reverse().map((m) => `<i class="${wins(m) ? "w" : "l"}" title="${esc(m.o)} ${m.me[0]}-${m.op[0]}"></i>`).join("")}</div>${done.length > 1 ? `<div class="ends"><span>예전</span><span>최근</span></div>` : ""}
       ${often.length ? `<p class="note">자주 만난 상대: ${often.map(([n, [a, b]]) => `<a href="#/u/${encodeURIComponent(n)}">${esc(n)}</a> ${a}승 ${b}패`).join(" · ")}</p>` : ""}${againstBetter(done)}</section>
       <p class="note legend-line">숫자는 APM / PPS / VS, 왼쪽이 ${esc(x.name)}</p>
-      <ol class="rows matches">${list.map((m) => matchRow(m, x.p!, x.name)).join("")}</ol>` : `<p class="note pad">최근 리그 경기가 없어요.</p>`}
-    <div class="kept"></div>`;
+      <ol class="rows matches"></ol>` : `<p class="note pad">최근 리그 경기가 없어요.</p>`}`;
+  // Before the list, whose end is far away
+  el.querySelector(".legend-line, .pad")!.insertAdjacentHTML("beforebegin", `<div class="kept"></div>`);
+  if (list.length) allMatches(el.querySelector(".matches")!, x);
   const kept = (await loadArchive())?.replays.filter((r) => r.p === x.p!.id) || [];
   const box = el.querySelector<HTMLElement>(".kept");
   if (!box || !kept.length) return;
   const known = new Set(list.map((m) => m.r));
   const league = kept.filter((r) => r.m === "league" && !known.has(r.id));
   const solo = kept.filter((r) => r.m === "40l");
-  box.innerHTML = `<h2 class="head">보관해 둔 리플레이 <small>만료돼도 안 지워져요</small></h2><ol class="rows matches">${[...league, ...solo]
+  if (!league.length && !solo.length) return;
+  box.innerHTML = `<details class="card"><summary><span>보관해 둔 리플레이 ${Math.min(60, league.length + solo.length)}개</span></summary><p class="note">만료돼도 안 지워져요</p><ol class="rows matches">${[...league, ...solo]
     .slice(0, 60)
     .map((r) => {
       const win = (r.w ?? 0) > (r.l ?? 0);

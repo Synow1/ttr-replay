@@ -1,7 +1,7 @@
 import { getChProxyUrl } from "../directory";
 import { loadLocal, saveLocal } from "../localstore";
 import { ask } from "../net";
-import { fillDays, kday, run, SHAPE, shapeProfile, type DayRow, type News, type Profile, type Run } from "../shape.mjs";
+import { fillDays, kday, matches, run, SHAPE, shapeProfile, type DayRow, type Match, type News, type Profile, type Run } from "../shape.mjs";
 
 // Everything the pages read: files collected by scripts/sync_channel.mjs, plus live lookups when a proxy is set.
 // What a loader resolves to is known for sure; when something could not be fetched it throws.
@@ -636,6 +636,13 @@ export async function loadDays(id: string, name: string, days: number[], count: 
 
 const runsOf = new Map<string, { got: number; runs: Run[] }>();
 /** The 25 newest 40L runs, newest first (`r` is "" once TETR.IO has deleted the replay); null where nothing can be looked up. */
+/** The league matches before a time, newest first, and whether that was all there are. */
+export async function olderMatches(id: string, before: number, most = 50): Promise<{ list: Match[]; end: boolean }> {
+  const d = await inTurn(`users/${id}/records/league/recent?limit=${most}&after=${before}:0:0`);
+  if (!d?.entries) throw new Error("no answer");
+  return { list: matches(d, id), end: d.entries.length < most };
+}
+
 export async function loadRuns(id: string): Promise<Run[] | null> {
   if (!hasLive()) return null;
   const hit = runsOf.get(id);

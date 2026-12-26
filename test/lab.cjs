@@ -94,6 +94,7 @@ async function asApp(context) {
   });
   const app = { answers: players(), fail: null, calls: [] };
   let line = Promise.resolve();
+  const began = Date.now() - 5e6;
   await context.route("**/live/api/**", (r) => {
     const p = r.request().url().split("/live/api/")[1];
     app.calls.push(p);
@@ -103,11 +104,11 @@ async function asApp(context) {
       const old = /^users\/(\w+)\/records\/league\/recent\?limit=(\d+)&after=(\d+):0:0$/.exec(p);
       if (old) {
         const entries = Array.from({ length: +old[2] }, (_, i) => {
-          const at = old[3] - 5e6 - i * 86400000;
+          const at = began - (Math.floor((began - old[3]) / 86400000) + 1 + i) * 86400000;
           const ago = Math.round((Date.now() - at) / 86400000);
           const now = { tr: 12000, glicko: 1800 - ago, rd: 62, rank: ago > 18 && ago < 24 ? "z" : "a", placement: ago > 18 && ago < 24 ? null : 300 + ago * ago * 12 };
           const stats = { apm: 60 + (ago % 5), pps: 2 - ago / 100, vsscore: 130 - ago };
-          return { ts: new Date(at).toISOString(), extras: { league: { [old[1]]: [now, now] } }, results: { leaderboard: [{ id: old[1], stats }] } };
+          return { replayid: `01d${String(ago).padStart(9, "0")}`, stub: true, ts: new Date(at).toISOString(), extras: { result: ago % 2 ? "victory" : "defeat", league: { [old[1]]: [now, now] } }, results: { leaderboard: [{ id: old[1], username: "veteran", wins: ago % 2 ? 5 : 3, stats }, { id: "f0e000000000000000000099", username: `long_ago_${ago}`, wins: ago % 2 ? 3 : 5, stats }] } };
         });
         return r.fulfill({ json: { success: true, data: { entries: entries.filter((e) => Date.now() - Date.parse(e.ts) < 45 * 86400000) } } });
       }

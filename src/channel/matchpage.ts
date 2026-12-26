@@ -11,7 +11,7 @@ import { fetchReplayById, keepReplay, LoadError, loadRecentReplays, loadRenderSe
 import { parseReplayJSON } from "../replay";
 import type { Match } from "../shape.mjs";
 import { loadBundledPack, loadSavedPack } from "../soundpack";
-import { loadField, loadKnown, loadProfile, meetMissing } from "./data";
+import { hasLive, loadField, loadKnown, loadProfile, meetMissing, olderMatches } from "./data";
 import { skeleton } from "./format";
 import { failure, type Page } from "./page";
 
@@ -41,7 +41,9 @@ async function fromList(name: string, t: string, alive: () => boolean): Promise<
     if (m) hit = fromRecord(m, { id: now.p.id, name, c: now.p.c, av: now.p.av });
     return !hit && alive();
   });
-  const m = hit ? null : x?.p.recent.find((m) => m.t === t);
+  let m = hit ? undefined : x?.p.recent.find((m) => m.t === t);
+  // Further back than the list of the profile goes
+  if (!hit && !m && x && hasLive() && alive()) m = (await olderMatches(x.p.id, Date.parse(t) + 1, 1)).list.find((m) => m.t === t);
   return hit ?? (m ? fromRecord(m, { id: x!.p.id, name, c: x!.p.c, av: x!.p.av }) : null);
 }
 
