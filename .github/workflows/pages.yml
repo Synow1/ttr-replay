@@ -5,8 +5,9 @@ on:
     branches: [main]
     paths-ignore: ["android/**", "docs/**", ".github/workflows/android.yml"]
   schedule:
-    # GitHub leaves out about half of these; the ladder is to be renewed three times a day
-    - cron: "23 1-22/3 * * *"
+    # GitHub leaves out most of these, sometimes for half a day. So it is asked often, and `gate` lets one through
+    # whenever the ladder is six hours old: about three a day
+    - cron: "11,41 * * * *"
   workflow_dispatch:
 
 permissions:
@@ -14,12 +15,37 @@ permissions:
   pages: write
   id-token: write
 
-concurrency:
-  group: pages
-  cancel-in-progress: false
-
 jobs:
+  # Not in the group below: a run that has nothing to do must not take the place of a push that waits there
+  gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+    outputs:
+      go: ${{ steps.look.outputs.go }}
+    steps:
+      - id: look
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          REPO: ${{ github.repository }}
+        run: |
+          go=true
+          if [ "$EVENT" = schedule ]; then
+            at=$(curl -sf --max-time 60 https://synow1.github.io/ttr-replay/data/ladder.json | head -c 40 | grep -oE '[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}' || true)
+            age=$(( ($(date +%s) - $(date -ud "${at:-1970-01-01T00:00}" +%s)) / 60 ))
+            busy=$(gh api "repos/$REPO/actions/workflows/pages.yml/runs?per_page=10" --jq "[.workflow_runs[]|select(.id!=$GITHUB_RUN_ID and .status!=\"completed\")]|length" || echo 0)
+            echo "ladder: $age minutes old, other runs: $busy"
+            if [ "$age" -lt 360 ] || [ "$busy" -gt 0 ]; then go=false; fi
+          fi
+          echo "go=$go" >> "$GITHUB_OUTPUT"
   deploy:
+    needs: gate
+    if: needs.gate.outputs.go == 'true'
+    concurrency:
+      group: pages
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 75
     environment:
