@@ -1,5 +1,5 @@
 import type { Pace } from "./analysis";
-import { countryToFlag, getAvatarUrl, getRankStyle } from "./directory";
+import { countryToFlag, getAvatarUrl, getRankIconUrl, getRankStyle } from "./directory";
 import { esc } from "./duel";
 import { firstTo, type MatchInfo, type MatchPlayer, type Three } from "./match";
 import { result } from "./channel/format";
@@ -31,7 +31,9 @@ const when = (ts: string) => {
 const long = (sec: number) => (sec < 60 ? `${Math.round(sec)}초` : `${Math.floor(sec / 60)}분 ${Math.round(sec % 60)}초`);
 const rankText = (rank: string) => {
   const st = getRankStyle(rank);
-  return `<b class="mt-rank" style="color:${st.fg}">${st.label}</b>`;
+  const src = getRankIconUrl(rank);
+  const img = src ? `<img class="rank-img" src="${esc(src)}" alt="" decoding="async" data-pic data-rank-img />` : "";
+  return `<b class="mt-rank" style="color:${st.fg}" aria-label="${esc(st.label)}"><span class="rank-txt" aria-hidden="true">${st.label}</span>${img}</b>`;
 };
 const tier = (place: number) => (place < 1 ? "" : place === 1 ? "pl1" : place <= 10 ? "pl10" : place <= 100 ? "pl100" : "");
 

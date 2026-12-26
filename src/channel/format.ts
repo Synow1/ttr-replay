@@ -1,4 +1,4 @@
-import { countryToFlag, getAvatarUrl, getRankStyle } from "../directory";
+import { countryToFlag, getAvatarUrl, getRankIconUrl, getRankStyle } from "../directory";
 import { esc } from "../duel";
 import { loadRenderSettings } from "../presets";
 import type { Match, Run } from "../shape.mjs";
@@ -73,7 +73,9 @@ export function countryName(c: string): string {
 export function rankBadge(r: string, big = false): string {
   const st = getRankStyle(r);
   const [, letter, sign] = st.label.match(/^(.+?)([+-]?)$/)!;
-  return `<span class="rank ${big ? "big" : ""}" style="--c:${st.fg};--d:${st.border}">${letter}${sign ? `<sup>${sign === "-" ? "−" : sign}</sup>` : ""}</span>`;
+  const src = getRankIconUrl(r);
+  const img = src ? `<img class="rank-img" src="${esc(src)}" alt="" ${big ? "" : 'loading="lazy" '}decoding="async" data-pic data-rank-img />` : "";
+  return `<span class="rank ${big ? "big" : ""}" style="--c:${st.fg};--d:${st.border}" aria-label="${esc(st.label)}"><span class="rank-txt" aria-hidden="true">${letter}${sign ? `<sup>${sign === "-" ? "−" : sign}</sup>` : ""}</span>${img}</span>`;
 }
 
 /** Profile picture. Without one a plain block mark stands in; while no pictures load at all, nothing is shown. */

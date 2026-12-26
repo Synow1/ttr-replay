@@ -309,6 +309,11 @@ for (const a of tabs)
   });
 
 // Players without a picture get the pattern TETR.IO gives them; other pictures that do not exist go
+document.addEventListener("load", (e) => {
+  const t = e.target;
+  if (t instanceof HTMLImageElement && "rankImg" in t.dataset && t.naturalWidth > 0)
+    t.parentElement?.classList.add("has-img");
+}, true);
 addEventListener("error", (e) => {
   const t = e.target;
   if (t instanceof HTMLImageElement && "pic" in t.dataset) {

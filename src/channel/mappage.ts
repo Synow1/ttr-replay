@@ -40,7 +40,10 @@ export async function mapPage(el: HTMLElement, query: URLSearchParams, alive: ()
   el.innerHTML = `<div class="map-page"><canvas class="map-gl" aria-label="랭커 지도"></canvas><canvas class="map-ink" aria-hidden="true"></canvas>
     <div class="map-top"><div class="chips scroll views">${VIEWS.map((v, i) => `<button data-v="${i}">${v.label}</button>`).join("")}</div>
       <form class="map-find"><input type="search" placeholder="닉네임으로 찾기" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="지도에서 닉네임 찾기" /><button type="button" class="map-all" hidden>전체</button></form>${axis("y")}</div>${axis("x")}
-    <div class="map-side">${GROUPS.map(([g], i) => `<button data-g="${i}" style="--c:${g === "?" ? UNRANKED : getRankStyle(g.toLowerCase()).fg}" aria-pressed="false">${g}</button>`).join("")}</div>
+    <div class="map-side">${GROUPS.map(([g], i) => {
+      const r = g === "?" ? "z" : g.toLowerCase();
+      return `<button data-g="${i}" style="--c:${g === "?" ? UNRANKED : getRankStyle(r).fg}" aria-pressed="false" aria-label="${esc(g)}">${rankBadge(r)}</button>`;
+    }).join("")}</div>
     <div class="map-card" hidden></div><p class="map-hint">${matchMedia("(hover: hover)").matches ? "휠로 확대" : "벌려서 확대"}, 점을 눌러서 보기<br />주황색 축 이름을 누르면 바꿀 수 있어요</p></div>`;
   // Enter may come before the players do; it then counts once they are there
   let sent = false;

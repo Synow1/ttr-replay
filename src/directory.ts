@@ -85,6 +85,14 @@ export function getRankStyle(rank: string): RankStyle {
   return RANK_STYLES[key] || RANK_STYLES.z;
 }
 
+/** Official TETR.IO rank icon URL, empty in bundled offline builds. */
+export function getRankIconUrl(rank: string): string {
+  if (BUNDLED) return "";
+  const key = (rank || "z").toLowerCase();
+  const safe = Object.prototype.hasOwnProperty.call(RANK_STYLES, key) ? key : "z";
+  return `https://tetr.io/res/league-ranks/${safe}.png`;
+}
+
 /** TETR.IO shows "?" and no standing while a rating is too uncertain, although the TR is still there. */
 export function isHidden(p: DirectoryPlayer): boolean {
   return p.r === "z" && p.s === 0 && p.tr > 0;

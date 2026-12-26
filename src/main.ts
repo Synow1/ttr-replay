@@ -12,6 +12,7 @@ import {
   fetchLiveUserViaProxy,
   getAvatarUrl,
   getChProxyUrl,
+  getRankIconUrl,
   getRankStyle,
   isHidden,
   loadDirectory,
@@ -1381,9 +1382,19 @@ class ReplayViewerApp {
   /** Pictures come from tetr.io; the lists make room for them only once one has loaded. */
   #probePictures() {
     if (BUNDLED) return;
+    document.addEventListener("load", (e) => {
+      const t = e.target;
+      if (t instanceof HTMLImageElement && "rankImg" in t.dataset && t.naturalWidth > 0)
+        t.parentElement?.classList.add("has-img");
+    }, true);
     window.addEventListener("error", (e) => {
       const t = e.target;
-      if (t instanceof HTMLImageElement && "who" in t.dataset) noPicture(t);
+      if (t instanceof HTMLImageElement && "pic" in t.dataset) {
+        if (noPicture(t)) return;
+        t.remove();
+      } else if (t instanceof HTMLImageElement && "who" in t.dataset) {
+        noPicture(t);
+      }
     }, true);
     const probe = new Image();
     probe.onload = () => document.documentElement.classList.add("pics");
@@ -1392,7 +1403,9 @@ class ReplayViewerApp {
 
   #renderRankBadgeHtml(rank: string): string {
     const st = getRankStyle(rank);
-    return `<span class="rank-badge num" style="color:${st.fg};background:${st.bg};border-color:${st.border}">${st.label}</span>`;
+    const src = getRankIconUrl(rank);
+    const img = src ? `<img class="rank-img" src="${escHtml(src)}" alt="" loading="lazy" decoding="async" data-pic data-rank-img />` : "";
+    return `<span class="rank-badge num" style="color:${st.fg};background:${st.bg};border-color:${st.border}" aria-label="${escHtml(st.label)}"><span class="rank-txt" aria-hidden="true">${st.label}</span>${img}</span>`;
   }
 
   /** Official standing, "≈n" for a hidden rank placed by TR, or a dash. */

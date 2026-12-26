@@ -1157,6 +1157,7 @@ html:not(.pics) .avatar-box {
 }
 
 .rank-badge {
+  position: relative;
   flex: 0 0 auto;
   min-width: 28px;
   height: 20px;
@@ -1169,6 +1170,33 @@ html:not(.pics) .avatar-box {
   font-size: 12px;
   font-weight: 700;
   letter-spacing: 0.02em;
+}
+
+.rank-badge > .rank-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.rank-badge.has-img {
+  width: 26px;
+  min-width: 26px;
+  height: 26px;
+  padding: 0;
+  border-color: transparent !important;
+  background: transparent !important;
+}
+
+.rank-badge.has-img > .rank-txt {
+  opacity: 0;
+}
+
+.rank-badge.has-img > .rank-img {
+  opacity: 1;
 }
 
 .player-main {

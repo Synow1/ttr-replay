@@ -75,6 +75,11 @@ Object.assign(module.exports, { PHONE, PC });
 function picture(url) {
   let n = 0;
   for (const c of url.split("?")[0]) n = (n * 31 + c.charCodeAt(0)) >>> 0;
+  const rank = /\/res\/league-ranks\/([^/.?]+)\.png/.exec(url);
+  if (rank) {
+    const label = rank[1] === "z" ? "?" : rank[1].toUpperCase();
+    return `<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256"><rect width="256" height="256" rx="48" fill="hsl(${n % 360} 55% 42%)"/><text x="128" y="156" text-anchor="middle" font-family="sans-serif" font-size="112" font-weight="700" fill="#fff">${label}</text></svg>`;
+  }
   return `<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256"><rect width="256" height="256" fill="hsl(${n % 360} 45% 45%)"/><circle cx="128" cy="100" r="46" fill="#ddd"/><rect x="48" y="160" width="160" height="110" rx="50" fill="#ddd"/></svg>`;
 }
 
