@@ -214,6 +214,11 @@ final class GameMenu {
         sign.setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_again, 0, 0, 0);
         sign.setCompoundDrawablePadding(px(6));
         left.addView(again);
+        // The game goes on meanwhile; leaving stops it where it is
+        left.addView(row("작은 창으로 두고 사이트 보기", null, v -> {
+            app.aside();
+            app.say("작은 창을 누르면 돌아와요. 끌어서 옮길 수 있어요");
+        }));
         left.addView(row("← 사이트로 나가기", null, v -> app.leave()));
         if (wide) right.addView(line());
         // Loads the game anew by itself: a switch that waits for another button looks broken

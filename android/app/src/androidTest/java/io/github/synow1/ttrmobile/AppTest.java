@@ -634,6 +634,83 @@ public class AppTest {
         assertEquals(first, app.pad.button("ccw").size, .01);
     }
 
+    /** The small window: the game goes on as large as it was and unseen by it, the site is used meanwhile, and a tap brings it back. */
+    @Test
+    public void aside() throws Exception {
+        app.prefs.edit().remove("peekX").remove("peekY").commit();
+        for (boolean tall : new boolean[]{false, true}) {
+            openPlay(tall);
+            js(app.game, "window.n=0;window.mark=1;window.resized=0;addEventListener('resize',()=>resized++);(function f(){n++;requestAnimationFrame(f)})();0");
+            String size = js(app.game, "innerWidth+'x'+innerHeight");
+            in.runOnMainSync(app::back);
+            shot(tall ? "aside_menu_tall" : "aside_menu");
+            in.runOnMainSync(() -> assertTrue(tapText(app.play, "작은 창으로 두고 사이트 보기")));
+            SystemClock.sleep(3000);
+            assertTrue(app.peek.on && !app.playing());
+            shot(tall ? "aside_tall" : "aside");
+            // Seen, drawing, and of the same size
+            assertEquals("\"visible\"", js(app.game, "document.visibilityState"));
+            int before = Integer.parseInt(js(app.game, "n"));
+            SystemClock.sleep(1000);
+            assertTrue("the small game stands still", Integer.parseInt(js(app.game, "n")) - before > 5);
+            assertEquals(size, js(app.game, "innerWidth+'x'+innerHeight"));
+            assertEquals("0", js(app.game, "resized"));
+            // The site beside it is used as always
+            js(app.site, "location.hash='#/search';0");
+            until(app.site, "document.querySelector('[data-page=search]')", 20);
+            assertEquals("\"visible\"", js(app.site, "document.visibilityState"));
+            // Pulled along, it does not open; what does not fit stays inside
+            float[] at = small();
+            drag(at[0], at[1], at[0] - 90, at[1] - 260);
+            assertTrue(app.peek.on);
+            float[] to = small();
+            assertTrue("not pulled along", to[1] < at[1] - 150);
+            shot(tall ? "aside_moved_tall" : "aside_moved");
+            // Away and back, both go on
+            in.runOnMainSync(() -> in.callActivityOnPause(app));
+            in.runOnMainSync(() -> in.callActivityOnResume(app));
+            SystemClock.sleep(500);
+            assertEquals("\"visible\"", js(app.game, "document.visibilityState"));
+            // Another address must not end the search
+            in.runOnMainSync(() -> app.play("https://tetr.io/#R:abcdefgh12"));
+            assertTrue(app.peek.on);
+            to = small();
+            touch(MotionEvent.ACTION_DOWN, to);
+            touch(MotionEvent.ACTION_UP, to);
+            SystemClock.sleep(3000);
+            assertTrue(app.playing() && !app.peek.on);
+            assertEquals("loaded anew", "1", js(app.game, "window.mark"));
+            assertEquals(size, js(app.game, "innerWidth+'x'+innerHeight"));
+            assertEquals(((android.view.View) app.play.getParent()).getWidth(), app.play.getWidth());
+            assertEquals(android.view.View.VISIBLE, app.pad.getVisibility());
+            shot(tall ? "aside_back_tall" : "aside_back");
+        }
+        // Closed, the game rests as it does after leaving
+        in.runOnMainSync(app::aside);
+        SystemClock.sleep(1500);
+        in.runOnMainSync(app::leave);
+        SystemClock.sleep(500);
+        assertFalse(app.peek.on || app.playing());
+        assertEquals("\"hidden\"", js(app.game, "document.visibilityState"));
+        openPlay(false);
+        assertEquals("1", js(app.game, "window.mark"));
+    }
+
+    /** The middle of the small window on the screen. */
+    private float[] small() {
+        int[] at = new int[2];
+        app.play.getLocationOnScreen(at);
+        float s = app.play.getScaleX();
+        return new float[]{at[0] + app.game.getWidth() * s / 2, at[1] + app.game.getHeight() * s * .6f};
+    }
+
+    private void drag(float x, float y, float tx, float ty) {
+        touch(MotionEvent.ACTION_DOWN, x, y);
+        for (int i = 1; i <= 10; i++) touch(MotionEvent.ACTION_MOVE, x + (tx - x) * i / 10, y + (ty - y) * i / 10);
+        touch(MotionEvent.ACTION_UP, tx, ty);
+        SystemClock.sleep(400);
+    }
+
     /** Messages are kept from popping up only while the game is played, and only after a yes; calls and sound go on. */
     @Test
     public void calm() throws Exception {
@@ -1316,6 +1393,16 @@ public class AppTest {
         in.runOnMainSync(() -> app.play(null)); // as it is after installing: without advertisements
         SystemClock.sleep(30000);
         shot("real_plain");
+        // Does it go on in the small window, out of focus?
+        js(app.game, "window.n=0;(function f(){n++;requestAnimationFrame(f)})();0");
+        in.runOnMainSync(app::aside);
+        SystemClock.sleep(4000);
+        shot("real_aside");
+        int n = Integer.parseInt(js(app.game, "n"));
+        SystemClock.sleep(5000);
+        Log.i("TTRTEST", "aside: " + (Integer.parseInt(js(app.game, "n")) - n) / 5 + " pictures a second, " + js(app.game, "document.visibilityState+' '+innerWidth+'x'+innerHeight"));
+        in.runOnMainSync(() -> app.play(null));
+        SystemClock.sleep(3000);
         Log.i("TTRTEST", "real: " + js(app.game, "document.title+' '+location.href+' '+innerWidth+'x'+innerHeight"));
         Log.i("TTRTEST", "kept out: " + app.asked(true));
         Log.i("TTRTEST", "let through: " + app.asked(false));

@@ -86,6 +86,7 @@ public final class MainActivity extends Activity {
         root = new FrameLayout(this);
         root.setBackgroundColor(BG);
         setContentView(root);
+        peek = new Peek(this, root);
         if (Build.VERSION.SDK_INT >= 30) getWindow().setDecorFitsSystemWindows(false);
         root.setOnApplyWindowInsetsListener((v, in) -> {
             fit(in);
@@ -160,7 +161,7 @@ public final class MainActivity extends Activity {
     }
 
     boolean playing() {
-        return play != null && play.getVisibility() == View.VISIBLE;
+        return play != null && play.getVisibility() == View.VISIBLE && !peek.on;
     }
 
     /** Hides the system bars while playing or full screen, and turns the screen the way it is wanted. */
@@ -190,7 +191,7 @@ public final class MainActivity extends Activity {
             if (Build.VERSION.SDK_INT >= 35 && game != null && hz > 0) game.setRequestedFrameRate(hz);
         }
         String at = site == null ? null : site.getUrl();
-        boolean awake = whole || (at != null && at.contains("watch.html"));
+        boolean awake = whole || peek.on || (at != null && at.contains("watch.html"));
         if (awake) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         root.requestApplyInsets();
@@ -203,6 +204,7 @@ public final class MainActivity extends Activity {
     }
 
     Calm calm;
+    Peek peek; // the game as a small window over the site
     boolean hot;
     private PowerManager.OnThermalStatusChangedListener warmth;
 
@@ -403,6 +405,10 @@ public final class MainActivity extends Activity {
 
     /** Shows the game, at an address of its own when one is given. */
     void play(String url) {
+        if (peek.on && url != null && !url.equals(GAME)) { // it would end the search for an opponent
+            say("작은 창의 게임을 닫고 다시 눌러 주세요");
+            return;
+        }
         boolean replay = url != null && Uri.parse(url).getEncodedFragment() != null && Uri.parse(url).getEncodedFragment().startsWith("R:");
         if (play == null) {
             play = new FrameLayout(this);
@@ -436,6 +442,10 @@ public final class MainActivity extends Activity {
                     menu.turned();
                 });
             });
+        }
+        if (peek.on) {
+            peek.hide();
+            menu.typing(false);
         }
         play.setVisibility(View.VISIBLE);
         play.bringToFront();
@@ -580,7 +590,10 @@ public final class MainActivity extends Activity {
             public boolean onRenderProcessGone(WebView w, RenderProcessGoneDetail d) {
                 gone = watching ? (String) w.getTag() : null;
                 closeGame();
-                if (playing() && resumed) { // else it opens when it is looked at again
+                if (peek.on) {
+                    leave();
+                    say("게임이 멈춰서 닫혔어요");
+                } else if (playing() && resumed) { // else it opens when it is looked at again
                     openGame(gone);
                     game.requestFocus();
                     say("게임이 멈춰서 다시 열었어요");
@@ -646,8 +659,28 @@ public final class MainActivity extends Activity {
             KeyCharacterMap.VIRTUAL_KEYBOARD, k.scan, 0, InputDevice.SOURCE_KEYBOARD));
     }
 
+    /** To the site with the game in a small window: it goes on, for instance with the search for an opponent. */
+    void aside() {
+        if (game == null || watching || peek.on) return;
+        stalls.stop();
+        calm.set(false);
+        pad.releaseAll();
+        menu.close();
+        menu.typing(true); // no bar in the small one
+        if (pad.getVisibility() == View.VISIBLE) pad.setVisibility(View.INVISIBLE);
+        site.setVisibility(View.VISIBLE);
+        site.onResume();
+        site.requestFocus();
+        peek.show(play, game.getWidth(), game.getHeight());
+        applyWindow();
+    }
+
     /** Back to the site. The game stays as it is until it is opened again. */
     void leave() {
+        if (peek.on) {
+            peek.hide();
+            menu.typing(false);
+        }
         stalls.stop();
         calm.set(false);
         pad.releaseAll();
@@ -722,7 +755,7 @@ public final class MainActivity extends Activity {
         calm.set(false);
         if (pad != null) pad.releaseAll();
         if (!playing()) site.onPause();
-        else if (game != null) game.onPause();
+        if (game != null && (playing() || peek.on)) game.onPause();
         CookieManager.getInstance().flush();
     }
 
@@ -741,6 +774,7 @@ public final class MainActivity extends Activity {
             }
         } else {
             site.onResume();
+            if (peek.on) game.onResume();
             // The page would go on showing the numbers of that day; without a connection those are better than none
             if (pausedAt > 0 && SystemClock.elapsedRealtime() - pausedAt > 6 * 3600_000 && atHome())
                 site.evaluateJavascript("fetch(location.pathname,{cache:'no-store'}).then(r=>{if(r.ok)location.reload()}).catch(()=>{})", null);
