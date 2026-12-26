@@ -99,6 +99,7 @@ button { cursor: pointer; }
 .seg button { border-radius: 10px; }
 .seg button.on { background: rgba(255, 236, 214, 0.16); color: var(--text); }
 .seg.small { margin-top: 8px; display: flex; }
+.seg.small.of { margin: 0 0 14px; }
 .seg.small button { flex: 1; padding: 0; min-height: 34px; font-size: 13px; }
 .bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 0 0 12px; }
 .bar span { display: flex; gap: 18px; }

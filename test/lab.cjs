@@ -94,6 +94,13 @@ async function asApp(context) {
     app.calls.push(p);
     line = line.then(() => new Promise((ok) => setTimeout(ok, 1000))).then(() => {
       if (app.fail?.test(p)) return r.fulfill({ json: { success: false } }); // what the app says without a connection
+      // One old match, for the place it was played at: better by the day, and for a while with rank "?"
+      const old = /^users\/(\w+)\/records\/league\/recent\?limit=1&after=(\d+):0:0$/.exec(p);
+      if (old) {
+        const ago = Math.round((Date.now() - old[2]) / 86400000);
+        const now = { tr: 12000, rank: ago > 18 && ago < 24 ? "z" : "a", placement: ago > 18 && ago < 24 ? null : 300 + ago * ago * 12 };
+        return r.fulfill({ json: { success: true, data: { entries: [{ ts: new Date(old[2] - 5e6).toISOString(), extras: { league: { [old[1]]: [now, now] } } }] } } });
+      }
       if (p in app.answers) return r.fulfill({ json: { success: true, data: app.answers[p] } });
       return r.fulfill({ json: { success: false, error: { msg: "No such user!" } } });
     }).catch(() => {}); // the page has closed

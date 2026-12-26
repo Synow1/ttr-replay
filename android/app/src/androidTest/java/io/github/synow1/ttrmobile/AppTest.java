@@ -634,6 +634,56 @@ public class AppTest {
         assertEquals(first, app.pad.button("ccw").size, .01);
     }
 
+    /** Messages are kept from popping up only while the game is played, and only after a yes; calls and sound go on. */
+    @Test
+    public void calm() throws Exception {
+        android.app.NotificationManager all = app.getSystemService(android.app.NotificationManager.class);
+        int free = android.app.NotificationManager.INTERRUPTION_FILTER_ALL, quiet = android.app.NotificationManager.INTERRUPTION_FILTER_PRIORITY;
+        openPlay(false);
+        in.runOnMainSync(app::back);
+        in.runOnMainSync(() -> assertTrue(tapText(app.play, "게임 중 알림")));
+        SystemClock.sleep(500);
+        shot("calm_ask");
+        answer(false);
+        assertFalse(app.calm.on());
+        String who = app.getPackageName();
+        try {
+            shell("cmd notification allow_dnd " + who);
+            SystemClock.sleep(1000);
+            assertTrue(app.calm.allowed());
+            assertFalse("on without a yes", app.calm.on());
+            in.runOnMainSync(() -> assertTrue(tapText(app.play, "게임 중 알림")));
+            SystemClock.sleep(1500);
+            shot("calm_on");
+            assertEquals(quiet, all.getCurrentInterruptionFilter());
+            android.app.NotificationManager.Policy p = all.getConsolidatedNotificationPolicy();
+            assertTrue(p.toString(), (p.suppressedVisualEffects & android.app.NotificationManager.Policy.SUPPRESSED_EFFECT_PEEK) != 0);
+            int goOn = android.app.NotificationManager.Policy.PRIORITY_CATEGORY_CALLS | android.app.NotificationManager.Policy.PRIORITY_CATEGORY_ALARMS | android.app.NotificationManager.Policy.PRIORITY_CATEGORY_MEDIA;
+            assertEquals(p.toString(), goOn, p.priorityCategories & goOn);
+            assertEquals(p.toString(), 0, p.priorityCategories & (android.app.NotificationManager.Policy.PRIORITY_CATEGORY_MESSAGES | android.app.NotificationManager.Policy.PRIORITY_CATEGORY_CONVERSATIONS));
+            // Out of the game, by the menu or to another app, everything is as before
+            in.runOnMainSync(app::leave);
+            SystemClock.sleep(1000);
+            assertEquals(free, all.getCurrentInterruptionFilter());
+            openPlay(false);
+            SystemClock.sleep(1000);
+            assertEquals(quiet, all.getCurrentInterruptionFilter());
+            in.runOnMainSync(() -> in.callActivityOnPause(app));
+            SystemClock.sleep(1000);
+            assertEquals(free, all.getCurrentInterruptionFilter());
+            in.runOnMainSync(() -> in.callActivityOnResume(app));
+            SystemClock.sleep(1000);
+            assertEquals(quiet, all.getCurrentInterruptionFilter());
+            in.runOnMainSync(app::back);
+            in.runOnMainSync(() -> assertTrue(tapText(app.play, "게임 중 알림")));
+            SystemClock.sleep(1000);
+            assertEquals(free, all.getCurrentInterruptionFilter());
+            assertTrue("the rule stays behind", all.getAutomaticZenRules().isEmpty());
+        } finally {
+            shell("cmd notification disallow_dnd " + who);
+        }
+    }
+
     /** The menu says so when a hot phone has the game drawn less often. */
     @Test
     public void heat() throws Exception {

@@ -5,12 +5,14 @@ import { esc } from "../duel";
 export interface LineChart {
   title: string;
   sub?: string;
-  points: [x: number, y: number][];
+  points: [x: number, y: number][]; // NaN leaves a gap
   h?: number;
   dots?: [x: number, y: number][]; // the single values behind the line
   most?: number; // nothing above this is drawn: one very bad value would flatten the rest
   invert?: boolean; // smaller is better: put it on top
   zero?: boolean; // start the axis at zero
+  whole?: boolean; // counts from 1: no halves and no zero on the axis
+  log?: boolean; // for places: from 3000 to 1000 is as far as from 30 to 10
   step?: boolean;
   fmt(y: number): string;
   tick?(y: number): string;
@@ -24,8 +26,20 @@ function niceStep(span: number, parts: number): number {
   return [1, 2, 5, 10].map((m) => m * p).find((m) => m >= raw) ?? raw;
 }
 
+/** Round numbers for an axis on which each step multiplies: as many as fit, at most five. */
+function logTicks(lo: number, hi: number): number[] {
+  for (const parts of [[1, 2, 5], [1, 3], [1]]) {
+    const all: number[] = [];
+    for (let e = Math.floor(Math.log10(lo)); 10 ** e <= hi * 10; e++) for (const m of parts) all.push(Number((m * 10 ** e).toPrecision(1)));
+    const from = all.filter((v) => v <= lo * 1.0001).length - 1;
+    const to = all.findIndex((v) => v >= hi * 0.9999);
+    if (to - from < 5 || parts.length === 1) return all.slice(from, to + 1);
+  }
+  return [];
+}
+
 export function lineChart(el: HTMLElement, c: LineChart) {
-  const pts = c.points;
+  const pts = c.points.filter((p) => !Number.isNaN(p[1]));
   if (pts.length < 2) {
     el.innerHTML = "";
     return;
@@ -37,21 +51,31 @@ export function lineChart(el: HTMLElement, c: LineChart) {
   const ys = [...pts, ...(c.dots || [])].map((p) => p[1]).filter(inside);
   let lo = c.zero ? 0 : Math.min(...ys);
   let hi = Math.max(...ys);
-  if (hi === lo) hi = lo + 1;
-  const step = niceStep(hi - lo, 3);
-  lo = Math.floor(lo / step) * step;
-  hi = Math.ceil(hi / step) * step;
-  const ticks: number[] = [];
-  for (let v = lo; v <= hi + step / 2; v += step) ticks.push(v);
+  if (hi === lo) hi = c.log && !c.whole ? lo * 1.5 : lo + 1;
+  const log = c.log && hi / lo > 5;
+  let ticks: number[] = [];
+  if (log) {
+    ticks = logTicks(lo, hi);
+    [lo, hi] = [ticks[0], ticks[ticks.length - 1]];
+  } else {
+    const step = Math.max(c.whole ? 1 : 0, niceStep(hi - lo, 3));
+    lo = Math.floor(lo / step) * step;
+    hi = Math.ceil(hi / step) * step;
+    for (let v = lo; v <= hi + step / 2; v += step) ticks.push(v);
+    if (c.whole && !lo) lo = ticks[0] = 1;
+  }
   const label = c.tick || c.fmt;
   const L = 10 + Math.max(...ticks.map((t) => label(t).length)) * 6;
   const [x0, x1] = [(c.dots || pts)[0][0], pts[pts.length - 1][0]];
   const X = (x: number) => L + ((x - x0) / (x1 - x0 || 1)) * (W - L - R);
   const Y = (y: number) => {
-    const k = (y - lo) / (hi - lo);
+    const k = log ? Math.log(y / lo) / Math.log(hi / lo) : (y - lo) / (hi - lo);
     return T + (c.invert ? k : 1 - k) * (H - T - B);
   };
-  const d = pts.map(([x, y], i) => `${i ? (c.step ? `H${X(x).toFixed(1)}V` : `L${X(x).toFixed(1)} `) : `M${X(x).toFixed(1)} `}${Y(y).toFixed(1)}`).join("");
+  const parts: [number, number][][] = [[]];
+  for (const p of c.points) Number.isNaN(p[1]) ? parts.push([]) : parts[parts.length - 1].push(p);
+  const way = (l: [number, number][]) => l.map(([x, y], i) => `${i ? (c.step ? `H${X(x).toFixed(1)}V` : `L${X(x).toFixed(1)} `) : `M${X(x).toFixed(1)} `}${Y(y).toFixed(1)}`).join("") + (l.length === 1 ? "h.1" : "");
+  const lines = parts.filter((l) => l.length);
   const axis = c.axis || c.when;
   const last = pts[pts.length - 1];
   el.innerHTML = `<figure class="chart"><figcaption><span>${esc(c.title)}${c.sub ? ` <small>${esc(c.sub)}</small>` : ""}</span><span class="read"></span></figcaption>
@@ -59,7 +83,7 @@ export function lineChart(el: HTMLElement, c: LineChart) {
       ${ticks.map((t) => `<line class="grid" x1="${L}" x2="${W - R}" y1="${Y(t)}" y2="${Y(t)}"/><text x="${L - 5}" y="${Y(t) + 3.5}" text-anchor="end">${esc(label(t))}</text>`).join("")}
       <text x="${L}" y="${H - 3}">${esc(axis(x0))}</text><text x="${W - R}" y="${H - 3}" text-anchor="end">${esc(axis(x1))}</text>
       ${(c.dots || []).filter((p) => inside(p[1])).map(([x, y]) => `<circle class="dot" cx="${X(x).toFixed(1)}" cy="${Y(y).toFixed(1)}" r="1.8"/>`).join("")}
-      ${c.step || c.dots ? "" : `<path class="area" d="${d}L${X(x1).toFixed(1)} ${H - B}L${X(x0).toFixed(1)} ${H - B}Z"/>`}<path class="line" pathLength="1" d="${d}"/><line class="cur" y1="${T}" y2="${H - B}"/><circle class="at" r="4.5"/>
+      ${c.step || c.dots ? "" : `<path class="area" d="${lines.map((l) => `${way(l)}L${X(l[l.length - 1][0]).toFixed(1)} ${H - B}L${X(l[0][0]).toFixed(1)} ${H - B}Z`).join("")}"/>`}<path class="line" pathLength="1" d="${lines.map(way).join("")}"/><line class="cur" y1="${T}" y2="${H - B}"/><circle class="at" r="4.5"/>
     </svg></figure>`;
   const read = el.querySelector(".read")!;
   const cur = el.querySelector(".cur")!;

@@ -1,7 +1,7 @@
 import { getChProxyUrl } from "../directory";
 import { loadLocal, saveLocal } from "../localstore";
 import { ask } from "../net";
-import { run, SHAPE, shapeProfile, type News, type Profile, type Run } from "../shape.mjs";
+import { kday, run, SHAPE, shapeProfile, type News, type Profile, type Run } from "../shape.mjs";
 
 // Everything the pages read: files collected by scripts/sync_channel.mjs, plus live lookups when a proxy is set.
 // What a loader resolves to is known for sure; when something could not be fetched it throws.
@@ -443,6 +443,7 @@ const knownAs = (u: string, x: any, lg: any): Known => ({
   u, i: x._id, av: x.avatar_revision || 0, c: x.country || "", r: lg?.rank || "z", tr: lg?.tr ?? 0, a: lg?.apm || 0, p: lg?.pps || 0, gp: lg?.gamesplayed || 0, at: lg ? Date.now() : 0
 });
 let turn = 0;
+let looking = 0; // profiles on their way, which go first
 async function inTurn(path: string) {
   const at = Math.max(turn, Date.now());
   turn = at + 1000;
@@ -508,7 +509,13 @@ export async function loadProfile(name: string, step: Step, graphs = true): Prom
   if (!live) return null;
   const old = (await lookedUp()).get(name);
   const got = p ? time(p.at) : 0;
-  return lookUp(name, p && got > (old?.got ?? 0) ? { name, got, p } : old, step, graphs);
+  looking++;
+  try {
+    return await lookUp(name, p && got > (old?.got ?? 0) ? { name, got, p } : old, step, graphs);
+  } finally {
+    looking--;
+    turn = Date.now() + 1000;
+  }
 }
 
 interface Kept {
@@ -586,6 +593,49 @@ async function lookUp(name: string, old: Kept | undefined, step: Step, graphs: b
   const x = now(false);
   if (graphs && !lost) await keep({ name, got: Date.now(), p: x.p });
   return x;
+}
+
+/** The day to ask for next: the one furthest from those known. -1 once no gap is worth a request any more. */
+export function nextDay(days: number[], known: (day: number) => boolean): number {
+  const [first, last] = [days[0], days[days.length - 1]];
+  for (const d of [last, first]) if (!known(d)) return d;
+  const have = days.filter(known);
+  let [far, best] = [(last - first) / 36, -1];
+  let i = 0;
+  for (const d of days) {
+    while (have[i + 1] <= d) i++;
+    const gap = Math.min(d - have[i], (have[i + 1] ?? Infinity) - d);
+    if (gap > far) [far, best] = [gap, d];
+  }
+  return best;
+}
+
+/**
+ * The official place after the last league match of a day; 0 when there was none (rank "?"). TETR.IO notes it with every
+ * match, so a single old match is enough to know it. Fills `places` for the days, coarse first, one request a second.
+ * `step` is called after each and says whether to go on. What was asked once is kept on this device.
+ */
+export async function loadPlaces(id: string, days: number[], places: Map<number, number>, step: () => boolean) {
+  const key = `places:${id}`;
+  const today = kday(Date.now());
+  for (const [d, v] of (await loadLocal<[number, number][]>(key).catch(() => undefined)) || []) if (!places.has(d)) places.set(d, v);
+  const wait = (ms: number) => new Promise((ok) => setTimeout(ok, ms));
+  try {
+    while (step()) {
+      const d = nextDay(days, (x) => places.has(x));
+      if (d < 0) return;
+      while (looking) {
+        await wait(300);
+        if (!step()) return;
+      }
+      // The newest match that is older than the end of the day
+      const r = await inTurn(`users/${id}/records/league/recent?limit=1&after=${(d + 1) * 86400000 - 9 * 3600000}:0:0`);
+      const now = (r?.entries?.[0]?.extras?.league?.[id] || []).filter(Boolean).pop();
+      places.set(d, now?.placement > 0 ? now.placement : 0);
+    }
+  } finally {
+    await saveLocal(key, [...places].filter(([d]) => d < today)).catch(() => {}); // today goes on
+  }
 }
 
 const runsOf = new Map<string, { got: number; runs: Run[] }>();

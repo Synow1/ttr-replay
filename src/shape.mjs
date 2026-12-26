@@ -7,7 +7,8 @@ export const n = (v, d = 0) => (v == null ? 0 : Number(Number(v).toFixed(d)));
 export const level = (xp) => Math.floor((xp / 500) ** 0.6 + xp / (5000 + Math.max(0, xp - 4e6) / 5000) + 1);
 export const newsItem = (e) => [e.type, e.ts, e.data];
 /** The day in Korea, counted from 1970: times this many milliseconds, it is nine in the morning there. */
-const kday = (ms) => Math.floor((ms + 9 * 3600000) / 86400000);
+/** The day in Korea, counted from 1970. */
+export const kday = (ms) => Math.floor((ms + 9 * 3600000) / 86400000);
 const RECORDS = ["40l", "blitz", "zenith", "zenithex"];
 
 /** The rest of a match, for its own page: TR, rank and place before and after of both, and every round. */

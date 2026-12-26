@@ -81,6 +81,7 @@ public final class MainActivity extends Activity {
         super.onCreate(saved);
         now = this;
         prefs = getSharedPreferences("app", MODE_PRIVATE);
+        calm = new Calm(this);
         if (BuildConfig.DEBUG) WebView.setWebContentsDebuggingEnabled(true);
         root = new FrameLayout(this);
         root.setBackgroundColor(BG);
@@ -201,6 +202,7 @@ public final class MainActivity extends Activity {
         stalls.trimmed();
     }
 
+    Calm calm;
     boolean hot;
     private PowerManager.OnThermalStatusChangedListener warmth;
 
@@ -448,6 +450,7 @@ public final class MainActivity extends Activity {
         setPad(!replay && prefs.getBoolean("pad", true));
         game.requestFocus();
         stalls.start();
+        calm.set(resumed);
         if (!replay && !prefs.getBoolean("told", false)) {
             prefs.edit().putBoolean("told", true).apply();
             pad.setKeyboard(false); // most hold the phone; written down, so that it stays
@@ -646,6 +649,7 @@ public final class MainActivity extends Activity {
     /** Back to the site. The game stays as it is until it is opened again. */
     void leave() {
         stalls.stop();
+        calm.set(false);
         pad.releaseAll();
         menu.close();
         if (game != null) {
@@ -715,6 +719,7 @@ public final class MainActivity extends Activity {
         resumed = false;
         pausedAt = SystemClock.elapsedRealtime();
         stalls.stop();
+        calm.set(false);
         if (pad != null) pad.releaseAll();
         if (!playing()) site.onPause();
         else if (game != null) game.onPause();
@@ -726,7 +731,9 @@ public final class MainActivity extends Activity {
         super.onResume();
         resumed = true;
         updater.resumed();
+        calm.resumed();
         if (playing()) {
+            calm.set(true);
             if (game == null) play(gone); // its process ended meanwhile
             else {
                 game.onResume();

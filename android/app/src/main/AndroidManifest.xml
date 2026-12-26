@@ -5,6 +5,8 @@
     <!-- For the update button: the first is allowed by the player once, the second spares another question at every update -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
+    <!-- For keeping messages from popping up over the game; the player allows it in the settings, or not -->
+    <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
     <application
         android:label="TTR Mobile"
         android:icon="@mipmap/ic_launcher"

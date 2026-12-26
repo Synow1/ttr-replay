@@ -1,11 +1,11 @@
 import { loadArchive } from "../archive";
 import { esc } from "../duel";
 import { me as mine, setMe } from "../me";
-import type { Match, Mode, Profile, Run } from "../shape.mjs";
+import { kday, type Match, type Mode, type Profile, type Run } from "../shape.mjs";
 import { achText } from "./achtext";
 import { lineChart, radar } from "./chart";
 import {
-  addRecent, column, FRESH, hasLive, loadAch, loadField, loadHome, loadLadder, loadProfile, loadRuns, met, rowNumbers, showable, stars, stat, STATS, toggleStar, usualTr,
+  addRecent, column, FRESH, hasLive, loadAch, loadField, loadHome, loadLadder, loadPlaces, loadProfile, loadRuns, met, rowNumbers, showable, stars, stat, STATS, toggleStar, usualTr,
   type AchMeta, type Field, type Found, type Home, type Ladder, type Numbers, type Piece, type RecordMode, type Stat
 } from "./data";
 import {
@@ -14,7 +14,7 @@ import {
 import { everyone, find, ladderRow, near } from "./find";
 import { matchHref } from "./matchpage";
 import { form, LAST, usual } from "./mine";
-import { choice, failure, type Page } from "./page";
+import { choice, failure, lastChoice, type Page } from "./page";
 
 // One player: header, then tabs that fit a phone.
 
@@ -339,18 +339,67 @@ const pickRange = (el: HTMLElement, f: (days: number) => void) =>
   el.querySelectorAll<HTMLElement>("[data-n]").forEach((b) => b.addEventListener("click", () => f(Number(b.dataset.n))));
 function trChart(el: HTMLElement, x: Ctx) {
   // Room for the graph, so that nothing below it moves when it comes
-  if (x.missing.has("flow")) return void (el.innerHTML = `<div class="skel" style="padding:0"><i style="height:213px"></i></div>`);
+  if (x.missing.has("flow")) return void (el.innerHTML = `<div class="skel" style="padding:0"><i style="height:${lastChoice("flowOf", "tr") === "tr" ? 267 : 286}px"></i></div>`);
   if (x.failed.has("flow")) return failure(el, x.again, "그래프를 불러오지 못했어요");
   const flow = x.p?.flow || [];
   if (flow.length < 2) return void (el.innerHTML = `<h2>TR 변화</h2><p class="note">아직 그래프가 없어요.</p>`);
   const range = choice(x.page, "range", 90);
+  const kind = choice<"tr" | "place" | "top">(x.page, "flowOf", "tr");
+  // The matches in the list bring their place with them
+  const places = new Map<number, number>();
+  for (const m of [...(x.p?.recent || [])].reverse()) {
+    const now = m.x?.l[0]?.at(-1);
+    if (now) places.set(kday(Date.parse(m.t)), Math.max(0, now[2]));
+  }
+  let turn = 0; // of the drawings; an older one asks for nothing more
   const draw = () => {
+    const mine = ++turn;
     const last = flow[flow.length - 1][0];
     let pts = range.v ? flow.filter(([d]) => d >= last - range.v) : flow;
     if (pts.length < 2) pts = flow.slice(-2);
-    el.innerHTML = `<div class="plot"></div>${ranges(range.v)}`;
-    lineChart(el.querySelector(".plot")!, { title: "TR 변화", sub: "하루 마지막 경기 기준", points: pts, fmt: (v) => num(v), when: (d) => day(d * 86400000) });
+    el.innerHTML = `<div class="seg small of">${([["tr", "TR"], ["place", "등수"], ["top", "상위 %"]] as const).map(([k, t]) => `<button data-of="${k}" class="${k === kind.v ? "on" : ""}" aria-pressed="${k === kind.v}">${t}</button>`).join("")}</div>
+      <div class="plot"></div>${ranges(range.v)}<p class="note" role="status" ${kind.v === "tr" ? "hidden" : ""}>&nbsp;</p>`;
+    el.querySelectorAll<HTMLElement>("[data-of]").forEach((b) => b.addEventListener("click", () => ((kind.v = b.dataset.of as typeof kind.v), draw())));
     pickRange(el, (n) => ((range.v = n), draw()));
+    const plot = el.querySelector<HTMLElement>(".plot")!;
+    const when = (d: number) => day(d * 86400000);
+    if (kind.v === "tr") return lineChart(plot, { title: "TR 변화", sub: "하루 마지막 경기 기준", points: pts, fmt: (v) => num(v), when });
+
+    const note = el.querySelector<HTMLElement>(".note")!;
+    const days = pts.map(([d]) => d);
+    const line = (busy: boolean, lost = false) => {
+      const had = days.filter((d) => places.has(d));
+      const [some, none] = [had.filter((d) => places.get(d)), had.some((d) => !places.get(d))];
+      const size = x.l.size || 1;
+      if (some.length > 1) {
+        const percent = (v: number) => `${Number(v.toPrecision(2))}%`;
+        lineChart(plot, {
+          when, log: true, invert: true, whole: kind.v === "place",
+          points: had.map((d) => [d, places.get(d) ? (kind.v === "place" ? places.get(d)! : (places.get(d)! / size) * 100) : NaN]),
+          ...(kind.v === "place" ? { title: "등수 변화", sub: "그때의 공식 순위", fmt: (v: number) => `${num(v)}위`, tick: (v: number) => num(v) }
+            : { title: "상위 % 변화", sub: "지금 인원 기준", fmt: (v: number) => `≈${percent(v)}`, tick: percent })
+        });
+      } else plot.innerHTML = busy ? `<div class="skel" style="padding:0"><i style="height:155px"></i></div>` : `<p class="note pad">${lost ? "" : "이 기간에는 공식 순위가 없어요."}</p>`;
+      note.innerHTML = lost ? `옛 순위를 다 받지 못했어요 <button class="renew">다시 시도</button>`
+        : busy ? "옛 순위를 받는 중이에요. 받을수록 촘촘해져요"
+        : !hasLive() ? "최근 경기만 보여요. 앱에서는 옛날 것까지 나와요"
+        : kind.v === "top" ? `그때 순위를 지금 순위에 있는 ${num(size)}명으로 나눈 값이에요`
+        : none && some.length ? "빈 구간은 랭크가 ?라서 공식 순위가 없던 때예요" : "&nbsp;";
+      note.querySelector("button")?.addEventListener("click", draw);
+    };
+    line(hasLive());
+    if (!hasLive()) return;
+    let asked = -1;
+    let held = false; // a finger is on it: the line must not change under it
+    plot.addEventListener("pointerdown", () => (held = true));
+    for (const end of ["pointerup", "pointerleave", "pointercancel"]) plot.addEventListener(end, () => (held = false));
+    const on = () => mine === turn && el.isConnected && x.page.alive();
+    void loadPlaces(x.p!.id, days, places, () => {
+      if (!on()) return false;
+      plot.classList.toggle("still", asked > 0); // it grows without starting over
+      if (++asked === 0 || (asked >= 6 && asked % 3 === 0 && !held)) line(true);
+      return true;
+    }).then(() => on() && line(false), () => on() && line(false, true));
   };
   draw();
 }

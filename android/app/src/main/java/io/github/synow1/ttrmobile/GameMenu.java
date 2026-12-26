@@ -193,6 +193,18 @@ final class GameMenu {
             }
             redo();
         }));
+        // Android asks for this one, and only the player can say yes
+        right.addView(row("게임 중 알림", app.calm.on() ? "안 뜸" : "뜸", v -> {
+            boolean on = !app.calm.on();
+            if (on && !app.calm.allowed()) {
+                sure("치는 동안 카톡 같은 알림이 화면에 안 뜨고 소리도 안 나요. 알림 목록에는 쌓이고, 전화와 알람은 그대로 와요.\n\n다음 화면에서 TTR Mobile을 허용하고 돌아오세요", app.calm::ask);
+                return;
+            }
+            app.calm.want(on);
+            app.calm.set(on);
+            say(on ? "치는 동안 알림이 안 떠요. 전화와 알람은 그대로 와요" : "이제 알림이 떠요");
+            redo();
+        }));
         (wide ? left : both).addView(line());
         LinearLayout again = row("테트리오 새로고침", null, v -> sure("테트리오를 새로고침할까요?\n하던 판은 끝나요", () -> {
             close();
@@ -211,6 +223,12 @@ final class GameMenu {
             app.reload();
         })));
         right.addView(row("문제 해결", null, v -> show(this::repairs)));
+        if (wide) {
+            // Seven rows, a heading and a line: a little lower each, so that all are seen at once
+            int h = px(Math.max(40, Math.min(48, (over.getHeight() / dp - 78) / 7)));
+            for (LinearLayout half : new LinearLayout[]{left, right})
+                for (int i = 0; i < half.getChildCount(); i++) if (half.getChildAt(i) instanceof LinearLayout) half.getChildAt(i).setMinimumHeight(h);
+        }
         return both;
     }
 
