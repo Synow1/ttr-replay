@@ -371,14 +371,22 @@ export const crowd = (l: Ladder, f: Field | null, rank: string, k: Stat): Ladder
 /** Share of ranked players down to this value, 0..100. */
 export const topShare = (l: Ladder, k: Stat, v: number, own?: string) => (placeOf(l, k, v, own) / (l.size + (own !== undefined && l.row.has(own) ? 0 : 1))) * 100;
 
-/** Between which TR the middle half of those with about the same value stand; null when too few have it. */
-export function usualTr(l: Ladder, k: Stat, v: number): [number, number] | null {
-  const c = column(l, k);
-  for (const wide of [0.02, 0.04, 0.08]) {
-    const tr = l.tr.filter((_, i) => Math.abs(c[i] - v) <= v * wide).sort((a, b) => a - b);
-    if (tr.length >= 100) return [tr[Math.floor(tr.length / 4)], tr[Math.floor((tr.length * 3) / 4)]];
-  }
-  return null;
+/** The TR that goes with these APM, PPS and VS: the middle one of the hundred ranked players who play most like it, and
+ *  where half of them are. Tried on players left out (2026-12-26): off by 540 TR for half of them, by 370 between 15,000 and
+ *  20,000; Tetra Stats' formula, made for the old TR, by 2,000. Null when hardly anyone plays like it. */
+export function likelyTr(l: Ladder, { a, p, vs }: Pick<Numbers, "a" | "p" | "vs">, own?: string): { tr: number; low: number; high: number } | null {
+  if (!(a > 0 && p > 0 && vs > 0) || l.size < 1000) return null;
+  const [x, y, z] = [Math.log(a), Math.log(p), Math.log(vs)];
+  const skip = own === undefined ? undefined : l.row.get(own);
+  const far = new Float64Array(l.size);
+  for (let i = 0; i < l.size; i++)
+    far[i] = i === skip || !(l.a[i] > 0 && l.p[i] > 0 && l.vs[i] > 0) ? Infinity : (Math.log(l.a[i]) - x) ** 2 + (Math.log(l.p[i]) - y) ** 2 + (Math.log(l.vs[i]) - z) ** 2;
+  const near = far.slice().sort();
+  if (near[4] > 0.15 ** 2) return null;
+  const tr: number[] = [];
+  for (let i = 0; i < l.size && tr.length < 100; i++) if (far[i] <= near[99]) tr.push(l.tr[i]);
+  tr.sort((m, n) => m - n);
+  return { tr: (tr[49] + tr[50]) / 2, low: tr[25], high: tr[74] };
 }
 
 // ---------------------------------------------------------------- profiles

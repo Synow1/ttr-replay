@@ -5,7 +5,7 @@ import { recentDays, type DayRow, type Match, type Mode, type Profile, type Run 
 import { achText } from "./achtext";
 import { lineChart, radar } from "./chart";
 import {
-  addRecent, column, crowd, dayNumbers, FRESH, hasLive, loadAch, loadField, loadHome, loadDays, loadLadder, loadProfile, loadRuns, met, olderMatches, rowNumbers, showable, stars, stat, STAT_GROUPS, STATS, toggleStar, usualTr,
+  addRecent, column, crowd, dayNumbers, FRESH, hasLive, loadAch, loadField, loadHome, loadDays, loadLadder, loadProfile, loadRuns, met, olderMatches, rowNumbers, showable, stars, stat, STAT_GROUPS, STATS, toggleStar, likelyTr,
   type AchMeta, type Field, type Found, type Home, type Ladder, type Numbers, type Piece, type RecordMode, type Stat
 } from "./data";
 import {
@@ -260,11 +260,13 @@ function summary(el: HTMLElement, x: Ctx) {
       ${g ? `<p class="note">Glicko ${num(g.gl)} ± ${Math.round(g.rd)}${g.br && g.br !== "z" ? ` · 최고 랭크 ${g.br.toUpperCase()}` : ""} · ${num(g.gp)}판 ${num(g.gw)}승</p>${g.dc && r !== "z" ? `<p class="note">오차가 100을 넘으면 랭크가 ?로 숨겨져요. TR은 그대로예요.</p>` : ""}` : ""}
     </section>
     <section class="card"><div class="flow"></div></section>
+    ${guess(x, me)}
     ${info ? `<section class="card"><h2>플레이 스타일 <small>${r.toUpperCase()} 랭크 평균과 비교</small></h2><div class="style"><div class="radar"></div>${versusAverage(me, info)}</div></section>` : ""}`;
   }
   if (x.missing.has("sum") || x.failed.has("sum")) {
     el.innerHTML = `${me ? league : ""}<div class="rest">${skeleton(4)}</div>`;
     for (const later of [".flow", ".radar"]) el.querySelector(later)?.closest(".card")?.remove();
+    guessing(el, x);
     if (x.failed.has("sum")) failure(el.querySelector(".rest")!, x.again, "자세한 기록을 불러오지 못했어요");
     return;
   }
@@ -276,6 +278,7 @@ function summary(el: HTMLElement, x: Ctx) {
     setMe(mine() ? "" : x.name);
     summary(el, x);
   });
+  guessing(el, x);
   const flow = el.querySelector<HTMLElement>(".flow");
   if (flow && p) trChart(flow, x);
   else flow?.closest(".card")!.remove();
@@ -290,24 +293,54 @@ function summary(el: HTMLElement, x: Ctx) {
   fillTop(el, x.name).catch(() => el.querySelector("[data-top]")?.closest(".card")?.remove());
 }
 
+// What was typed into the card below; the page is drawn again whenever more of it arrives
+let tried = { name: "", open: false, a: "", p: "", vs: "" };
+const GUESS = ["a", "p", "vs"] as const;
+/** The TR this player's numbers usually go with, beside the real one; and the same for any numbers typed in. */
+function guess(x: Ctx, me: Numbers): string {
+  const got = likelyTr(x.l, me, x.name);
+  if (!got) return "";
+  if (tried.name !== x.name) tried = { name: x.name, open: false, a: me.a.toFixed(1), p: me.p.toFixed(2), vs: me.vs.toFixed(1) };
+  const d = Math.round(me.tr) - Math.round(got.tr);
+  return `<section class="card guess"><h2>스탯으로 추정한 TR</h2>
+      ${guessed(x, got, !me.tr ? "" : Math.abs(d) < 50 ? "실제 TR이랑 거의 같아요" : `실제 TR이 ${num(Math.abs(d))} 더 ${d > 0 ? "높아요" : "낮아요"}`)}
+      <p class="note">APM·PPS·VS가 제일 비슷한 유저 100명의 가운데 값이에요. 그중 절반이 ${num(got.low)}~${num(got.high)} TR이에요.</p>
+      <details ${tried.open ? "open" : ""}><summary>숫자 넣어서 계산해 보기</summary>
+        <form class="try">${GUESS.map((k) => `<label><small>${STATS[k].label}</small><input name="${k}" inputmode="decimal" autocomplete="off" maxlength="6" value="${esc(tried[k])}" /></label>`).join("")}</form><div class="tried" aria-live="polite"></div></details></section>`;
+}
+function guessed(x: Ctx, { tr }: { tr: number }, text: string): string {
+  const rank = Object.entries(x.home?.ranks || {}).filter(([k, v]) => k !== "total" && v.count).sort((a, b) => b[1].tr - a[1].tr).find(([, v]) => v.tr <= tr)?.[0];
+  return `<div class="league">${rank ? rankBadge(rank) : ""}<div><b class="tr">≈${num(tr)}</b><i class="unit">TR</i>${text ? `<div class="where">${text}</div>` : ""}</div></div>`;
+}
+function guessing(el: HTMLElement, x: Ctx) {
+  const form = el.querySelector<HTMLFormElement>(".try");
+  if (!form) return;
+  const out = el.querySelector<HTMLElement>(".tried")!;
+  const tell = () => {
+    const [a, p, vs] = GUESS.map((k) => Number((tried[k] = form.querySelector<HTMLInputElement>(`[name=${k}]`)!.value).replace(",", ".")));
+    const got = likelyTr(x.l, { a, p, vs });
+    out.innerHTML = got ? guessed(x, got, `비슷한 유저 절반이 ${num(got.low)}~${num(got.high)}`) : `<p class="note">${a > 0 && p > 0 && vs > 0 ? "이런 스탯으로 치는 유저가 거의 없어서 추정하기 어려워요." : "세 칸을 다 채워 주세요."}</p>`;
+  };
+  form.addEventListener("input", tell);
+  form.addEventListener("submit", (e) => (e.preventDefault(), (document.activeElement as HTMLElement | null)?.blur()));
+  const more = form.closest("details")!;
+  more.addEventListener("toggle", () => (tried.open = more.open) && tell());
+  if (tried.open) tell();
+}
+
 /** During the placement games: how far along, and how the numbers compare with everyone's. */
 function placing(x: Ctx, g: Profile["league"]): string {
-  const { l, home } = x;
+  const { l } = x;
   const n = Math.min(10, g.gp);
   const now: Numbers = { tr: 0, a: g.a || 0, p: g.p || 0, vs: g.vs || 0, gx: 0, gp: g.gp, gw: g.gw };
   const cells = (["a", "p", "vs", "win"] as Stat[]).map((k) => {
     const v = stat(now, k);
     return `<div><small>${STATS[k].label}</small><b>${showStat(k, v)}</b>${among(l, k, k === "win" ? 0 : v, x.name)}</div>`;
   });
-  const about = l.size && now.vs && g.gp >= 3 ? usualTr(l, "vs", now.vs) : null;
-  const ranks = Object.entries(home?.ranks || {}).filter(([k, v]) => k !== "total" && v.count).sort((a, b) => b[1].tr - a[1].tr);
-  const at = (tr: number) => (ranks.find(([, v]) => v.tr <= tr)?.[0] ?? "").toUpperCase();
-  const names = about && ranks.length ? [...new Set(about.map(at))].join("~") : "";
   return `<section class="card"><h2>테트라 리그 <small>배치 경기</small></h2>
       <div class="placing"><b class="tr">${n}</b><i class="unit">/10</i><div class="ten">${Array.from({ length: 10 }, (_, i) => `<i class="${i < n ? "on" : ""}"></i>`).join("")}</div></div>
       <p class="note">${n < 10 ? `${10 - n}판 더 하면 TR과 랭크가 나와요.` : "TR과 랭크가 곧 나와요."}</p>
-      <div class="stats">${cells.join("")}</div>
-      ${about ? `<p class="note">VS가 비슷한 유저의 절반이 ${num(about[0])}~${num(about[1])} TR${names ? ` (${names})` : ""}에 있어요. 순위표로 어림잡은 값이라 실제 배치 결과와 다를 수 있어요.</p>` : ""}</section>`;
+      <div class="stats">${cells.join("")}</div></section>${g.gp >= 3 ? guess(x, now) : ""}`;
 }
 
 function nextRank(x: Ctx): string {
