@@ -131,7 +131,7 @@ button { cursor: pointer; }
 .rows { margin-inline: calc(var(--edge) * -1); }
 .row, .match { display: flex; align-items: center; position: relative; content-visibility: auto; contain-intrinsic-size: auto 64px; }
 .row::after, .match::after { content: ""; position: absolute; inset: auto var(--edge) 0 58px; height: 1px; background: var(--line); }
-.match { contain-intrinsic-size: auto 112px; }
+.match { contain-intrinsic-size: auto 110px; }
 .match::after { left: var(--edge); }
 .end { height: 1px; }
 .row > a:first-child, .match > a, .match > div { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; padding: 10px var(--edge) 10px 6px; color: var(--text); min-height: 64px; transition: background 0.25s; }
@@ -198,15 +198,20 @@ html:not(.pics) .ava { display: none; }
 .up { color: var(--good); }
 .down { color: var(--bad); }
 /* The player of the page on a lit line, the other one below it */
-.duo { display: grid; grid-template-columns: repeat(4, 48px); margin: 3px 0 0 -6px; font-variant-numeric: tabular-nums; }
+.duo { display: grid; grid-template-columns: repeat(4, minmax(0, 48px)); margin: 3px 0 0 -6px; font-variant-numeric: tabular-nums; }
 .duo i { font-size: 10px; line-height: 1.3; opacity: 0.75; }
 .duo b { font-weight: 400; line-height: 1.35; }
 .lit { padding: 1px 6px; border-radius: 5px; font-style: normal; color: var(--text); background: rgba(255, 236, 214, 0.13); }
 .duo > * { padding: 0 0 0 6px; }
+@media (max-width: 350px) { .duo > * { padding-left: 4px; } }
 .duo i + b, .duo i + b + b, .duo i + b + b + b, .duo i + b + b + b + b { background: rgba(255, 236, 214, 0.13); }
 .duo i + b { border-radius: 5px 0 0 5px; }
 .duo i + b + b + b + b { border-radius: 0 5px 5px 0; }
 .duo .more { color: var(--text); font-weight: 600; }
+.foe { display: flex; align-items: center; }
+.foe > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.foe > em { flex: none; margin-left: 6px; font: 17px/1.2 var(--tetr); font-variant-numeric: tabular-nums; }
+.foe > em small { margin-left: 3px; font-size: 11px; color: var(--muted); }
 .match .who .rank { min-width: 20px; width: auto; height: 20px; margin-left: 6px; vertical-align: -4px; }
 .match .who .rank.has-img, html.pics .match .who .rank:has(> .rank-img) { width: 20px; }
 .match .who .rank > .rank-txt { font-size: 15px; -webkit-text-stroke: 0; }

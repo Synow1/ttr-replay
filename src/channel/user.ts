@@ -596,7 +596,7 @@ function matchRow(m: Match, p: Profile, name: string): string {
   const line = (a: number[], b: number[]) => show.map((f, i) => `<b class="${a[i] > b[i] ? "more" : ""}">${f(a[i])}</b>`).join("");
   // Someone left: the end was not played out
   const dq = m.res.startsWith("dq") && how !== "none";
-  const inner = `<i class="wl ${{ win: "w", loss: "l", none: "" }[how]} ${dq ? "dq" : ""}">${dq ? "<small>몰수</small>" : ""}${{ win: "승리", loss: "패배", none: "무효" }[how]}</i><span class="who"><b>${esc(m.o)}${m.ot ? rankBadge(m.ot[1]) : ""}</b><small>${ago(m.t)}${gain}${m.ot ? ` · 상대 ${num(m.ot[0])}` : ""}</small>
+  const inner = `<i class="wl ${{ win: "w", loss: "l", none: "" }[how]} ${dq ? "dq" : ""}">${dq ? "<small>몰수</small>" : ""}${{ win: "승리", loss: "패배", none: "무효" }[how]}</i><span class="who"><b class="foe"><span>${esc(m.o)}</span>${m.ot ? `${rankBadge(m.ot[1])}<em>${num(m.ot[0])}<small>TR</small></em>` : ""}</b><small>${ago(m.t)}${gain}</small>
     ${dq && !m.me[1] && !m.op[1] ? `<small>${how === "win" ? "상대가" : "먼저"} 나가서 끝난 경기</small>` : `<small class="duo"><i>APM</i><i>PPS</i><i>VS</i><i>APP</i>${line(mine, theirs)}${line(theirs, mine)}</small>`}</span>
     <span class="val"><b><span class="${m.me[0] < m.op[0] ? "less" : ""}">${m.me[0]}</span> : <span class="${m.op[0] < m.me[0] ? "less" : ""}">${m.op[0]}</span></b></span><span class="play ${l ? "" : "off"}">${l ? "▶" : "만료"}</span>`;
   // How it went is known even once the replay is gone
