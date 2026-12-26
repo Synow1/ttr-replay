@@ -366,6 +366,8 @@ export function placeOf(l: Ladder, k: Stat, v: number, own?: string): number {
   if (row !== undefined && c[row] > v) above--;
   return above + 1;
 }
+/** Whom a number is measured against: a "?" against everyone, as the map shows them, and so is everyone's win rate, which has no official place. */
+export const crowd = (l: Ladder, f: Field | null, rank: string, k: Stat): Ladder => (f?.size && k !== "tr" && (k === "win" || rank === "z") ? f : l);
 /** Share of ranked players down to this value, 0..100. */
 export const topShare = (l: Ladder, k: Stat, v: number, own?: string) => (placeOf(l, k, v, own) / (l.size + (own !== undefined && l.row.has(own) ? 0 : 1))) * 100;
 

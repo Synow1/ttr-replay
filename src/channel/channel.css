@@ -208,10 +208,10 @@ html:not(.pics) .ava { display: none; }
 .duo i + b { border-radius: 5px 0 0 5px; }
 .duo i + b + b + b + b { border-radius: 0 5px 5px 0; }
 .duo .more { color: var(--text); font-weight: 600; }
-.side { display: grid; grid-template-columns: minmax(0, 1fr) 22px 50px 42px 16px; align-items: center; gap: 5px; margin-left: -6px; padding: 2px 6px; border-radius: 6px; font-variant-numeric: tabular-nums; }
+.side { display: grid; grid-template-columns: minmax(0, 1fr) 22px 56px 38px 16px; align-items: center; gap: 4px; margin-left: -6px; padding: 2px 6px; border-radius: 6px; font-variant-numeric: tabular-nums; }
 .side:first-child { background: rgba(255, 236, 214, 0.13); }
-.side em { font: 17px/1.2 var(--tetr); text-align: right; }
-.side i { font-style: normal; font-size: 11px; }
+.side em { font: 17px/1.2 var(--tetr); text-align: right; white-space: nowrap; }
+.side i { font-style: normal; font-size: 11px; white-space: nowrap; }
 .side strong { font: 21px/1.1 var(--tetr); text-align: right; }
 .match .who .rank { min-width: 20px; width: auto; height: 20px; }
 .match .who .rank.has-img, html.pics .match .who .rank:has(> .rank-img) { width: 20px; }

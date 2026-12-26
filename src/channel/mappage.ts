@@ -1,6 +1,6 @@
 import { getRankStyle } from "../directory";
 import { me } from "../me";
-import { loadField, loadLadder, placeText, rowNumbers, stat, STAT_GROUPS, STATS, type Stat } from "./data";
+import { crowd, loadField, loadLadder, placeText, rowNumbers, stat, STAT_GROUPS, STATS, type Stat } from "./data";
 import { among, esc, flag, num, placeTag, rankBadge, showStat } from "./format";
 import { clamp, LadderMap, UNRANKED, VIEWS, type View } from "./map";
 
@@ -192,7 +192,7 @@ export async function mapPage(el: HTMLElement, query: URLSearchParams, alive: ()
     const v = map.view;
     const cell = (k: Stat) => {
       const x = stat(me, k);
-      return `<div><small>${STATS[k].label}</small><b>${showStat(k, x)}</b>${among(ranked, k, k === "rd" ? 0 : x, l.u[i])}</div>`;
+      return `<div><small>${STATS[k].label}</small><b>${showStat(k, x)}</b>${among(crowd(ranked, l, l.r[i], k), k, k === "rd" ? 0 : x, l.u[i])}</div>`;
     };
     card.innerHTML = `<a href="#/u/${encodeURIComponent(l.u[i])}">${rankBadge(l.r[i])}<span><b>${flag(l.c[i])}${esc(l.u[i])}</b><small>${l.r[i] === "z" ? `세계 ${placeText(l, i)}위` : placeTag(l.place[i])} · ${num(l.tr[i])} TR</small></span><i class="go">프로필</i></a><div class="map-nums">${cell(v.x)}${cell(v.y)}</div>`;
   };

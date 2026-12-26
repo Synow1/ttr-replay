@@ -5,7 +5,7 @@ import { recentDays, type DayRow, type Match, type Mode, type Profile, type Run 
 import { achText } from "./achtext";
 import { lineChart, radar } from "./chart";
 import {
-  addRecent, column, dayNumbers, FRESH, hasLive, loadAch, loadField, loadHome, loadDays, loadLadder, loadProfile, loadRuns, met, olderMatches, rowNumbers, showable, stars, stat, STAT_GROUPS, STATS, toggleStar, usualTr,
+  addRecent, column, crowd, dayNumbers, FRESH, hasLive, loadAch, loadField, loadHome, loadDays, loadLadder, loadProfile, loadRuns, met, olderMatches, rowNumbers, showable, stars, stat, STAT_GROUPS, STATS, toggleStar, usualTr,
   type AchMeta, type Field, type Found, type Home, type Ladder, type Numbers, type Piece, type RecordMode, type Stat
 } from "./data";
 import {
@@ -26,6 +26,7 @@ interface Ctx {
   missing: ReadonlySet<Piece>; // still on its way
   failed: ReadonlySet<Piece>; // could not be fetched
   l: Ladder; // everyone with a rank, to compare with; nobody until it is there
+  f: Field; // the same with the "?" among them
   row: number; // where in the field, or -1
   place: number; // official place, or 0
   rd: number;
@@ -101,7 +102,7 @@ export async function userPage(el: HTMLElement, raw: string, page: Page) {
       : listed ? rowNumbers(f, row) : null;
     const rank = g?.gp ? g.r : listed ? f.r[row] : "z";
     ctx = {
-      name, p, missing, failed, l, row, me, home, rank, page,
+      name, p, missing, failed, l, f, row, me, home, rank, page,
       place: g && g.s > 0 ? g.s : rank !== "z" && listed ? f.place[row] : 0,
       rd: g?.rd || (row >= 0 ? f.rd[row] : 0),
       hiddenPlace: rank === "z" && listed && f.r[row] === "z" ? f.place[row] : 0,
@@ -254,7 +255,7 @@ function summary(el: HTMLElement, x: Ctx) {
       ${r === "z" && me.gp >= 10 ? `<p class="note">랭크가 ?인 건 레이팅 오차(±${Math.round(x.rd)})가 100보다 커서예요. 몇 판 하면 다시 나와요.</p>` : nextRank(x)}
       <div class="stats">${wide.map((k) => {
         const v = stat(me, k);
-        return `<div><small>${STATS[k].label}</small><b>${showStat(k, v)}</b>${among(l, k, v, x.name)}</div>`;
+        return `<div><small>${STATS[k].label}</small><b>${showStat(k, v)}</b>${among(crowd(l, x.f, r, k), k, v, x.name)}</div>`;
       }).join("")}</div>
       ${g ? `<p class="note">Glicko ${num(g.gl)} ± ${Math.round(g.rd)}${g.br && g.br !== "z" ? ` · 최고 랭크 ${g.br.toUpperCase()}` : ""} · ${num(g.gp)}판 ${num(g.gw)}승</p>${g.dc && r !== "z" ? `<p class="note">오차가 100을 넘으면 랭크가 ?로 숨겨져요. TR은 그대로예요.</p>` : ""}` : ""}
     </section>
