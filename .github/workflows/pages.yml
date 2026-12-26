@@ -5,7 +5,8 @@ on:
     branches: [main]
     paths-ignore: ["android/**", "docs/**", ".github/workflows/android.yml"]
   schedule:
-    - cron: "23 1,7,13,19 * * *"
+    # GitHub leaves out about half of these; the ladder is to be renewed three times a day
+    - cron: "23 1-22/3 * * *"
   workflow_dispatch:
 
 permissions:
@@ -71,7 +72,7 @@ jobs:
         run: node scripts/sync_channel.mjs
         env:
           # A code push should be quick: a few profiles, unless nothing was kept from earlier runs
-          PROFILE_BUDGET: ${{ github.event_name != 'schedule' && steps.kept.outputs.cache-matched-key != '' && '60' || '1100' }}
+          PROFILE_BUDGET: ${{ github.event_name != 'schedule' && steps.kept.outputs.cache-matched-key != '' && '60' || '700' }}
           # Old places on the graphs: collected bit by bit, not while a code push waits
           PLACES_BUDGET: ${{ github.event_name == 'push' && '0' || '900' }}
         continue-on-error: true

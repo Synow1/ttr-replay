@@ -140,7 +140,7 @@ function renamed(users) {
 
 // ---------------------------------------------------------------- everyone with a rank, column by column
 
-await part("ladder", 20, async () => {
+await part("ladder", 6, async () => {
   const list = await pages("users/by/league", Infinity);
   if (list.length < 5000) throw new Error(`only ${list.length} players`);
   renamed(list.map((u) => [u._id, u.username]));
