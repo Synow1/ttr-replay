@@ -1,4 +1,4 @@
-import { countryToFlag, getRankIconUrl, getRankStyle } from "./directory";
+import { countryToFlag, getRankIconUrl, getRankStyle, isRankIconReady } from "./directory";
 import { esc } from "./duel";
 import { firstTo, type MatchInfo, type MatchPlayer } from "./match";
 import { modeName, picture, trText } from "./overview";
@@ -89,7 +89,7 @@ function side(p: MatchPlayer, s: Standing | null, i: number): string {
   return `<div class="in-side s${i + 1}"><div class="in-card">
     ${picture(p)}
     <strong style="--n:${Math.max(8, p.name.length)}">${esc(p.name)}</strong>
-    <div class="in-stand num">${st ? `<b class="in-rank" style="color:${st.fg};--glow:${st.border}" aria-label="${esc(st.label)}"><span class="rank-txt" aria-hidden="true">${st.label}</span>${rankImg}</b><span><b data-tr="${i}">${trText(s!)}</b> <small>TR</small></span>` : ""}
+    <div class="in-stand num">${st ? `<b class="in-rank${isRankIconReady(rankSrc) ? " has-img" : ""}" style="color:${st.fg};--glow:${st.border}" aria-label="${esc(st.label)}"><span class="rank-txt" aria-hidden="true">${st.label}</span>${rankImg}</b><span><b data-tr="${i}">${trText(s!)}</b> <small>TR</small></span>` : ""}
       ${s?.place ? `<span class="in-place">${s.place}</span>` : ""}<span class="in-flag">${countryToFlag(p.c)}</span></div>
   </div></div>`;
 }

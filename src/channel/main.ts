@@ -1,6 +1,6 @@
 import { APP } from "../app";
 import { noPicture } from "../identicon";
-import { getAvatarUrl } from "../directory";
+import { getAvatarUrl, markRankIconReady } from "../directory";
 import { newer, onNewLadder } from "./data";
 import { boardPage, BOARDS } from "./lists";
 import { achOnePage, achPage } from "./achieve";
@@ -311,8 +311,10 @@ for (const a of tabs)
 // Players without a picture get the pattern TETR.IO gives them; other pictures that do not exist go
 document.addEventListener("load", (e) => {
   const t = e.target;
-  if (t instanceof HTMLImageElement && "rankImg" in t.dataset && t.naturalWidth > 0)
+  if (t instanceof HTMLImageElement && "rankImg" in t.dataset && t.naturalWidth > 0) {
+    markRankIconReady(t.getAttribute("src") || "");
     t.parentElement?.classList.add("has-img");
+  }
 }, true);
 addEventListener("error", (e) => {
   const t = e.target;

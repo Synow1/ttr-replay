@@ -15,7 +15,9 @@ import {
   getRankIconUrl,
   getRankStyle,
   isHidden,
+  isRankIconReady,
   loadDirectory,
+  markRankIconReady,
   searchDirectory,
   setChProxyUrl,
   type DirectoryPayload,
@@ -1382,10 +1384,17 @@ class ReplayViewerApp {
   /** Pictures come from tetr.io; the lists make room for them only once one has loaded. */
   #probePictures() {
     if (BUNDLED) return;
+    try {
+      if (localStorage.getItem("ttr_ch_pics")) document.documentElement.classList.add("pics");
+    } catch {
+      // private mode
+    }
     document.addEventListener("load", (e) => {
       const t = e.target;
-      if (t instanceof HTMLImageElement && "rankImg" in t.dataset && t.naturalWidth > 0)
+      if (t instanceof HTMLImageElement && "rankImg" in t.dataset && t.naturalWidth > 0) {
+        markRankIconReady(t.getAttribute("src") || "");
         t.parentElement?.classList.add("has-img");
+      }
     }, true);
     window.addEventListener("error", (e) => {
       const t = e.target;
@@ -1398,14 +1407,15 @@ class ReplayViewerApp {
     }, true);
     const probe = new Image();
     probe.onload = () => document.documentElement.classList.add("pics");
+    probe.onerror = () => document.documentElement.classList.remove("pics");
     probe.src = getAvatarUrl({ id: "5e9d4eec530bc13f9fdcd2c0" });
   }
 
   #renderRankBadgeHtml(rank: string): string {
     const st = getRankStyle(rank);
     const src = getRankIconUrl(rank);
-    const img = src ? `<img class="rank-img" src="${escHtml(src)}" alt="" loading="lazy" decoding="async" data-pic data-rank-img />` : "";
-    return `<span class="rank-badge num" style="color:${st.fg};background:${st.bg};border-color:${st.border}" aria-label="${escHtml(st.label)}"><span class="rank-txt" aria-hidden="true">${st.label}</span>${img}</span>`;
+    const img = src ? `<img class="rank-img" src="${escHtml(src)}" alt="" decoding="async" data-pic data-rank-img />` : "";
+    return `<span class="rank-badge num${isRankIconReady(src) ? " has-img" : ""}" style="color:${st.fg};background:${st.bg};border-color:${st.border}" aria-label="${escHtml(st.label)}"><span class="rank-txt" aria-hidden="true">${st.label}</span>${img}</span>`;
   }
 
   /** Official standing, "≈n" for a hidden rank placed by TR, or a dash. */

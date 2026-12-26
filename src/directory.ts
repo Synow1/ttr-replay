@@ -85,12 +85,22 @@ export function getRankStyle(rank: string): RankStyle {
   return RANK_STYLES[key] || RANK_STYLES.z;
 }
 
+const READY_RANK_ICONS = new Set<string>();
+
 /** Official TETR.IO rank icon URL, empty in bundled offline builds. */
 export function getRankIconUrl(rank: string): string {
   if (BUNDLED) return "";
   const key = (rank || "z").toLowerCase();
   const safe = Object.prototype.hasOwnProperty.call(RANK_STYLES, key) ? key : "z";
   return `https://tetr.io/res/league-ranks/${safe}.png`;
+}
+
+export function markRankIconReady(src: string): void {
+  if (src) READY_RANK_ICONS.add(src);
+}
+
+export function isRankIconReady(src: string): boolean {
+  return !!src && READY_RANK_ICONS.has(src);
 }
 
 /** TETR.IO shows "?" and no standing while a rating is too uncertain, although the TR is still there. */

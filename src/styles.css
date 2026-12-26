@@ -1182,7 +1182,8 @@ html:not(.pics) .avatar-box {
   pointer-events: none;
 }
 
-.rank-badge.has-img {
+.rank-badge.has-img,
+html.pics .rank-badge:has(> .rank-img) {
   width: 26px;
   min-width: 26px;
   height: 26px;
@@ -1191,7 +1192,8 @@ html:not(.pics) .avatar-box {
   background: transparent !important;
 }
 
-.rank-badge.has-img > .rank-txt {
+.rank-badge.has-img > .rank-txt,
+html.pics .rank-badge:has(> .rank-img) > .rank-txt {
   opacity: 0;
 }
 

@@ -165,10 +165,10 @@ html:not(.pics) .ava { display: none; }
 .rank > .rank-txt { text-align: center; font: 700 23px/1 var(--tetr); -webkit-text-stroke: 0.6px; color: var(--c); background: linear-gradient(170deg, color-mix(in oklab, var(--c) 72%, white), var(--c) 45%, var(--d)); -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; }
 .rank sup { font-size: 0.68em; line-height: 0; vertical-align: 0.42em; margin-left: 1px; }
 .rank > .rank-img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; opacity: 0; pointer-events: none; }
-.rank.has-img > .rank-txt { opacity: 0; }
+.rank.has-img > .rank-txt, html.pics .rank:has(> .rank-img) > .rank-txt { opacity: 0; }
 .rank.has-img > .rank-img { opacity: 1; }
 .rank.big { min-width: 76px; width: auto; height: 76px; filter: drop-shadow(0 0 22px color-mix(in oklab, var(--d) 60%, transparent)); }
-.rank.big.has-img { width: 76px; }
+.rank.big.has-img, html.pics .rank.big:has(> .rank-img) { width: 76px; }
 .rank.big > .rank-txt { padding: 0 4px 0 0; font-size: 74px; -webkit-text-stroke: 1px; }
 .play { flex: none; min-width: 44px; min-height: 44px; display: grid; place-items: center; color: var(--accent); font-size: 15px; }
 .play.off { color: var(--muted); font-size: 11px; }
@@ -182,7 +182,7 @@ html:not(.pics) .ava { display: none; }
 .duo b { font-weight: 400; }
 .duo .more { color: var(--text); }
 .match .who .rank { min-width: 20px; width: auto; height: 20px; margin-left: 6px; vertical-align: -4px; }
-.match .who .rank.has-img { width: 20px; }
+.match .who .rank.has-img, html.pics .match .who .rank:has(> .rank-img) { width: 20px; }
 .match .who .rank > .rank-txt { font-size: 15px; -webkit-text-stroke: 0; }
 .top-run { color: var(--accent); }
 .sprint .match .who { padding-left: 8px; }
@@ -507,7 +507,7 @@ tbody th .rank { width: 28px; height: 28px; min-width: 28px; }
   .row .ava { display: none; }
   .mode .big { font-size: 22px; }
   .rank.big { min-width: 60px; height: 60px; }
-  .rank.big.has-img { width: 60px; }
+  .rank.big.has-img, html.pics .rank.big:has(> .rank-img) { width: 60px; }
   .rank.big > .rank-txt { font-size: 58px; }
   .league .tr { font-size: 38px; }
 }
