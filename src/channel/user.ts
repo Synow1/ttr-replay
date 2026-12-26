@@ -553,7 +553,7 @@ async function games(el: HTMLElement, x: Ctx) {
       <div class="stats three"><div><small>전적</small><b>${record(won, done.length - won)}</b>${done.length ? `<em>승률 ${Math.round((won / done.length) * 100)}%</em>` : ""}</div><div><small>흐름</small><b>${!streak ? "—" : `${Math.abs(streak)}${Math.abs(streak) > 1 ? "연" : ""}${streak > 0 ? "승" : "패"}`}</b></div><div><small>라운드</small><b>${list.reduce((s, m) => s + m.me[0], 0)} : ${list.reduce((s, m) => s + m.op[0], 0)}</b></div></div>
       <div class="form">${done.slice().reverse().map((m) => `<i class="${wins(m) ? "w" : "l"}" title="${esc(m.o)} ${m.me[0]}-${m.op[0]}"></i>`).join("")}</div>${done.length > 1 ? `<div class="ends"><span>예전</span><span>최근</span></div>` : ""}
       ${often.length ? `<p class="note">자주 만난 상대: ${often.map(([n, [a, b]]) => `<a href="#/u/${encodeURIComponent(n)}">${esc(n)}</a> ${a}승 ${b}패`).join(" · ")}</p>` : ""}${againstBetter(done)}</section>
-      <p class="note legend-line">숫자는 APM · PPS · VS · APP, 윗줄이 ${esc(x.name)}</p>
+      <p class="note legend-line">숫자 윗줄이 ${esc(x.name)}, 아랫줄이 상대</p>
       <ol class="rows matches"></ol>` : `<p class="note pad">최근 리그 경기가 없어요.</p>`}`;
   // Before the list, whose end is far away
   el.querySelector(".legend-line, .pad")!.insertAdjacentHTML("beforebegin", `<div class="kept"></div>`);
@@ -597,7 +597,7 @@ function matchRow(m: Match, p: Profile, name: string): string {
   // Someone left: the end was not played out
   const dq = m.res.startsWith("dq") && how !== "none";
   const inner = `<i class="wl ${{ win: "w", loss: "l", none: "" }[how]} ${dq ? "dq" : ""}">${dq ? "<small>몰수</small>" : ""}${{ win: "승리", loss: "패배", none: "무효" }[how]}</i><span class="who"><b>${esc(m.o)}${m.ot ? rankBadge(m.ot[1]) : ""}</b><small>${ago(m.t)}${gain}${m.ot ? ` · 상대 ${num(m.ot[0])}` : ""}</small>
-    ${dq && !m.me[1] && !m.op[1] ? `<small>${how === "win" ? "상대가" : "먼저"} 나가서 끝난 경기</small>` : `<small class="duo">${line(mine, theirs)}${line(theirs, mine)}</small>`}</span>
+    ${dq && !m.me[1] && !m.op[1] ? `<small>${how === "win" ? "상대가" : "먼저"} 나가서 끝난 경기</small>` : `<small class="duo"><i>APM</i><i>PPS</i><i>VS</i><i>APP</i>${line(mine, theirs)}${line(theirs, mine)}</small>`}</span>
     <span class="val"><b><span class="${m.me[0] < m.op[0] ? "less" : ""}">${m.me[0]}</span> : <span class="${m.op[0] < m.me[0] ? "less" : ""}">${m.op[0]}</span></b></span><span class="play ${l ? "" : "off"}">${l ? "▶" : "만료"}</span>`;
   // How it went is known even once the replay is gone
   const href = l && !l.href.startsWith("#") ? l.href : matchHref(m, { id: p.id, name, c: p.c, av: p.av });
