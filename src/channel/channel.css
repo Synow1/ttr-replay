@@ -351,7 +351,10 @@ section.whose > span { flex: 1; min-width: 0; display: grid; }
 .medal.issued { background: var(--accent-strong); }
 .medals { display: grid; grid-template-columns: repeat(3, 1fr); gap: 9px; font-size: 13px; color: var(--muted); }
 .medals b { color: var(--text); }
+.medals .firsts { grid-column: 1 / -1; }
+.medals .firsts .pl { margin: 0 4px 0 0; }
 .topn { margin-left: 6px; font-size: 10.5px; padding: 1px 5px; border-radius: 4px; background: color-mix(in srgb, currentColor 16%, transparent); white-space: nowrap; }
+.pl.first { margin-left: 6px; font-size: 11px; white-space: nowrap; }
 .topn.t3 { color: #ff65a8; }
 .topn.t5 { color: #b590ff; }
 .topn.t10 { color: #70d0a3; }

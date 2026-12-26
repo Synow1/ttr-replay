@@ -9,7 +9,7 @@ import {
   type AchMeta, type Field, type Found, type Home, type Ladder, type Numbers, type Piece, type RecordMode, type Stat
 } from "./data";
 import {
-  achValue, ago, among, avatar, bigResult, CATEGORIES, countryName, day, duration, flag, MEDALS, minutes, MODE_NAME, mods, newsText, num, outcome, placeMark, placeTag, playButton, rankBadge, replayLink, result, short, showStat, skeleton, tier, topText
+  achValue, ago, among, avatar, bigResult, CATEGORIES, countryName, day, duration, firstText, flag, MEDALS, minutes, MODE_NAME, mods, newsText, num, outcome, placeMark, placeTag, playButton, rankBadge, replayLink, result, short, showStat, skeleton, tier, topText
 } from "./format";
 import { everyone, find, ladderRow, near } from "./find";
 import { matchHref } from "./matchpage";
@@ -434,7 +434,7 @@ function achRow(m: AchMeta | undefined, [k, v, a, pos, total, rank]: Profile["ac
   if (!m) return "";
   const [cls, name] = MEDALS[rank] || MEDALS[0];
   return `<a class="ach" href="#/ach/${k}?u=${encodeURIComponent(who)}"><i class="medal ${cls}" title="${name}"></i><span><b>${esc(m.name)}${placeMark(m, pos)}</b><small>${esc(achText(m))}</small></span>
-    <span class="val"><b>${achValue(m, v, a)}</b>${pos >= 0 && total ? `<small>${pos >= 100 ? `${num(pos + 1)}위 · ${topText(((pos + 1) / total) * 100)}` : `${num(pos + 1)}위 / ${short(total)}명`}</small>` : ""}</span></a>`;
+    <span class="val"><b>${achValue(m, v, a)}</b>${pos >= 0 && total ? `<small>${pos >= 100 ? `${num(pos + 1)}위 · ${topText(((pos + 1) / total) * 100)}` : `${pos ? `${num(pos + 1)}위` : firstText(m)} / ${short(total)}명`}</small>` : ""}</span></a>`;
 }
 
 // ---------------------------------------------------------------- matches
@@ -593,23 +593,25 @@ function runCard(m: RecordMode, r: Run, label: string, rank: number, local: numb
 
 async function achievements(el: HTMLElement, x: Ctx) {
   const p = x.p!;
-  const onlyBest = choice(x.page, "best", false);
+  const show = choice<"all" | "top" | "first">(x.page, "achOf", "all");
   el.innerHTML = skeleton(5);
   const bars = el.firstElementChild!;
   const metas = new Map((await loadAch()).list.map((m) => [m.k, m]));
   if (bars.parentElement !== el) return; // another tab by now
   const count = (r: number) => p.ach.filter((a) => a[5] === r).length;
+  const firsts = p.ach.filter((a) => a[5] > 0 && a[3] === 0 && metas.has(a[0])).length;
   const draw = () => {
-    const mine = p.ach.filter((a) => a[5] > 0 && (!onlyBest.v || placeMark(metas.get(a[0]), a[3])));
-    el.innerHTML = `<section class="card"><h2>업적 점수 ${num(p.ar)}</h2><div class="medals">${[5, 4, 3, 2, 1, 100].map((r) => `<span><i class="medal ${MEDALS[r][0]}"></i>${MEDALS[r][1]} <b>${count(r)}</b></span>`).join("")}</div></section>
-      <div class="bar"><div class="seg"><button data-b="0" class="${onlyBest.v ? "" : "on"}" aria-pressed="${!onlyBest.v}">전부</button><button data-b="1" class="${onlyBest.v ? "on" : ""}" aria-pressed="${onlyBest.v}">100위 안</button></div><small>${mine.length}개</small></div>
+    const now = show.v === "first" && !firsts ? "all" : show.v; // chosen on the page of someone who has some
+    const mine = p.ach.filter((a) => a[5] > 0 && (now === "all" || (now === "first" ? a[3] === 0 : placeMark(metas.get(a[0]), a[3]))));
+    el.innerHTML = `<section class="card"><h2>업적 점수 ${num(p.ar)}</h2><div class="medals">${[5, 4, 3, 2, 1, 100].map((r) => `<span><i class="medal ${MEDALS[r][0]}"></i>${MEDALS[r][1]} <b>${count(r)}</b></span>`).join("")}${firsts ? `<span class="firsts"><i class="pl pl1 first">1위</i> 세계 1위 업적 <b>${firsts}</b></span>` : ""}</div></section>
+      <div class="bar"><div class="seg">${[["all", "전부"], ["top", "100위 안"], ...(firsts ? [["first", "1위"]] : [])].map(([k, t]) => `<button data-b="${k}" class="${k === now ? "on" : ""}" aria-pressed="${k === now}">${t}</button>`).join("")}</div><small>${mine.length}개</small></div>
       ${CATEGORIES.map(([c, title]) => {
         const rows = mine.filter((a) => metas.get(a[0])?.category === c).sort((a, b) => metas.get(a[0])!.o - metas.get(b[0])!.o);
         return rows.length ? `<h2 class="head">${title}</h2><div class="ach-list">${rows.map((a) => achRow(metas.get(a[0]), a, x.name)).join("")}</div>` : "";
       }).join("")}`;
     el.querySelectorAll<HTMLElement>("[data-b]").forEach((b) =>
       b.addEventListener("click", () => {
-        onlyBest.v = b.dataset.b === "1";
+        show.v = b.dataset.b as typeof show.v;
         draw();
       })
     );

@@ -1,6 +1,6 @@
 import { loadAch, loadAchTop, loadProfile, showable, type AchMeta } from "./data";
 import { achText } from "./achtext";
-import { achValue, CATEGORIES, day, duration, esc, MEDALS, num, short, skeleton } from "./format";
+import { achValue, CATEGORIES, day, duration, esc, firstText, MEDALS, num, placeMark, short, skeleton } from "./format";
 import { row } from "./lists";
 import { choice, failure, type Page } from "./page";
 
@@ -14,7 +14,7 @@ export async function achPage(el: HTMLElement, page: Page) {
       <div class="chips scroll stick">${[["", "전체"], ...CATEGORIES].map(([c, title]) => `<button data-c="${c}" class="${only.v === c ? "on" : ""}" aria-pressed="${only.v === c}">${title}</button>`).join("")}</div>${CATEGORIES.map(([c, title]) => {
         const rows = only.v && only.v !== c ? [] : list.filter((m) => m.category === c).sort((a, b) => a.o - b.o);
         return rows.length
-          ? `${only.v ? "" : `<h2 class="head">${title}</h2>`}<div class="ach-list">${rows.map((m) => `<a class="ach" href="#/ach/${m.k}"><span><b>${esc(m.name)}${m.event_past ? ` <small>종료</small>` : ""}</b><small>${esc(achText(m))}</small></span><span class="val">${m.first?.[0] ? `<b>${achValue(m, m.first[0][1], m.first[0][2])}</b><small>1위 ${esc(m.first[0][0])}</small>` : `<small>${num(m.total)}명</small>`}</span></a>`).join("")}</div>`
+          ? `${only.v ? "" : `<h2 class="head">${title}</h2>`}<div class="ach-list">${rows.map((m) => `<a class="ach" href="#/ach/${m.k}"><span><b>${esc(m.name)}${m.event_past ? ` <small>종료</small>` : ""}</b><small>${esc(achText(m))}</small></span><span class="val">${m.first?.[0] ? `<b>${achValue(m, m.first[0][1], m.first[0][2])}</b><small>${(m.tie ?? 1) > 1 ? `공동 1위 ${num(m.tie!)}${m.tie! >= 100 ? "+" : ""}명` : `1위 ${esc(m.first[0][0])}`}</small>` : `<small>${num(m.total)}명</small>`}</span></a>`).join("")}</div>`
           : "";
       }).join("")}<p class="note end-note">${esc(showable(at))} 기준</p>`;
     const chips = el.querySelector<HTMLElement>(".chips")!;
@@ -74,6 +74,6 @@ export async function achOnePage(el: HTMLElement, k: number, who: string, page: 
   const mine = x?.p.ach.find((a) => a[0] === k);
   if (!mine || !page.alive()) return;
   const [, v, a, pos, total, rank] = mine;
-  el.querySelector(".whose")!.innerHTML = `<section class="card whose"><i class="medal ${(MEDALS[rank] || MEDALS[0])[0]}"></i><span><b>${esc(who)}</b><small>${[pos >= 0 && total ? `${num(pos + 1)}위 / ${short(total)}명` : "", toNext(m, v, rank)].filter(Boolean).join(" · ")}</small></span><b class="big">${achValue(m, v, a)}</b></section>`;
+  el.querySelector(".whose")!.innerHTML = `<section class="card whose"><i class="medal ${(MEDALS[rank] || MEDALS[0])[0]}"></i><span><b>${esc(who)}${pos === 0 ? placeMark(m, 0) : ""}</b><small>${[pos >= 0 && total ? `${pos ? `${num(pos + 1)}위` : firstText(m)} / ${short(total)}명` : "", toNext(m, v, rank)].filter(Boolean).join(" · ")}</small></span><b class="big">${achValue(m, v, a)}</b></section>`;
   el.querySelector(".medal-cuts")!.innerHTML = cutoffs(m, rank);
 }

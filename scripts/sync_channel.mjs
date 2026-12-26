@@ -189,7 +189,8 @@ await part("scan", 24 * 7, async () => {
 // ---------------------------------------------------------------- achievements
 
 const ACH = ["k", "category", "o", "rt", "vt", "art", "deci", "name", "object", "desc", "hidden", "nolb", "event", "event_past"];
-await part("ach", 20, async () => {
+const tied = read("ach.json")?.list.some((m) => m.tie); // what was collected before does not say who shares a first place
+await part("ach", tied ? 20 : 0, async () => {
   // A user's summary lists every achievement there is
   const mine = await api("users/5han/summaries/achievements");
   if (!mine?.length) throw new Error("no list");
@@ -204,6 +205,7 @@ await part("ach", 20, async () => {
         const top = d.leaderboard.map((e) => ({ i: e.u._id, u: e.u.username, c: e.u.country || "", v: e.v, a: e.a, t: e.t }));
         write(`a/${a.k}.json`, { at: now(), top });
         meta.first = top.slice(0, 1).map((e) => [e.u, e.v, e.a]);
+        meta.tie = top.filter((e) => e.v === top[0].v).length; // two climbed together, or there is no more to get
       }
     }
     list.push(meta);

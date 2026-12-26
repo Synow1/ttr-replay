@@ -75,6 +75,7 @@ export interface AchMeta {
   total: number;
   cut?: Record<string, any>; // score needed per medal, null when any will do
   first?: [string, number, number | null][];
+  tie?: number; // how many share the first place
 }
 export interface AchTop {
   at: string;

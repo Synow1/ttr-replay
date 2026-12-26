@@ -181,9 +181,13 @@ export function achValue(m: AchMeta, v: number, a: number | null): string {
       return num(v, m.deci || 0);
   }
 }
+export const firstText = (m: AchMeta) => ((m.tie ?? 1) > 1 ? "공동 1위" : "1위");
 /** Leaderboard places count only for the competitive ones. */
 export function placeMark(m: AchMeta | undefined, pos: number): string {
-  if (!m || m.art !== 2 || pos < 0) return "";
+  if (!m || pos < 0) return "";
+  // TETR.IO itself stops at TOP 3; the very first has a mark of our own, whatever kind the achievement is
+  if (pos === 0) return `<i class="pl pl1 first">${firstText(m)}</i>`;
+  if (m.art !== 2) return "";
   const t = [3, 5, 10, 25, 50, 100].find((x) => pos < x);
   return t ? `<i class="topn t${t}">TOP ${t}</i>` : "";
 }
