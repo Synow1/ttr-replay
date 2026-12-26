@@ -15,11 +15,14 @@ export const showStat = (k: Stat, v: number) => (v ? `${num(v, STATS[k].d)}${STA
 export const tier = (place: number) => (place < 1 ? "" : place === 1 ? "pl1" : place <= 10 ? "pl10" : place <= 100 ? "pl100" : "");
 /** "세계 7위", on its colour within the first hundred. */
 export const placeTag = (place: number, before = "세계 ") => `<span class="${tier(place) && `pl ${tier(place)}`}">${before}${num(place)}위</span>`;
-/** How one number stands among everyone: the place itself within the first hundred, a share beyond. */
+/** How one number stands among everyone: a line as long as the share it beats, then the place itself within the first hundred or a share. */
 export function among(l: Ladder, k: Stat, v: number, own?: string): string {
   if (!v || !l.size) return "<em></em>";
   const place = placeOf(l, k, v, own);
-  return tier(place) ? `<em class="${tier(place)}">${place}위</em>` : `<em>${topText(topShare(l, k, v, own))}</em>`;
+  const share = topShare(l, k, v, own);
+  // Many games are neither good nor bad
+  const line = k === "gp" ? "" : `<i class="reach ${tier(place)}"><i style="width:${Math.max(2, 100 - share).toFixed(1)}%"></i></i>`;
+  return line + (tier(place) ? `<em class="${tier(place)}">${place}위</em>` : `<em>${topText(share)}</em>`);
 }
 
 export const topText = (v: number) => `상위 ${v < 0.1 ? v.toFixed(3) : v < 10 ? v.toFixed(1) : Math.round(v)}%`;
@@ -132,6 +135,9 @@ export function outcome(m: Match): "win" | "loss" | "none" {
   if (word) return word === "victory" ? "win" : "loss";
   return m.res === "nocontest" || m.me[0] === m.op[0] ? "none" : m.me[0] > m.op[0] ? "win" : "loss";
 }
+
+/** "18승 7패", each in the colour that stands for it everywhere. */
+export const record = (won: number, lost: number) => `<span class="won">${won}승</span> <span class="lost">${lost}패</span>`;
 
 /** Where a replay opens: league and 40L on their own page here (or at once in the viewer, if so chosen there), the rest in the official client. */
 export function replayLink(mode: string, id: string): { href: string; out: boolean } | null {

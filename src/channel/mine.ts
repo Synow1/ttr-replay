@@ -2,7 +2,7 @@ import { me, setMe } from "../me";
 import type { Profile } from "../shape.mjs";
 import { hasLive, loadField, loadProfile, type Field, type Found } from "./data";
 import { cleanName } from "./find";
-import { avatar, duration, esc, flag, num, outcome, placeTag, rankBadge, topText } from "./format";
+import { avatar, duration, esc, flag, num, outcome, record, placeTag, rankBadge, topText } from "./format";
 import type { Page } from "./page";
 
 // The reader's own card on the home page, and what their 40L runs say taken together.
@@ -45,7 +45,7 @@ function card(name: string, x: Found | null, f: Field | null, note: string): str
   const cells: [string, string][] = [];
   if (best) cells.push(["40라인 최고", duration(best)]);
   if (u) cells.push(["최근 상위 10%", duration(u.top)]);
-  if (last.length) cells.push([`리그 최근 ${last.length}경기`, `${won}승 ${last.length - won}패`]);
+  if (last.length) cells.push([`리그 최근 ${last.length}경기`, record(won, last.length - won)]);
   return `<a class="me-card" href="#/u/${encodeURIComponent(name)}"><div class="me-head">${avatar({ i: p?.id || (i >= 0 ? f!.id(i) : ""), av: p?.av }, "lg")}
       <span class="who"><b>${flag(p?.c || (i >= 0 ? f!.c[i] : ""))}${esc(name)}</b><small>${where}</small></span>
       ${tr > 0 ? `${rankBadge(rank)}<span class="val"><b>${num(tr)}</b><small>TR</small></span>` : ""}</div>

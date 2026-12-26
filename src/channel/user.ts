@@ -9,7 +9,7 @@ import {
   type AchMeta, type Field, type Found, type Home, type Ladder, type Numbers, type Piece, type RecordMode, type Stat
 } from "./data";
 import {
-  achValue, ago, among, avatar, bigResult, CATEGORIES, countryName, day, duration, firstText, flag, MEDALS, minutes, MODE_NAME, mods, newsText, num, outcome, placeMark, placeTag, playButton, rankBadge, replayLink, result, short, showStat, skeleton, tier, topText
+  achValue, ago, among, avatar, bigResult, CATEGORIES, countryName, day, duration, firstText, flag, MEDALS, minutes, MODE_NAME, mods, newsText, num, outcome, record, placeMark, placeTag, playButton, rankBadge, replayLink, result, short, showStat, skeleton, tier, topText
 } from "./format";
 import { everyone, find, ladderRow, near } from "./find";
 import { matchHref } from "./matchpage";
@@ -328,8 +328,8 @@ function versusAverage(me: Numbers, r: { apm: number; pps: number; vs: number; t
     .map((k) => {
       const [m, o] = [stat(me, k), stat(avg, k)];
       const diff = o ? (m / o - 1) * 100 : 0;
-      const w = Math.min(50, Math.abs(diff));
-      return `<div><span>${STATS[k].label}</span><b>${showStat(k, m)}</b><div class="mid"><i class="${diff < 0 ? "neg" : ""}" style="width:${w.toFixed(1)}%"></i></div><em>${diff >= 0 ? "+" : "−"}${Math.abs(diff).toFixed(0)}%</em><small>평균 ${showStat(k, o)}</small></div>`;
+      const w = Math.min(50, Math.abs(diff) * 1.25); // full at 40%
+      return `<div><span>${STATS[k].label}</span><b>${showStat(k, m)}</b><div class="mid"><i class="${diff < 0 ? "neg" : ""}" style="width:${w.toFixed(1)}%"></i></div><em class="${Math.abs(diff) < 0.5 ? "" : diff > 0 ? "up" : "down"}">${diff >= 0 ? "+" : "−"}${Math.abs(diff).toFixed(0)}%</em><small>평균 ${showStat(k, o)}</small></div>`;
     })
     .join("")}</div>`;
 }
@@ -483,8 +483,8 @@ async function games(el: HTMLElement, x: Ctx) {
   }
   const often = [...foes].filter(([, [a, b]]) => a + b > 1).sort((a, b) => b[1][0] + b[1][1] - a[1][0] - a[1][1]).slice(0, 4);
   el.innerHTML = `${list.length ? `<section class="card"><h2>최근 ${list.length}경기</h2>
-      <div class="stats three"><div><small>전적</small><b>${won}승 ${done.length - won}패</b>${done.length ? `<em>승률 ${Math.round((won / done.length) * 100)}%</em>` : ""}</div><div><small>흐름</small><b>${!streak ? "—" : `${Math.abs(streak)}${Math.abs(streak) > 1 ? "연" : ""}${streak > 0 ? "승" : "패"}`}</b></div><div><small>라운드</small><b>${list.reduce((s, m) => s + m.me[0], 0)} : ${list.reduce((s, m) => s + m.op[0], 0)}</b></div></div>
-      <div class="form">${done.slice().reverse().map((m) => `<i class="${wins(m) ? "w" : "l"}" title="${esc(m.o)} ${m.me[0]}-${m.op[0]}"></i>`).join("")}</div>
+      <div class="stats three"><div><small>전적</small><b>${record(won, done.length - won)}</b>${done.length ? `<em>승률 ${Math.round((won / done.length) * 100)}%</em>` : ""}</div><div><small>흐름</small><b>${!streak ? "—" : `${Math.abs(streak)}${Math.abs(streak) > 1 ? "연" : ""}${streak > 0 ? "승" : "패"}`}</b></div><div><small>라운드</small><b>${list.reduce((s, m) => s + m.me[0], 0)} : ${list.reduce((s, m) => s + m.op[0], 0)}</b></div></div>
+      <div class="form">${done.slice().reverse().map((m) => `<i class="${wins(m) ? "w" : "l"}" title="${esc(m.o)} ${m.me[0]}-${m.op[0]}"></i>`).join("")}</div>${done.length > 1 ? `<div class="ends"><span>예전</span><span>최근</span></div>` : ""}
       ${often.length ? `<p class="note">자주 만난 상대: ${often.map(([n, [a, b]]) => `<a href="#/u/${encodeURIComponent(n)}">${esc(n)}</a> ${a}승 ${b}패`).join(" · ")}</p>` : ""}${againstBetter(done)}</section>
       <p class="note legend-line">숫자는 APM / PPS / VS, 왼쪽이 ${esc(x.name)}</p>
       <ol class="rows matches">${list.map((m) => matchRow(m, x.p!, x.name)).join("")}</ol>` : `<p class="note pad">최근 리그 경기가 없어요.</p>`}
@@ -526,7 +526,7 @@ function matchRow(m: Match, p: Profile, name: string): string {
   const dq = m.res.startsWith("dq") && how !== "none";
   const inner = `<i class="wl ${{ win: "w", loss: "l", none: "" }[how]} ${dq ? "dq" : ""}">${dq ? "<small>몰수</small>" : ""}${{ win: "승리", loss: "패배", none: "무효" }[how]}</i><span class="who"><b>${esc(m.o)}${m.ot ? rankBadge(m.ot[1]) : ""}</b><small>${ago(m.t)}${gain}${m.ot ? ` · 상대 ${num(m.ot[0])}` : ""}</small>
     <small class="duo">${dq && !m.me[1] && !m.op[1] ? `${how === "win" ? "상대가" : "먼저"} 나가서 끝난 경기` : `${three(m.me, m.op)} <i>vs</i> ${three(m.op, m.me)}`}</small></span>
-    <span class="val"><b>${m.me[0]} : ${m.op[0]}</b></span><span class="play ${l ? "" : "off"}">${l ? "▶" : "만료"}</span>`;
+    <span class="val"><b><span class="${m.me[0] < m.op[0] ? "less" : ""}">${m.me[0]}</span> : <span class="${m.op[0] < m.me[0] ? "less" : ""}">${m.op[0]}</span></b></span><span class="play ${l ? "" : "off"}">${l ? "▶" : "만료"}</span>`;
   // How it went is known even once the replay is gone
   const href = l && !l.href.startsWith("#") ? l.href : matchHref(m, { id: p.id, name, c: p.c, av: p.av });
   return `<li class="match"><a href="${esc(href)}" aria-label="${esc(`${name} 대 ${m.o} 경기${l ? "" : ", 리플레이는 만료됨"}`)}">${inner}</a></li>`;

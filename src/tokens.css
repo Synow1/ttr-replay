@@ -11,6 +11,11 @@
   --accent-strong: #f57206;
   --orange: #f57206;
   --gold: #ffca3a;
+  /* One meaning each, everywhere: won or lost, better or worse, one player or the other */
+  --win: #ffa742;
+  --loss: #8b8bff;
+  --good: #5fd18b;
+  --bad: #ff7a7a;
   --p1: #5b9bff;
   --p2: #ff5b5b;
   --danger: #ff4d5e;

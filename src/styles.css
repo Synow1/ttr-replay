@@ -1302,13 +1302,13 @@ html.pics .rank-badge:has(> .rank-img) > .rank-txt {
 }
 
 .wl-pill.win {
-  background: rgba(130, 224, 74, 0.16);
-  color: #9bf065;
+  background: var(--win);
+  color: #1a0f04;
 }
 
 .wl-pill.loss {
-  background: rgba(255, 77, 94, 0.16);
-  color: #ff7a87;
+  background: var(--loss);
+  color: #0d0d24;
 }
 
 .wl-pill.sprint {
