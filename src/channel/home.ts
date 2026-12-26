@@ -89,7 +89,11 @@ export async function homePage(el: HTMLElement, page: Page) {
     if (map.ok) map.draw(); // it stands still while nobody looks
     const now = `<ol class="rows">${names.map((u) => ladderRow(l, known, u)).join("")}</ol>`;
     if (now !== rows) list.innerHTML = rows = now;
-    asking = asking.then(() => meetMissing(names, page.alive, (u, k) => redraw(list, l, k, u))).catch(() => {});
+    // The same numbers as on the own card above, and as fresh ones for the others
+    asking = asking
+      .then(async () => redraw(list, l, await loadKnown(), me()))
+      .then(() => meetMissing(names, page.alive, (u, k) => redraw(list, l, k, u), true))
+      .catch(() => {});
   };
   page.refresh = () => {
     look(); // the app may stay open for days

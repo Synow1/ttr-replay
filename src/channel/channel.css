@@ -197,10 +197,16 @@ html:not(.pics) .ava { display: none; }
 .less { color: var(--muted); }
 .up { color: var(--good); }
 .down { color: var(--bad); }
-.duo { display: grid; grid-template-columns: repeat(4, 46px); margin-top: 3px; font-variant-numeric: tabular-nums; }
+/* The player of the page on a lit line, the other one below it */
+.duo { display: grid; grid-template-columns: repeat(4, 48px); margin: 3px 0 0 -6px; font-variant-numeric: tabular-nums; }
 .duo i { font-size: 10px; line-height: 1.3; opacity: 0.75; }
 .duo b { font-weight: 400; line-height: 1.35; }
-.duo .more { color: var(--text); }
+.lit { padding: 1px 6px; border-radius: 5px; font-style: normal; color: var(--text); background: rgba(255, 236, 214, 0.13); }
+.duo > * { padding: 0 0 0 6px; }
+.duo i + b, .duo i + b + b, .duo i + b + b + b, .duo i + b + b + b + b { background: rgba(255, 236, 214, 0.13); }
+.duo i + b { border-radius: 5px 0 0 5px; }
+.duo i + b + b + b + b { border-radius: 0 5px 5px 0; }
+.duo .more { color: var(--text); font-weight: 600; }
 .match .who .rank { min-width: 20px; width: auto; height: 20px; margin-left: 6px; vertical-align: -4px; }
 .match .who .rank.has-img, html.pics .match .who .rank:has(> .rank-img) { width: 20px; }
 .match .who .rank > .rank-txt { font-size: 15px; -webkit-text-stroke: 0; }

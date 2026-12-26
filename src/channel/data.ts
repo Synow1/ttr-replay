@@ -404,6 +404,7 @@ export interface Known {
   a: number;
   p: number;
   gp?: number; // league games this season
+  s?: number; // official place, if looked up on this device
   pl?: 1; // the places of old were collected as well
   at?: number; // when it was looked up on this device; 0 while the league part is not there
 }
@@ -412,12 +413,15 @@ async function loadCollected(): Promise<Map<string, Known>> {
   const d = await file<{ users: Known[] }>("data/index.json").catch(() => ({ users: [] as Known[] }));
   return new Map(d.users.map((x) => [x.u, x]));
 }
+/** Whether this was looked up after the ladder was collected. */
+export const newerThan = (l: Ladder, k?: Known) => !!k && k.tr > 0 && (k.at || 0) > time(l.at);
 /** Those, and everyone this device has looked up. */
 export async function loadKnown(): Promise<Map<string, Known>> {
   const all = await loadCollected();
   for (const [u, m] of met()) {
     const k = all.get(u);
     if (!k) all.set(u, m);
+    else if ((m.at || 0) > Date.now() - 24 * 3600_000) all.set(u, { ...m, av: Math.max(m.av, k.av) }); // those collected are renewed about once a day
     else if (m.av > k.av) all.set(u, { ...k, av: m.av });
   }
   return all;
@@ -447,7 +451,7 @@ const AGE = 10 * 60_000; // placement games go on
 const MOST_ASKED = 10;
 const nobody = new Set<string>();
 const knownAs = (u: string, x: any, lg: any): Known => ({
-  u, i: x._id, av: x.avatar_revision || 0, c: x.country || "", r: lg?.rank || "z", tr: lg?.tr ?? 0, a: lg?.apm || 0, p: lg?.pps || 0, gp: lg?.gamesplayed || 0, at: lg ? Date.now() : 0
+  u, i: x._id, av: x.avatar_revision || 0, c: x.country || "", r: lg?.rank || "z", tr: lg?.tr ?? 0, a: lg?.apm || 0, p: lg?.pps || 0, gp: lg?.gamesplayed || 0, s: lg?.standing > 0 ? lg.standing : 0, at: lg ? Date.now() : 0
 });
 let turn = 0;
 let looking = 0; // profiles on their way, which go first
@@ -459,23 +463,24 @@ async function inTurn(path: string) {
 }
 /**
  * Looks up those in the list nothing is known of, and after ten minutes again those not on the ladder.
- * One request a second; says when each is there.
+ * One request a second; says when each is there. With `fresh` everyone whose numbers here are older than ten minutes.
  */
-export async function meetMissing(names: string[], alive: () => boolean, there: (name: string, known: Map<string, Known>) => void) {
+export async function meetMissing(names: string[], alive: () => boolean, there: (name: string, known: Map<string, Known>) => void, fresh = false) {
   if (!hasLive()) return;
   const [collected, f] = await Promise.all([loadCollected(), loadField()]);
   let left = MOST_ASKED;
   for (const name of new Set(names)) {
     const row = f.row.get(name) ?? -1;
     const m = met().get(name);
-    if (nobody.has(name) || collected.has(name) || (row >= 0 ? m || f.id(row) : m && Date.now() - (m.at || 0) < AGE)) continue;
+    const lately = m && Date.now() - (m.at || 0) < AGE;
+    if (nobody.has(name) || (fresh ? lately : collected.has(name) || (row >= 0 ? m || f.id(row) : lately))) continue;
     if (!alive() || !left--) return;
     try {
       const u = m ? { _id: m.i, avatar_revision: m.av, country: m.c } : await inTurn(`users/${encodeURIComponent(name)}`);
       if (!u) nobody.add(name);
       if (!u) continue;
       if (!m) meet(knownAs(name, u, null));
-      if (row < 0 && alive()) meet(knownAs(name, u, (await inTurn(`users/${u._id}/summaries/league`)) || {}));
+      if ((row < 0 || fresh) && alive()) meet(knownAs(name, u, (await inTurn(`users/${u._id}/summaries/league`)) || {}));
     } catch {
       // asked again the next time the list is looked at
     }

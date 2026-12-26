@@ -1,4 +1,4 @@
-import { loadField, loadKnown, placeText, type Field, type Known } from "./data";
+import { loadField, loadKnown, newerThan, placeText, type Field, type Known } from "./data";
 import { num, rankBadge } from "./format";
 import { row } from "./lists";
 
@@ -64,7 +64,10 @@ export function ladderRow(l: Field, known: Map<string, Known>, u: string): strin
   const i = l.row.get(u);
   const k = known.get(u);
   const ap = (a: number, p: number) => `${num(a)} APM · ${p.toFixed(2)} PPS`;
-  if (i === undefined && k?.tr && k.tr > 0) return row({ place: "–", pic: k, c: k.c, badge: rankBadge(k.r), sub: ap(k.a, k.p), value: num(k.tr), unit: "TR" });
+  if (k && (newerThan(l, k) || (i === undefined && k.tr > 0))) {
+    const guess = !k.s && i !== undefined && k.r === "z" && l.r[i] === "z";
+    return row({ place: k.s ? num(k.s) : guess ? placeText(l, i) : "–", cls: guess ? "est" : "", pic: k, c: k.c, badge: rankBadge(k.r), sub: ap(k.a, k.p), value: num(k.tr), unit: "TR" });
+  }
   if (i === undefined) return row({ place: "–", pic: k || { u }, c: k?.c || "", sub: k?.gp && k.gp < 10 ? `배치 ${k.gp}/10 · ${ap(k.a, k.p)}` : k?.at === 0 ? "" : "리그 순위 없음", value: "" });
   return row({ place: placeText(l, i), cls: l.r[i] === "z" ? "est" : "", pic: k || { i: l.id(i), u }, c: k?.c || l.c[i], badge: rankBadge(l.r[i]), sub: ap(l.a[i], l.p[i]), value: num(l.tr[i]), unit: "TR" });
 }

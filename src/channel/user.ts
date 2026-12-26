@@ -553,7 +553,7 @@ async function games(el: HTMLElement, x: Ctx) {
       <div class="stats three"><div><small>전적</small><b>${record(won, done.length - won)}</b>${done.length ? `<em>승률 ${Math.round((won / done.length) * 100)}%</em>` : ""}</div><div><small>흐름</small><b>${!streak ? "—" : `${Math.abs(streak)}${Math.abs(streak) > 1 ? "연" : ""}${streak > 0 ? "승" : "패"}`}</b></div><div><small>라운드</small><b>${list.reduce((s, m) => s + m.me[0], 0)} : ${list.reduce((s, m) => s + m.op[0], 0)}</b></div></div>
       <div class="form">${done.slice().reverse().map((m) => `<i class="${wins(m) ? "w" : "l"}" title="${esc(m.o)} ${m.me[0]}-${m.op[0]}"></i>`).join("")}</div>${done.length > 1 ? `<div class="ends"><span>예전</span><span>최근</span></div>` : ""}
       ${often.length ? `<p class="note">자주 만난 상대: ${often.map(([n, [a, b]]) => `<a href="#/u/${encodeURIComponent(n)}">${esc(n)}</a> ${a}승 ${b}패`).join(" · ")}</p>` : ""}${againstBetter(done)}</section>
-      <p class="note legend-line">숫자 윗줄이 ${esc(x.name)}, 아랫줄이 상대</p>
+      <p class="note legend-line"><i class="lit">밝은 줄</i>이 ${esc(x.name)}, 아랫줄이 상대</p>
       <ol class="rows matches"></ol>` : `<p class="note pad">최근 리그 경기가 없어요.</p>`}`;
   // Before the list, whose end is far away
   el.querySelector(".legend-line, .pad")!.insertAdjacentHTML("beforebegin", `<div class="kept"></div>`);

@@ -64,6 +64,21 @@
       lab.check((await page.inputValue("[data-f=country]")) === "KR", "ladder: the own choice is lost after a link");
     })(),
     (async () => {
+      // The favourites say the same as the own card, though the ladder was collected hours ago
+      const { page, app } = await lab.open("", { app: true, before: (c) => c.addInitScript(() => { localStorage.ttr_ch_me = "turtle"; localStorage.ttr_ch_stars = '["turtle","vexsery"]'; }) });
+      for (const [name, id, tr, place] of [["turtle", "5e9d4eec530bc13f9fdcd2d1", 20111.4, 1234], ["vexsery", "5e9d4eec530bc13f9fdcd2d2", 20222.4, 1111]]) {
+        const from = "5e9d4eec530bc13f9fdcd2c2";
+        const league = { ...app.answers[`users/${from}/summaries/league`], tr, standing: place, rank: "u" };
+        Object.assign(app.answers, {
+          [`users/${name}`]: { ...app.answers["users/veteran"], _id: id, username: name }, [`users/${id}/summaries/league`]: league,
+          [`users/${id}/summaries`]: { ...app.answers[`users/${from}/summaries`], league }, [`users/${id}/records/league/recent?limit=25`]: app.answers[`users/${from}/records/league/recent?limit=25`]
+        });
+      }
+      lab.check(await has(page, ".me-card", "20,111"), "home: the own card is not up to date");
+      lab.check(await has(page, ".starred .row:nth-child(1)", "20,111") && (await page.textContent(".starred .row:nth-child(1) .place")) === "1,234", `home: the favourites say something else than the own card: ${await page.textContent(".starred")}`);
+      lab.check(await has(page, ".starred .row:nth-child(2)", "20,222"), `home: another favourite is not up to date: ${await page.textContent(".starred")}`);
+    })(),
+    (async () => {
       const { page } = await lab.open("map?u=nobody_at_all", { before: as("turtle") });
       lab.check(await has(page, ".map-hint", "지도에 없어요"), "map: silent about someone who is not on it");
       await page.goto(lab.base + "#/ach/18?u=5han");
