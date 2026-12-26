@@ -9,6 +9,10 @@ on:
     # whenever the ladder is six hours old: about three a day
     - cron: "11,41 * * * *"
   workflow_dispatch:
+    inputs:
+      renew: # what scripts/renew.sh sends: collect like a scheduled run, however recent the ranking is
+        type: boolean
+        default: false
 
 permissions:
   contents: write # the archive step commits new replays
@@ -84,7 +88,7 @@ jobs:
         run: npm run sync
         env:
           # A code push or a run by hand reuses the ranking on the site if it is recent; the scheduled runs always fetch
-          SYNC_MAX_AGE_H: ${{ github.event_name != 'schedule' && '6' || '0' }}
+          SYNC_MAX_AGE_H: ${{ github.event_name != 'schedule' && !inputs.renew && '6' || '0' }}
         continue-on-error: true
       # The channel pages' data is kept between runs; each part is fetched again only when it is due
       - uses: actions/cache/restore@v6
@@ -98,7 +102,7 @@ jobs:
         run: node scripts/sync_channel.mjs
         env:
           # A code push should be quick: a few profiles, unless nothing was kept from earlier runs
-          PROFILE_BUDGET: ${{ github.event_name != 'schedule' && steps.kept.outputs.cache-matched-key != '' && '60' || '700' }}
+          PROFILE_BUDGET: ${{ github.event_name != 'schedule' && !inputs.renew && steps.kept.outputs.cache-matched-key != '' && '60' || '700' }}
           # Old places on the graphs: collected bit by bit, not while a code push waits
           PLACES_BUDGET: ${{ github.event_name == 'push' && '0' || '900' }}
         continue-on-error: true
