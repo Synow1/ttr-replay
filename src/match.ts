@@ -64,7 +64,7 @@ export function fromReplay(r: ParsedReplay, slots: number[]): MatchInfo {
 }
 
 export function fromRecord(m: Match, who: { id: string; name: string; c: string; av?: number }): MatchInfo {
-  const league = ([a, b]: [number, string, number][] = [] as any) => (b?.[0] ? { was: a[0], tr: b[0], rank: b[1], place: b[2] } : undefined);
+  const league = ([a, b]: [number, string, number, number?, number?][] = [] as any) => (b?.[0] ? { was: a[0], tr: b[0], rank: b[1], place: b[2] } : undefined);
   return {
     id: m.r,
     mode: "league",

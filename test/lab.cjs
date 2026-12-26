@@ -105,8 +105,9 @@ async function asApp(context) {
         const entries = Array.from({ length: +old[2] }, (_, i) => {
           const at = old[3] - 5e6 - i * 86400000;
           const ago = Math.round((Date.now() - at) / 86400000);
-          const now = { tr: 12000, rank: ago > 18 && ago < 24 ? "z" : "a", placement: ago > 18 && ago < 24 ? null : 300 + ago * ago * 12 };
-          return { ts: new Date(at).toISOString(), extras: { league: { [old[1]]: [now, now] } } };
+          const now = { tr: 12000, glicko: 1800 - ago, rd: 62, rank: ago > 18 && ago < 24 ? "z" : "a", placement: ago > 18 && ago < 24 ? null : 300 + ago * ago * 12 };
+          const stats = { apm: 60 + (ago % 5), pps: 2 - ago / 100, vsscore: 130 - ago };
+          return { ts: new Date(at).toISOString(), extras: { league: { [old[1]]: [now, now] } }, results: { leaderboard: [{ id: old[1], stats }] } };
         });
         return r.fulfill({ json: { success: true, data: { entries: entries.filter((e) => Date.now() - Date.parse(e.ts) < 45 * 86400000) } } });
       }

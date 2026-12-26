@@ -3,7 +3,7 @@
 // so a run only fetches what is due, and at most PROFILE_BUDGET requests go to player profiles, oldest first.
 import fs from "fs";
 import path from "path";
-import { fillPlaces, kday, level, n, newsItem, run, SHAPE, shapeProfile } from "../src/shape.mjs";
+import { fillDays, kday, level, n, newsItem, recentDays, run, SHAPE, shapeProfile } from "../src/shape.mjs";
 
 const root = path.resolve(import.meta.dirname, "..");
 const dir = path.join(root, "data");
@@ -283,7 +283,7 @@ for (const [name, t] of Object.entries(state.users))
     delete state.users[name];
   }
 write("state.json", state);
-// The official places of old for the graph on a profile, so that nobody has to wait for them. Asked for once;
+// The official places and numbers of old for the graph on a profile, so that nobody has to wait for them. Asked for once;
 // from then on the matches collected with the profile bring the new ones. The best players first.
 {
   const today = kday(Date.now());
@@ -295,23 +295,20 @@ write("state.json", state);
     if (!p?.flow?.length) continue;
     const f = `pl/${name}.json`;
     const kept = read(f);
-    const places = new Map(kept?.id === p.id ? kept.d : []);
+    // The first ones collected had the place only
+    const places = new Map((kept?.id === p.id ? kept.d : []).filter((r) => r.length > 2).map(([d, ...row]) => [d, row]));
     const had = places.size;
-    // Oldest first: the last match of a day counts
-    for (const m of [...p.recent].reverse()) {
-      const now = m.x?.l[0]?.at(-1);
-      if (now) places.set(kday(Date.parse(m.t)), Math.max(0, now[2]));
-    }
+    recentDays(p.recent, places);
     const days = p.flow.map(([d]) => d);
     const more = () => requests - before < placesBudget;
     try {
       // The last 90 days are what is looked at first, so they are filled more closely
-      for (const some of [days.filter((d) => d >= days[days.length - 1] - 90), days]) await fillPlaces(p.id, some, (p.league.gp * some.length) / days.length, places, api, more);
+      for (const some of [days.filter((d) => d >= days[days.length - 1] - 90), days]) await fillDays(p.id, some, (p.league.gp * some.length) / days.length, places, api, more);
     } catch (err) {
       console.error(`places ${name}: ${err.message}`);
     }
     places.delete(today); // it goes on
-    if (places.size !== had || !kept) write(f, { id: p.id, d: [...places].sort((a, b) => a[0] - b[0]) });
+    if (places.size !== had || !kept) write(f, { id: p.id, d: [...places].map(([d, row]) => [d, ...row]).sort((a, b) => a[0] - b[0]) });
     if (more()) whole++;
   }
   console.log(`places of old: ${requests - before} requests, ${whole} players done`);

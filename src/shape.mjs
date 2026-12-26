@@ -11,9 +11,9 @@ export const newsItem = (e) => [e.type, e.ts, e.data];
 export const kday = (ms) => Math.floor((ms + 9 * 3600000) / 86400000);
 const RECORDS = ["40l", "blitz", "zenith", "zenithex"];
 
-/** The rest of a match, for its own page: TR, rank and place before and after of both, and every round. */
+/** The rest of a match, for its own page: TR, rank, place, Glicko and RD before and after of both, and every round. */
 function more(e, me, op) {
-  const side = (id) => (e.extras?.league?.[id] || []).filter(Boolean).map((q) => [q.tr > 0 ? n(q.tr, 1) : 0, q.rank || "z", q.placement ?? 0]);
+  const side = (id) => (e.extras?.league?.[id] || []).filter(Boolean).map((q) => [q.tr > 0 ? n(q.tr, 1) : 0, q.rank || "z", q.placement ?? 0, n(q.glicko), n(q.rd, 1)]);
   const rounds = (e.results.rounds || []).map((r) => {
     const [a, b] = [me, op].map((id) => r.find((q) => q.id === id));
     const three = (q) => [n(q?.stats?.apm, 1), n(q?.stats?.pps, 2), n(q?.stats?.vsscore, 1)];
@@ -134,7 +134,10 @@ function nextDay(days, known) {
   return best;
 }
 
-/** The newest day of the newest stretch nothing is known of that is long enough to be worth a request; -1 for none. */
+/**
+ * The newest day of the newest stretch nothing is known of that is long enough to be worth a request, or the
+ * first; -1 for none.
+ */
 function nextStretch(days, known) {
   const slot = (days[days.length - 1] - days[0]) / 36;
   for (let i = days.length - 1; i >= 0; i--) {
@@ -142,38 +145,63 @@ function nextStretch(days, known) {
     let j = i;
     while (j > 0 && !known(days[j - 1])) j--;
     const [older, newer] = [days[j - 1] ?? -Infinity, days[i + 1] ?? Infinity];
-    if (days.slice(j, i + 1).some((d) => Math.min(d - older, newer - d) > slot)) return days[i];
+    if (!j || days.slice(j, i + 1).some((d) => Math.min(d - older, newer - d) > slot)) return days[i];
     i = j;
   }
   return -1;
 }
 
+const AVERAGE = 10; // matches, as in the numbers TETR.IO shows on a profile
+const NOTHING = [0, 0, 0, 0, 0, 0];
+/** The numbers at the match `i` of a list, newest first: [place, Glicko, RD, APM, PPS, VS]. */
+function numbers(list, i) {
+  const some = list.slice(i, i + AVERAGE).filter((m) => m[5] > 0);
+  const mean = (k, d) => n(some.reduce((s, m) => s + m[k], 0) / (some.length || 1), d);
+  return [list[i][1], list[i][2], list[i][3], mean(4, 2), mean(5, 3), mean(6, 2)];
+}
+/** Notes in `at` how each day of these matches ended; `whole` when there are no older ones than these. */
+function noteDays(list, whole, at) {
+  for (let i = 0; i < list.length && (whole || i + AVERAGE <= list.length); i++) if (!at.has(kday(list[i][0]))) at.set(kday(list[i][0]), numbers(list, i));
+}
+/** The same from the matches a profile has with it. Nothing from those collected before they had the Glicko. */
+export function recentDays(recent, at) {
+  const list = [];
+  for (const m of recent) {
+    const now = m.x?.l[0]?.at(-1);
+    if (now?.[3] == null) return;
+    list.push([Date.parse(m.t), Math.max(0, now[2]), now[3], now[4], ...m.me.slice(1)]);
+  }
+  noteDays(list, list.length < 25, at);
+}
+
 /**
- * Fills `places` with the official place after the last league match of the days (sorted), 0 for none.
- * TETR.IO notes the place with every match, and a hundred matches take one request as one does. So it goes back a hundred
- * at a time, unless so many were played that single matches here and there take fewer. `count` is about how many it were.
+ * Fills `at` with how the days (sorted) ended: the official place after the last league match, 0 for none, and the numbers
+ * of then. TETR.IO notes them with every match, and a hundred matches take one request as one does. So it goes back a
+ * hundred at a time, unless so many were played that a few here and there take fewer. `count` is about how many it were.
  * `ask` gets a path of the API, `step` is called before each request and says whether to go on.
  */
-export async function fillPlaces(id, days, count, places, ask, step) {
-  const most = count / 100 > Math.min(36, days.length) ? 1 : 100;
-  const known = (d) => places.has(d);
+export async function fillDays(id, days, count, at, ask, step) {
+  const most = count / 100 > Math.min(36, days.length) ? AVERAGE : 100;
+  const known = (d) => at.has(d);
   const end = (d) => (d + 1) * 86400000 - 9 * 3600000;
   while (days.length && (await step())) {
-    const d = (most > 1 ? nextStretch : nextDay)(days, known);
+    const d = (most === 100 ? nextStretch : nextDay)(days, known);
     if (d < 0) return;
     const r = await ask(`users/${id}/records/league/recent?limit=${most}&after=${end(d)}:0:0`);
     // Newest first
     const list = (r?.entries || []).map((e) => {
       const now = (e.extras?.league?.[id] || []).filter(Boolean).pop();
-      return [Date.parse(e.ts), now?.placement > 0 ? now.placement : 0];
+      const mine = e.results?.leaderboard?.find((x) => x.id === id)?.stats;
+      return [Date.parse(e.ts), now?.placement > 0 ? now.placement : 0, n(now?.glicko), n(now?.rd, 1), mine?.apm || 0, mine?.pps || 0, mine?.vsscore || 0];
     });
-    for (const [t, place] of list) if (!known(kday(t))) places.set(kday(t), place);
+    const whole = list.length < most;
+    noteDays(list, whole, at);
     for (const x of days) {
       if (x > d) break;
       if (known(x)) continue;
-      const was = list.find(([t]) => t < end(x));
-      if (was || list.length < most) places.set(x, was ? was[1] : 0);
+      const i = list.findIndex(([t]) => t < end(x));
+      if (whole || (i >= 0 && i + AVERAGE <= list.length)) at.set(x, i < 0 ? NOTHING : numbers(list, i));
     }
-    if (!known(d)) places.set(d, 0);
+    if (!known(d)) at.set(d, NOTHING);
   }
 }

@@ -3,7 +3,7 @@ import assert from "assert";
 import fs from "fs";
 import path from "path";
 import * as esbuild from "esbuild";
-import { fillPlaces, kday, level, run, shapeProfile } from "../src/shape.mjs";
+import { fillDays, kday, level, run, shapeProfile } from "../src/shape.mjs";
 
 const root = path.resolve(import.meta.dirname, "..");
 const s = JSON.parse(fs.readFileSync(path.join(root, "test/fixtures/summaries_5han.json"), "utf8"));
@@ -127,14 +127,20 @@ assert.deepEqual(stages, ["sum,recent,flow,pbs,news", "recent,flow,pbs,news", "f
   const history = (count, days, gap = () => false) => Array.from({ length: count }, (_, i) => T0 + ((i + 0.5) * days * 86400000) / count).filter((t) => !gap((t - T0) / 86400000)).map((t, i) => [t, i % 7 === 3 ? 0 : 20000 - i]);
   const fill = async (all, days, places = new Map(), step = () => true) => {
     let asked = 0;
-    await fillPlaces("me", days, all.length, places, async (p) => {
+    await fillDays("me", days, all.length, places, async (p) => {
       asked++;
       const [, most, end] = /limit=(\d+)&after=(\d+):/.exec(p);
       const list = all.filter(([t]) => t < +end).slice(-most).reverse();
-      return { entries: list.map(([t, pl]) => ({ ts: new Date(t).toISOString(), extras: { league: { me: [null, { placement: pl || null }] } } })) };
+      return { entries: list.map(([t, pl]) => ({ ts: new Date(t).toISOString(), extras: { league: { me: [null, { placement: pl || null, glicko: 1500, rd: 60 }] } }, results: { leaderboard: [{ id: "you" }, { id: "me", stats: { apm: (t / 1e6) % 97, pps: 2, vsscore: 80 } }] } })) };
     }, () => step(asked));
     const truth = new Map(all.map(([t, pl]) => [kday(t), pl]));
-    for (const [d, v] of places) assert.equal(v, truth.get(d), `day ${d}`);
+    for (const [d, [place, gl, , a, p]] of places) {
+      assert.equal(place, truth.get(d), `day ${d}`);
+      // As on a profile: the mean of the last ten matches
+      const ten = all.filter(([t]) => kday(t) <= d).slice(-10);
+      assert(Math.abs(a - ten.reduce((s, [t]) => s + ((t / 1e6) % 97), 0) / ten.length) < 0.006, `day ${d}: ${a} APM`);
+      assert.deepEqual([gl, p], [1500, 2]);
+    }
     return [asked, places];
   };
   const daysOf = (all) => [...new Set(all.map(([t]) => kday(t)))];

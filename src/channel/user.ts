@@ -1,11 +1,11 @@
 import { loadArchive } from "../archive";
 import { esc } from "../duel";
 import { me as mine, setMe } from "../me";
-import { kday, type Match, type Mode, type Profile, type Run } from "../shape.mjs";
+import { recentDays, type DayRow, type Match, type Mode, type Profile, type Run } from "../shape.mjs";
 import { achText } from "./achtext";
 import { lineChart, radar } from "./chart";
 import {
-  addRecent, column, FRESH, hasLive, loadAch, loadField, loadHome, loadLadder, loadPlaces, loadProfile, loadRuns, met, rowNumbers, showable, stars, stat, STATS, toggleStar, usualTr,
+  addRecent, column, dayNumbers, FRESH, hasLive, loadAch, loadField, loadHome, loadDays, loadLadder, loadProfile, loadRuns, met, rowNumbers, showable, stars, stat, STAT_GROUPS, STATS, toggleStar, usualTr,
   type AchMeta, type Field, type Found, type Home, type Ladder, type Numbers, type Piece, type RecordMode, type Stat
 } from "./data";
 import {
@@ -121,6 +121,7 @@ export async function userPage(el: HTMLElement, raw: string, page: Page) {
           <div class="hero-name"><h1>${esc(name)}</h1><small>${flag(c)}${c ? esc(countryName(c)) : ""}${p?.sup ? ` · <i class="sup">서포터${"★".repeat(p.sup)}</i>` : ""}</small></div>
           <button class="star ${starred ? "on" : ""}" aria-pressed="${starred}" title="즐겨찾기" aria-label="즐겨찾기">★</button></div>
         ${p?.title ? `<div class="title">${esc(titleText(p.title))}</div>` : ""}
+        ${p?.old.length ? aka(p.old) : ""}
         <div class="tags">${chips.map((x) => `<span>${x}</span>`).join("")}<a href="https://ch.tetr.io/u/${encodeURIComponent(name)}" target="_blank" rel="noopener noreferrer">공식 프로필 ↗</a></div>
         ${p?.bio ? `<p class="bio">${esc(p.bio)}</p>` : ""}
         ${p?.badges.length ? `<div class="badges scroll">${p.badges.map((b) => `<img src="https://tetr.io/res/badges/${esc(b.id)}.png" alt="${esc(b.label)}" title="${esc(b.label)}" loading="lazy" data-badge data-pic />`).join("")}</div><p class="note badge-name" hidden></p>` : ""}
@@ -337,29 +338,44 @@ const RANGES: [number, string][] = [[30, "30일"], [90, "90일"], [365, "1년"],
 const ranges = (now: number) => `<div class="seg small">${RANGES.map(([n, t]) => `<button data-n="${n}" class="${n === now ? "on" : ""}" aria-pressed="${n === now}">${t}</button>`).join("")}</div>`;
 const pickRange = (el: HTMLElement, f: (days: number) => void) =>
   el.querySelectorAll<HTMLElement>("[data-n]").forEach((b) => b.addEventListener("click", () => f(Number(b.dataset.n))));
+/** The names of before, the last one first; many are folded. */
+function aka(old: string[]): string {
+  const all = old.map(esc).reverse();
+  const some = all.length > 4 ? 3 : all.length;
+  const text = `예전 닉네임 <b>${all.slice(0, some).join(", ")}</b>`;
+  return some === all.length ? `<p class="aka">${text}</p>` : `<details class="aka"><summary><span>${text} 외 ${all.length - some}개</span></summary><b>${all.slice(some).join(", ")}</b></details>`;
+}
+
+/** What the graph can show; the rest is behind the last button. */
+const FLOWS: ["place" | "top" | Stat, string][] = [["tr", "TR"], ["place", "등수"], ["top", "상위 %"], ["vs", "VS"], ["a", "APM"], ["p", "PPS"], ["app", "APP"], ["gl", "Glicko"]];
+const MORE_FLOWS = STAT_GROUPS.map(([name, keys]): [string, Stat[]] => [name, keys.filter((k) => !["win", "lv", "ar", "gp"].includes(k) && !FLOWS.some(([f]) => f === k))]).filter(([, keys]) => keys.length);
 function trChart(el: HTMLElement, x: Ctx) {
   // Room for the graph, so that nothing below it moves when it comes
-  if (x.missing.has("flow")) return void (el.innerHTML = `<div class="skel" style="padding:0"><i style="height:${lastChoice("flowOf", "tr") === "tr" ? 267 : 286}px"></i></div>`);
+  if (x.missing.has("flow")) return void (el.innerHTML = `<div class="skel" style="padding:0"><i style="height:${lastChoice("flowOf", "tr") === "tr" ? 261 : 280}px"></i></div>`);
   if (x.failed.has("flow")) return failure(el, x.again, "그래프를 불러오지 못했어요");
   const flow = x.p?.flow || [];
   if (flow.length < 2) return void (el.innerHTML = `<h2>TR 변화</h2><p class="note">아직 그래프가 없어요.</p>`);
   const range = choice(x.page, "range", 90);
-  const kind = choice<"tr" | "place" | "top">(x.page, "flowOf", "tr");
-  // The matches in the list bring their place with them
-  const places = new Map<number, number>();
-  for (const m of [...(x.p?.recent || [])].reverse()) {
-    const now = m.x?.l[0]?.at(-1);
-    if (now) places.set(kday(Date.parse(m.t)), Math.max(0, now[2]));
-  }
+  const kind = choice<"place" | "top" | Stat>(x.page, "flowOf", "tr");
+  const at = new Map<number, DayRow>();
+  recentDays(x.p?.recent || [], at); // the matches in the list bring theirs with them
+  let along = 0; // how far the choices were pushed aside
   let turn = 0; // of the drawings; an older one asks for nothing more
   const draw = () => {
     const mine = ++turn;
     const last = flow[flow.length - 1][0];
     let pts = range.v ? flow.filter(([d]) => d >= last - range.v) : flow;
     if (pts.length < 2) pts = flow.slice(-2);
-    el.innerHTML = `<div class="seg small of">${([["tr", "TR"], ["place", "등수"], ["top", "상위 %"]] as const).map(([k, t]) => `<button data-of="${k}" class="${k === kind.v ? "on" : ""}" aria-pressed="${k === kind.v}">${t}</button>`).join("")}</div>
+    const more = !FLOWS.some(([k]) => k === kind.v);
+    el.innerHTML = `<div class="chips scroll flows">${FLOWS.map(([k, t]) => `<button data-of="${k}" class="${k === kind.v ? "on" : ""}" aria-pressed="${k === kind.v}">${t}</button>`).join("")}<label class="${more ? "on" : ""}">${more ? STATS[kind.v as Stat].label : "더보기"} ▾<select aria-label="다른 스탯">${more ? "" : `<option value="" selected hidden></option>`}${MORE_FLOWS.map(([name, keys]) => `<optgroup label="${name}">${keys.map((k) => `<option value="${k}" ${k === kind.v ? "selected" : ""}>${STATS[k].label} · ${STATS[k].hint}</option>`).join("")}</optgroup>`).join("")}</select></label></div>
       <div class="plot"></div>${ranges(range.v)}<p class="note" role="status" ${kind.v === "tr" ? "hidden" : ""}>&nbsp;</p>`;
     el.querySelectorAll<HTMLElement>("[data-of]").forEach((b) => b.addEventListener("click", () => ((kind.v = b.dataset.of as typeof kind.v), draw())));
+    const chips = el.querySelector<HTMLElement>(".flows")!;
+    const on = chips.querySelector<HTMLElement>(".on")!;
+    const [from, to] = [on.offsetLeft - chips.offsetLeft - 40, on.offsetLeft - chips.offsetLeft + on.offsetWidth + 40 - chips.clientWidth];
+    chips.scrollLeft = Math.min(Math.max(along, to), from);
+    chips.addEventListener("scroll", () => (along = chips.scrollLeft), { passive: true });
+    chips.querySelector("select")!.addEventListener("change", (e) => ((kind.v = (e.target as HTMLSelectElement).value as Stat), draw()));
     pickRange(el, (n) => ((range.v = n), draw()));
     const plot = el.querySelector<HTMLElement>(".plot")!;
     const when = (d: number) => day(d * 86400000);
@@ -367,24 +383,33 @@ function trChart(el: HTMLElement, x: Ctx) {
 
     const note = el.querySelector<HTMLElement>(".note")!;
     const days = pts.map(([d]) => d);
+    const ranked = kind.v === "place" || kind.v === "top";
+    const slow = ["gl", "rd", "gx"].includes(kind.v); // of the rating, not of how it was played
+    const size = x.l.size || 1;
+    const value = (row: DayRow) => {
+      if (kind.v === "place") return row[0] || NaN;
+      if (kind.v === "top") return row[0] ? (row[0] / size) * 100 : NaN;
+      return row[slow ? 1 : 4] ? stat(dayNumbers(row), kind.v as Stat) : NaN;
+    };
     const line = (busy: boolean, lost = false) => {
-      const had = days.filter((d) => places.has(d));
-      const [some, none] = [had.filter((d) => places.get(d)), had.some((d) => !places.get(d))];
-      const size = x.l.size || 1;
-      if (some.length > 1) {
+      const points = days.filter((d) => at.has(d)).map((d): [number, number] => [d, value(at.get(d)!)]);
+      const some = points.filter((p) => !Number.isNaN(p[1])).length;
+      if (some > 1) {
         const percent = (v: number) => `${Number(v.toPrecision(2))}%`;
+        const s = STATS[kind.v as Stat];
         lineChart(plot, {
-          when, log: true, invert: true, whole: kind.v === "place",
-          points: had.map((d) => [d, places.get(d) ? (kind.v === "place" ? places.get(d)! : (places.get(d)! / size) * 100) : NaN]),
-          ...(kind.v === "place" ? { title: "등수 변화", sub: "그때의 공식 순위", fmt: (v: number) => `${num(v)}위`, tick: (v: number) => num(v) }
-            : { title: "상위 % 변화", sub: "지금 인원 기준", fmt: (v: number) => `≈${percent(v)}`, tick: percent })
+          when, points,
+          ...(kind.v === "place" ? { log: true, invert: true, whole: true, title: "등수 변화", sub: "그때의 공식 순위", fmt: (v: number) => `${num(v)}위`, tick: (v: number) => num(v) }
+            : kind.v === "top" ? { log: true, invert: true, title: "상위 % 변화", sub: "지금 인원 기준", fmt: (v: number) => `≈${percent(v)}`, tick: percent }
+            : { title: `${s.label} 변화`, sub: slow ? "하루 마지막 경기 기준" : "최근 10경기 평균", fmt: (v: number) => `${num(v, s.d)}${s.unit ?? ""}`, tick: (v: number) => (Math.abs(v) >= 1000 ? num(v) : String(Number(v.toFixed(3)))) })
         });
-      } else plot.innerHTML = busy ? `<div class="skel" style="padding:0"><i style="height:155px"></i></div>` : `<p class="note pad">${lost ? "" : "이 기간에는 공식 순위가 없어요."}</p>`;
-      note.innerHTML = lost ? `옛 순위를 다 받지 못했어요 <button class="renew">다시 시도</button>`
-        : busy ? "옛 순위를 받는 중이에요. 받을수록 촘촘해져요"
-        : !hasLive() && !places.has(days[0]) ? "최근 경기만 보여요. 앱에서는 옛날 것까지 나와요"
+      } else plot.innerHTML = busy ? `<div class="skel" style="padding:0"><i style="height:155px"></i></div>` : `<p class="note pad">${lost ? "" : ranked ? "이 기간에는 공식 순위가 없어요." : "이 기간에는 기록이 없어요."}</p>`;
+      note.innerHTML = lost ? `옛 경기를 다 받지 못했어요 <button class="renew">다시 시도</button>`
+        : busy ? "옛 경기를 받는 중이에요. 받을수록 촘촘해져요"
+        : !hasLive() && !at.has(days[0]) ? "최근 경기만 보여요. 앱에서는 옛날 것까지 나와요"
         : kind.v === "top" ? `그때 순위를 지금 순위에 있는 ${num(size)}명으로 나눈 값이에요`
-        : none && some.length ? "빈 구간은 랭크가 ?라서 공식 순위가 없던 때예요" : "&nbsp;";
+        : ranked && some && some < points.length ? "빈 구간은 랭크가 ?라서 공식 순위가 없던 때예요"
+        : !ranked && STATS[kind.v as Stat].hint ? STATS[kind.v as Stat].hint : "&nbsp;";
       note.querySelector("button")?.addEventListener("click", draw);
     };
     line(true);
@@ -392,13 +417,13 @@ function trChart(el: HTMLElement, x: Ctx) {
     let held = false; // a finger is on it: the line must not change under it
     plot.addEventListener("pointerdown", () => (held = true));
     for (const end of ["pointerup", "pointerleave", "pointercancel"]) plot.addEventListener(end, () => (held = false));
-    const on = () => mine === turn && el.isConnected && x.page.alive();
-    void loadPlaces(x.p!.id, x.p!.u, days, (x.p!.league.gp * days.length) / flow.length, places, () => {
-      if (!on()) return false;
+    const here = () => mine === turn && el.isConnected && x.page.alive();
+    void loadDays(x.p!.id, x.p!.u, days, (x.p!.league.gp * days.length) / flow.length, at, () => {
+      if (!here()) return false;
       plot.classList.toggle("still", asked > 0); // it grows without starting over
       if (++asked === 0 || !held) line(true);
       return true;
-    }).then(() => on() && line(false), () => on() && line(false, true));
+    }).then(() => here() && line(false), () => here() && line(false, true));
   };
   draw();
 }
@@ -458,7 +483,7 @@ async function games(el: HTMLElement, x: Ctx) {
   }
   const often = [...foes].filter(([, [a, b]]) => a + b > 1).sort((a, b) => b[1][0] + b[1][1] - a[1][0] - a[1][1]).slice(0, 4);
   el.innerHTML = `${list.length ? `<section class="card"><h2>최근 ${list.length}경기</h2>
-      <div class="stats three"><div><small>전적</small><b>${won}승 ${done.length - won}패</b></div><div><small>흐름</small><b>${!streak ? "—" : `${Math.abs(streak)}${Math.abs(streak) > 1 ? "연" : ""}${streak > 0 ? "승" : "패"}`}</b></div><div><small>라운드</small><b>${list.reduce((s, m) => s + m.me[0], 0)} : ${list.reduce((s, m) => s + m.op[0], 0)}</b></div></div>
+      <div class="stats three"><div><small>전적</small><b>${won}승 ${done.length - won}패</b>${done.length ? `<em>승률 ${Math.round((won / done.length) * 100)}%</em>` : ""}</div><div><small>흐름</small><b>${!streak ? "—" : `${Math.abs(streak)}${Math.abs(streak) > 1 ? "연" : ""}${streak > 0 ? "승" : "패"}`}</b></div><div><small>라운드</small><b>${list.reduce((s, m) => s + m.me[0], 0)} : ${list.reduce((s, m) => s + m.op[0], 0)}</b></div></div>
       <div class="form">${done.slice().reverse().map((m) => `<i class="${wins(m) ? "w" : "l"}" title="${esc(m.o)} ${m.me[0]}-${m.op[0]}"></i>`).join("")}</div>
       ${often.length ? `<p class="note">자주 만난 상대: ${often.map(([n, [a, b]]) => `<a href="#/u/${encodeURIComponent(n)}">${esc(n)}</a> ${a}승 ${b}패`).join(" · ")}</p>` : ""}${againstBetter(done)}</section>
       <p class="note legend-line">숫자는 APM / PPS / VS, 왼쪽이 ${esc(x.name)}</p>
@@ -628,7 +653,6 @@ function info(el: HTMLElement, x: Ctx) {
     ["온라인", p.gp >= 0 ? `${num(p.gp)}판${p.gw >= 0 ? `, ${num(p.gw)}승` : ""}` : p.gw >= 0 ? `${num(p.gw)}승 (판수 비공개)` : "비공개"],
     ["플레이 시간", p.gt >= 0 ? `${num(Math.round(p.gt / 3600))}시간` : "비공개"],
     ["친구로 등록한 사람", `${num(p.friends)}명`],
-    ...(p.old.length ? [["예전 닉네임", p.old.map(esc).join(", ")] as [string, string]] : [])
   ];
   const badges = p.badges.map((b) => `<li><img src="https://tetr.io/res/badges/${esc(b.id)}.png" alt="" loading="lazy" data-pic /><span>${esc(b.label)}${b.ts ? `<small>${day(b.ts)}</small>` : ""}</span></li>`);
   const first = badges.length > 8 ? 6 : badges.length;

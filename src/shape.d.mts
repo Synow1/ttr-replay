@@ -39,7 +39,7 @@ export interface Match {
   res: string;
   oi?: string; // the opponent's id; this and the rest are missing in what was collected before
   x?: {
-    l: [tr: number, rank: string, place: number][][]; // of each of the two: before and after
+    l: [tr: number, rank: string, place: number, glicko?: number, rd?: number][][]; // of each of the two: before and after
     rs: number[][]; // [who won: 0 me, 1 the other, -1 nobody; ms; my APM, PPS, VS; the other's]
   };
 }
@@ -86,6 +86,9 @@ export function newsItem(e: any): News;
 export function run(e: any, mode: string): Run;
 export function shapeProfile(raw: { u: any; s: any; flow: any; score: any; recent: any; news: any }, at: string): Profile;
 export function kday(ms: number): number;
-export function fillPlaces(
-  id: string, days: number[], count: number, places: Map<number, number>, ask: (path: string) => Promise<any>, step: () => boolean | Promise<boolean>
+/** How a day ended: the place after its last league match, 0 for none, and the numbers of then (the play ones over ten matches). */
+export type DayRow = [place: number, glicko: number, rd: number, apm: number, pps: number, vs: number];
+export function recentDays(recent: Match[], at: Map<number, DayRow>): void;
+export function fillDays(
+  id: string, days: number[], count: number, at: Map<number, DayRow>, ask: (path: string) => Promise<any>, step: () => boolean | Promise<boolean>
 ): Promise<void>;

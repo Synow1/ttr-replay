@@ -99,7 +99,17 @@ button { cursor: pointer; }
 .seg button { border-radius: 10px; }
 .seg button.on { background: rgba(255, 236, 214, 0.16); color: var(--text); }
 .seg.small { margin-top: 8px; display: flex; }
-.seg.small.of { margin: 0 0 14px; }
+.aka { margin: 6px 0 8px; font-size: 13px; color: var(--muted); }
+.aka b { color: var(--text); font-weight: 500; }
+.aka summary { min-height: 32px; margin: -6px 0; color: inherit; }
+.aka[open] > b { display: block; margin-top: 6px; }
+.flows { margin-bottom: 14px; }
+.flows button, .flows label { min-height: 34px; padding: 0 12px; font-size: 13px; }
+.flows label { flex: none; position: relative; display: inline-flex; align-items: center; border-radius: 20px; background: var(--lift); color: var(--accent); font-weight: 600; }
+.flows label.on { background: var(--text); color: #0b0806; }
+.flows select { position: absolute; inset: 0; width: 100%; opacity: 0; font-size: 16px; cursor: pointer; }
+.flows option, .flows optgroup { background: #1c1712; color: var(--text); }
+.flows label:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; }
 .seg.small button { flex: 1; padding: 0; min-height: 34px; font-size: 13px; }
 .bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 0 0 12px; }
 .bar span { display: flex; gap: 18px; }

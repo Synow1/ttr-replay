@@ -25,6 +25,16 @@
   await p.waitForTimeout(1500);
   check(old(app).length === calls.length, "the share asks again");
   await lab.shot(p, "top");
+  // Any other number comes from the same matches
+  await p.click("[data-of=vs]");
+  check(/VS 변화.*평균.*\d\d\.?\d?/s.test(await p.textContent(".flow figcaption")), `no VS: ${await p.textContent(".flow figcaption")}`);
+  await lab.shot(p, "vs");
+  await p.selectOption(".flows select", "gx");
+  check(/GXE 변화/.test(await p.textContent(".flow figcaption")) && /GXE/.test(await p.textContent(".flows label.on")), "a number out of the list is not shown");
+  check(Math.abs((await height()) - early) < 3, `another height: ${await height()}`);
+  await lab.shot(p, "gxe");
+  await p.waitForTimeout(1200);
+  check(old(app).length === calls.length, "other numbers ask again");
   // Another visit has them from the device, and the choice stays
   const again = await context.newPage();
   await again.goto(`${lab.base}#/u/veteran`);

@@ -1,7 +1,7 @@
 import { getChProxyUrl } from "../directory";
 import { loadLocal, saveLocal } from "../localstore";
 import { ask } from "../net";
-import { fillPlaces, kday, run, SHAPE, shapeProfile, type News, type Profile, type Run } from "../shape.mjs";
+import { fillDays, kday, run, SHAPE, shapeProfile, type DayRow, type News, type Profile, type Run } from "../shape.mjs";
 
 // Everything the pages read: files collected by scripts/sync_channel.mjs, plus live lookups when a proxy is set.
 // What a loader resolves to is known for sure; when something could not be fetched it throws.
@@ -352,6 +352,11 @@ export function column(l: Ladder, k: Stat): Float64Array {
   }
   return c;
 }
+/** The share of games an average player would lose against this rating, in percent: TETR.IO's own formula. */
+const gxe = (gl: number, rd: number) => 100 / (1 + 10 ** (((1500 - gl) * Math.PI) / Math.sqrt(3 * Math.LN10 ** 2 * rd ** 2 + 2500 * (64 * Math.PI ** 2 + 147 * Math.LN10 ** 2))));
+/** The numbers of a day of old. TR has its own graph, and what counts all games is not known of then. */
+export const dayNumbers = ([, gl, rd, a, p, vs]: DayRow): Numbers => ({ tr: 0, a, p, vs, gx: gl ? gxe(gl, rd) : 0, gp: 0, gw: 0, gl, rd });
+
 /** The place this value has among everyone ranked. The row of `own` is up to a day old, so the player is not measured against it. */
 export function placeOf(l: Ladder, k: Stat, v: number, own?: string): number {
   const c = column(l, k);
@@ -598,26 +603,26 @@ async function lookUp(name: string, old: Kept | undefined, step: Step, graphs: b
 }
 
 /**
- * The official place after the last league match of a day; 0 when there was none (rank "?"). What the site has collected
- * comes first, then the rest from TETR.IO, one request a second (see `fillPlaces`). Fills `places` for the days.
- * `count` is about how many matches there were in them.
+ * How the days ended: place, Glicko, APM and so on. What the site has collected comes first, then the rest from TETR.IO,
+ * one request a second (see `fillDays`). `count` is about how many matches there were in them.
  * `step` is called before each request and says whether to go on. What was asked once is kept on this device.
  */
-export async function loadPlaces(id: string, name: string, days: number[], count: number, places: Map<number, number>, step: () => boolean) {
-  const key = `places:${id}`;
+export async function loadDays(id: string, name: string, days: number[], count: number, at: Map<number, DayRow>, step: () => boolean) {
+  const key = `days:${id}`;
   const today = kday(Date.now());
   const wait = (ms: number) => new Promise((ok) => setTimeout(ok, ms));
-  const add = (list?: [number, number][]) => {
-    for (const [d, v] of list || []) if (!places.has(d)) places.set(d, v);
+  type Row = [day: number, ...DayRow];
+  const add = (list?: Row[]) => {
+    for (const [d, ...row] of list || []) if (row.length > 1 && !at.has(d)) at.set(d, row); // the first ones collected had the place only
   };
-  add(await loadLocal<[number, number][]>(key).catch(() => undefined));
+  add(await loadLocal<Row[]>(key).catch(() => undefined));
   if ((await loadCollected()).get(name)?.pl) {
-    const got = await file<{ id: string; d: [number, number][] }>(`data/pl/${name}.json`).catch(() => null);
+    const got = await file<{ id: string; d: Row[] }>(`data/pl/${name}.json`).catch(() => null);
     if (got?.id === id) add(got.d);
   }
   if (!hasLive()) return;
   try {
-    await fillPlaces(id, days, count, places, inTurn, async () => {
+    await fillDays(id, days, count, at, inTurn, async () => {
       while (step()) {
         if (!looking) return true;
         await wait(300);
@@ -625,7 +630,7 @@ export async function loadPlaces(id: string, name: string, days: number[], count
       return false;
     });
   } finally {
-    await saveLocal(key, [...places].filter(([d]) => d < today)).catch(() => {}); // today goes on
+    await saveLocal(key, [...at].filter(([d]) => d < today).map(([d, row]) => [d, ...row])).catch(() => {}); // today goes on
   }
 }
 
