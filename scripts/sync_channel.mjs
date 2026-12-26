@@ -295,8 +295,8 @@ write("state.json", state);
     if (!p?.flow?.length) continue;
     const f = `pl/${name}.json`;
     const kept = read(f);
-    // The first ones collected had the place only
-    const places = new Map((kept?.id === p.id ? kept.d : []).filter((r) => r.length > 2).map(([d, ...row]) => [d, row]));
+    // v 1 had the place only, or means with too few matches in them
+    const places = new Map((kept?.id === p.id && kept.v === 2 ? kept.d : []).map(([d, ...row]) => [d, row]));
     const had = places.size;
     recentDays(p.recent, places);
     const days = p.flow.map(([d]) => d);
@@ -308,7 +308,7 @@ write("state.json", state);
       console.error(`places ${name}: ${err.message}`);
     }
     places.delete(today); // it goes on
-    if (places.size !== had || !kept) write(f, { id: p.id, d: [...places].map(([d, row]) => [d, ...row]).sort((a, b) => a[0] - b[0]) });
+    if (places.size !== had || kept?.v !== 2) write(f, { id: p.id, v: 2, d: [...places].map(([d, row]) => [d, ...row]).sort((a, b) => a[0] - b[0]) });
     if (more()) whole++;
   }
   console.log(`places of old: ${requests - before} requests, ${whole} players done`);

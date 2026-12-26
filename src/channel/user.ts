@@ -500,7 +500,7 @@ async function games(el: HTMLElement, x: Ctx) {
     .map((r) => {
       const win = (r.w ?? 0) > (r.l ?? 0);
       return r.m === "league"
-        ? `<li class="match"><a href="${esc(replayLink(r.m, r.id)!.href)}"><i class="wl ${win ? "w" : "l"}">${win ? "승" : "패"}</i><span class="who"><b>${esc(r.opp || "?")}</b><small>${day(r.ts)} · ${num(r.apm || 0)} APM · ${(r.pps || 0).toFixed(2)} PPS</small></span><span class="val"><b>${r.w} : ${r.l}</b></span><span class="play">▶</span></a></li>`
+        ? `<li class="match"><a href="${esc(replayLink(r.m, r.id)!.href)}"><i class="wl ${win ? "w" : "l"}">${win ? "승리" : "패배"}</i><span class="who"><b>${esc(r.opp || "?")}</b><small>${day(r.ts)} · ${num(r.apm || 0)} APM · ${(r.pps || 0).toFixed(2)} PPS</small></span><span class="val"><b>${r.w} : ${r.l}</b></span><span class="play">▶</span></a></li>`
         : `<li class="match"><a href="${esc(replayLink(r.m, r.id)!.href)}"><i class="wl">40L</i><span class="who"><b>${(r.sec || 0).toFixed(3)}초</b><small>${day(r.ts)} · ${(r.pps || 0).toFixed(2)} PPS</small></span><span class="play">▶</span></a></li>`;
     })
     .join("")}</ol>`;
@@ -522,8 +522,10 @@ function matchRow(m: Match, p: Profile, name: string): string {
   const gain = d == null ? "" : Math.abs(d) < 0.05 ? ` · ${num(m.tr![1]!)} TR 그대로` : ` · ${num(m.tr![1]!)} TR <span class="${d > 0 ? "up" : "down"}">${d > 0 ? "+" : "−"}${Math.abs(d).toFixed(1)}</span>`;
   const show = [(v: number) => num(v), (v: number) => v.toFixed(2), (v: number) => num(v)];
   const three = (a: Match["me"], b: Match["me"]) => show.map((f, i) => `<b class="${a[i + 1] > b[i + 1] ? "more" : ""}">${f(a[i + 1])}</b>`).join(" / ");
-  const inner = `<i class="wl ${{ win: "w", loss: "l", none: "" }[how]}">${{ win: "승", loss: "패", none: "무효" }[how]}</i><span class="who"><b>${esc(m.o)}${m.ot ? rankBadge(m.ot[1]) : ""}</b><small>${ago(m.t)}${gain}${m.ot ? ` · 상대 ${num(m.ot[0])}` : ""}</small>
-    <small class="duo">${three(m.me, m.op)} <i>vs</i> ${three(m.op, m.me)}</small></span>
+  // Someone left: the end was not played out
+  const dq = m.res.startsWith("dq") && how !== "none";
+  const inner = `<i class="wl ${{ win: "w", loss: "l", none: "" }[how]} ${dq ? "dq" : ""}">${dq ? "<small>몰수</small>" : ""}${{ win: "승리", loss: "패배", none: "무효" }[how]}</i><span class="who"><b>${esc(m.o)}${m.ot ? rankBadge(m.ot[1]) : ""}</b><small>${ago(m.t)}${gain}${m.ot ? ` · 상대 ${num(m.ot[0])}` : ""}</small>
+    <small class="duo">${dq && !m.me[1] && !m.op[1] ? `${how === "win" ? "상대가" : "먼저"} 나가서 끝난 경기` : `${three(m.me, m.op)} <i>vs</i> ${three(m.op, m.me)}`}</small></span>
     <span class="val"><b>${m.me[0]} : ${m.op[0]}</b></span><span class="play ${l ? "" : "off"}">${l ? "▶" : "만료"}</span>`;
   // How it went is known even once the replay is gone
   const href = l && !l.href.startsWith("#") ? l.href : matchHref(m, { id: p.id, name, c: p.c, av: p.av });

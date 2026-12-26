@@ -608,17 +608,17 @@ async function lookUp(name: string, old: Kept | undefined, step: Step, graphs: b
  * `step` is called before each request and says whether to go on. What was asked once is kept on this device.
  */
 export async function loadDays(id: string, name: string, days: number[], count: number, at: Map<number, DayRow>, step: () => boolean) {
-  const key = `days:${id}`;
+  const key = `days2:${id}`;
   const today = kday(Date.now());
   const wait = (ms: number) => new Promise((ok) => setTimeout(ok, ms));
   type Row = [day: number, ...DayRow];
   const add = (list?: Row[]) => {
-    for (const [d, ...row] of list || []) if (row.length > 1 && !at.has(d)) at.set(d, row); // the first ones collected had the place only
+    for (const [d, ...row] of list || []) if (!at.has(d)) at.set(d, row);
   };
   add(await loadLocal<Row[]>(key).catch(() => undefined));
   if ((await loadCollected()).get(name)?.pl) {
-    const got = await file<{ id: string; d: Row[] }>(`data/pl/${name}.json`).catch(() => null);
-    if (got?.id === id) add(got.d);
+    const got = await file<{ id: string; v?: number; d: Row[] }>(`data/pl/${name}.json`).catch(() => null);
+    if (got?.id === id && got.v === 2) add(got.d);
   }
   if (!hasLive()) return;
   try {

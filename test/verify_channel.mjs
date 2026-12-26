@@ -125,20 +125,21 @@ assert.deepEqual(stages, ["sum,recent,flow,pbs,news", "recent,flow,pbs,news", "f
 {
   const T0 = Date.UTC(2024, 7, 16);
   const history = (count, days, gap = () => false) => Array.from({ length: count }, (_, i) => T0 + ((i + 0.5) * days * 86400000) / count).filter((t) => !gap((t - T0) / 86400000)).map((t, i) => [t, i % 7 === 3 ? 0 : 20000 - i]);
+  const apm = (t) => (Math.floor(t / 1e5) % 9 === 0 ? 0 : (t / 1e6) % 97); // 0: the other one left before a round was over
   const fill = async (all, days, places = new Map(), step = () => true) => {
     let asked = 0;
     await fillDays("me", days, all.length, places, async (p) => {
       asked++;
       const [, most, end] = /limit=(\d+)&after=(\d+):/.exec(p);
       const list = all.filter(([t]) => t < +end).slice(-most).reverse();
-      return { entries: list.map(([t, pl]) => ({ ts: new Date(t).toISOString(), extras: { league: { me: [null, { placement: pl || null, glicko: 1500, rd: 60 }] } }, results: { leaderboard: [{ id: "you" }, { id: "me", stats: { apm: (t / 1e6) % 97, pps: 2, vsscore: 80 } }] } })) };
+      return { entries: list.map(([t, pl]) => ({ ts: new Date(t).toISOString(), extras: { league: { me: [null, { placement: pl || null, glicko: 1500, rd: 60 }] } }, results: { leaderboard: [{ id: "you" }, { id: "me", stats: { apm: apm(t), pps: 2, vsscore: 80 } }] } })) };
     }, () => step(asked));
     const truth = new Map(all.map(([t, pl]) => [kday(t), pl]));
     for (const [d, [place, gl, , a, p]] of places) {
       assert.equal(place, truth.get(d), `day ${d}`);
-      // As on a profile: the mean of the last ten matches
-      const ten = all.filter(([t]) => kday(t) <= d).slice(-10);
-      assert(Math.abs(a - ten.reduce((s, [t]) => s + ((t / 1e6) % 97), 0) / ten.length) < 0.006, `day ${d}: ${a} APM`);
+      // As on a profile: the mean of the last ten that are not 0
+      const ten = all.filter(([t]) => kday(t) <= d && apm(t)).slice(-10);
+      assert(Math.abs(a - ten.reduce((s, [t]) => s + apm(t), 0) / (ten.length || 1)) < 0.006, `day ${d}: ${a} APM`);
       assert.deepEqual([gl, p], [1500, 2]);
     }
     return [asked, places];

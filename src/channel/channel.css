@@ -183,9 +183,13 @@ html:not(.pics) .ava { display: none; }
 .play { flex: none; min-width: 44px; min-height: 44px; display: grid; place-items: center; color: var(--accent); font-size: 15px; }
 .play.off { color: var(--muted); font-size: 11px; }
 .match .play { min-width: 28px; }
-.wl { flex: none; width: 34px; margin-left: 6px; text-align: center; font-weight: 700; color: var(--muted); }
-.wl.w { color: #5fd18b; }
-.wl.l { color: #ff7a7a; }
+/* As on TETRA CHANNEL: the end of the line is filled with how it went */
+.wl { flex: none; align-self: stretch; display: grid; place-content: center; justify-items: center; width: 46px; margin: -4px 4px -4px 0; border-radius: 10px; font-size: 15px; font-weight: 800; color: var(--muted); background: var(--lift); }
+.wl small { font-size: 11px; font-weight: 600; }
+.wl.w { color: #1a0f04; background: #ffa742; }
+.wl.l { color: #0d0d24; background: #8b8bff; }
+.wl.w.dq { color: #ffa742; background: #3a2610; }
+.wl.l.dq { color: #a9a9ff; background: #23233f; }
 .up { color: #5fd18b; }
 .down { color: #ff7a7a; }
 .duo i { opacity: 0.8; }
@@ -339,8 +343,8 @@ summary::after { content: ""; width: 7px; height: 7px; margin: -4px 4px 0 10px; 
 [open] > summary::after { rotate: 225deg; margin-top: 4px; }
 .form { display: flex; gap: 3px; margin: 12px 0 8px; }
 .form i { flex: 1; height: 18px; border-radius: 3px; }
-.form .w { background: #3a9d63; }
-.form .l { background: #6d2f2f; height: 10px; align-self: flex-end; }
+.form .w { background: #ffa742; }
+.form .l { background: #8b8bff; height: 10px; align-self: flex-end; }
 .facts { display: grid; grid-template-columns: auto 1fr; gap: 9px 16px; }
 .facts dt { color: var(--muted); }
 .facts dd { text-align: right; overflow-wrap: anywhere; }

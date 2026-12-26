@@ -153,15 +153,21 @@ function nextStretch(days, known) {
 
 const AVERAGE = 10; // matches, as in the numbers TETR.IO shows on a profile
 const NOTHING = [0, 0, 0, 0, 0, 0];
+/** The last ten values of one number from the match `i` on. Zeros do not count, as on TETR.IO: someone left before a round was over. */
+const lastTen = (list, i, k) => list.slice(i).map((m) => m[k]).filter((v) => v > 0).slice(0, AVERAGE);
+/** Whether older matches would change nothing; half a hundred are looked through at most. */
+const enough = (list, i) => i + 50 <= list.length || [4, 5, 6].every((k) => lastTen(list, i, k).length === AVERAGE);
 /** The numbers at the match `i` of a list, newest first: [place, Glicko, RD, APM, PPS, VS]. */
 function numbers(list, i) {
-  const some = list.slice(i, i + AVERAGE).filter((m) => m[5] > 0);
-  const mean = (k, d) => n(some.reduce((s, m) => s + m[k], 0) / (some.length || 1), d);
+  const mean = (k, d) => {
+    const some = lastTen(list, i, k);
+    return n(some.reduce((s, v) => s + v, 0) / (some.length || 1), d);
+  };
   return [list[i][1], list[i][2], list[i][3], mean(4, 2), mean(5, 3), mean(6, 2)];
 }
 /** Notes in `at` how each day of these matches ended; `whole` when there are no older ones than these. */
 function noteDays(list, whole, at) {
-  for (let i = 0; i < list.length && (whole || i + AVERAGE <= list.length); i++) if (!at.has(kday(list[i][0]))) at.set(kday(list[i][0]), numbers(list, i));
+  for (let i = 0; i < list.length && (whole || enough(list, i)); i++) if (!at.has(kday(list[i][0]))) at.set(kday(list[i][0]), numbers(list, i));
 }
 /** The same from the matches a profile has with it. Nothing from those collected before they had the Glicko. */
 export function recentDays(recent, at) {
@@ -181,7 +187,7 @@ export function recentDays(recent, at) {
  * `ask` gets a path of the API, `step` is called before each request and says whether to go on.
  */
 export async function fillDays(id, days, count, at, ask, step) {
-  const most = count / 100 > Math.min(36, days.length) ? AVERAGE : 100;
+  const most = count / 100 > Math.min(36, days.length) ? AVERAGE + 5 : 100;
   const known = (d) => at.has(d);
   const end = (d) => (d + 1) * 86400000 - 9 * 3600000;
   while (days.length && (await step())) {
@@ -200,8 +206,8 @@ export async function fillDays(id, days, count, at, ask, step) {
       if (x > d) break;
       if (known(x)) continue;
       const i = list.findIndex(([t]) => t < end(x));
-      if (whole || (i >= 0 && i + AVERAGE <= list.length)) at.set(x, i < 0 ? NOTHING : numbers(list, i));
+      if (whole || (i >= 0 && enough(list, i))) at.set(x, i < 0 ? NOTHING : numbers(list, i));
     }
-    if (!known(d)) at.set(d, NOTHING);
+    if (!known(d)) at.set(d, list.length ? numbers(list, 0) : NOTHING);
   }
 }
