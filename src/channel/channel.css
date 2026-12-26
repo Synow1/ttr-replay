@@ -131,7 +131,7 @@ button { cursor: pointer; }
 .rows { margin-inline: calc(var(--edge) * -1); }
 .row, .match { display: flex; align-items: center; position: relative; content-visibility: auto; contain-intrinsic-size: auto 64px; }
 .row::after, .match::after { content: ""; position: absolute; inset: auto var(--edge) 0 58px; height: 1px; background: var(--line); }
-.match { contain-intrinsic-size: auto 110px; }
+.match { contain-intrinsic-size: auto 126px; }
 .match::after { left: var(--edge); }
 .end { height: 1px; }
 .row > a:first-child, .match > a, .match > div { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; padding: 10px var(--edge) 10px 6px; color: var(--text); min-height: 64px; transition: background 0.25s; }
@@ -186,8 +186,8 @@ html:not(.pics) .ava { display: none; }
 .play.off { color: var(--muted); font-size: 11px; }
 .match .play { min-width: 28px; }
 /* As on TETRA CHANNEL: the end of the line is filled with how it went */
-.wl { flex: none; align-self: stretch; display: grid; place-content: center; justify-items: center; width: 46px; margin: -4px 4px -4px 0; border-radius: 10px; font-size: 15px; font-weight: 800; color: var(--muted); background: var(--lift); }
-.wl small { font-size: 11px; font-weight: 600; }
+.wl { flex: none; align-self: stretch; display: grid; place-content: center; justify-items: center; gap: 2px; width: 50px; margin: -4px 4px -4px 0; border-radius: 10px; font-size: 15px; font-weight: 800; color: var(--muted); background: var(--lift); }
+.match .wl small { color: inherit; font-size: 10px; font-weight: 600; white-space: nowrap; }
 .wl.w { color: #1a0f04; background: var(--win); }
 .wl.l { color: #0d0d24; background: var(--loss); }
 .wl.w.dq { color: var(--win); background: #3a2610; }
@@ -198,7 +198,7 @@ html:not(.pics) .ava { display: none; }
 .up { color: var(--good); }
 .down { color: var(--bad); }
 /* The player of the page on a lit line, the other one below it */
-.duo { display: grid; grid-template-columns: repeat(4, minmax(0, 48px)); margin: 3px 0 0 -6px; font-variant-numeric: tabular-nums; }
+.duo { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 4px 0 0 -6px; font-variant-numeric: tabular-nums; }
 .duo i { font-size: 10px; line-height: 1.3; opacity: 0.75; }
 .duo b { font-weight: 400; line-height: 1.35; }
 .lit { padding: 1px 6px; border-radius: 5px; font-style: normal; color: var(--text); background: rgba(255, 236, 214, 0.13); }
@@ -208,11 +208,12 @@ html:not(.pics) .ava { display: none; }
 .duo i + b { border-radius: 5px 0 0 5px; }
 .duo i + b + b + b + b { border-radius: 0 5px 5px 0; }
 .duo .more { color: var(--text); font-weight: 600; }
-.foe { display: flex; align-items: center; }
-.foe > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.foe > em { flex: none; margin-left: 6px; font: 17px/1.2 var(--tetr); font-variant-numeric: tabular-nums; }
-.foe > em small { margin-left: 3px; font-size: 11px; color: var(--muted); }
-.match .who .rank { min-width: 20px; width: auto; height: 20px; margin-left: 6px; vertical-align: -4px; }
+.side { display: grid; grid-template-columns: minmax(0, 1fr) 22px 50px 42px 16px; align-items: center; gap: 5px; margin-left: -6px; padding: 2px 6px; border-radius: 6px; font-variant-numeric: tabular-nums; }
+.side:first-child { background: rgba(255, 236, 214, 0.13); }
+.side em { font: 17px/1.2 var(--tetr); text-align: right; }
+.side i { font-style: normal; font-size: 11px; }
+.side strong { font: 21px/1.1 var(--tetr); text-align: right; }
+.match .who .rank { min-width: 20px; width: auto; height: 20px; }
 .match .who .rank.has-img, html.pics .match .who .rank:has(> .rank-img) { width: 20px; }
 .match .who .rank > .rank-txt { font-size: 15px; -webkit-text-stroke: 0; }
 .top-run { color: var(--accent); }
