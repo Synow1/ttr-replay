@@ -65,6 +65,7 @@ public final class MainActivity extends Activity {
     GameMenu menu;
     final Updater updater = new Updater(this);
     final Stalls stalls = new Stalls(this);
+    Touches touches;
     boolean watching; // TETR.IO shows a replay, so no buttons
     private View full; // what a page shows full screen
     private WebChromeClient.CustomViewCallback fullDone;
@@ -82,6 +83,7 @@ public final class MainActivity extends Activity {
         now = this;
         prefs = getSharedPreferences("app", MODE_PRIVATE);
         calm = new Calm(this);
+        touches = new Touches(this);
         if (BuildConfig.DEBUG) WebView.setWebContentsDebuggingEnabled(true);
         root = new FrameLayout(this);
         root.setBackgroundColor(BG);
@@ -434,6 +436,7 @@ public final class MainActivity extends Activity {
                     menu.hands(fingers);
                 }
             });
+            pad.touches = touches;
             play.addView(pad, new FrameLayout.LayoutParams(-1, -1));
             menu = new GameMenu(this, play);
             play.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
@@ -663,6 +666,7 @@ public final class MainActivity extends Activity {
     void aside() {
         if (game == null || watching || peek.on) return;
         stalls.stop();
+        touches.stop();
         calm.set(false);
         pad.releaseAll();
         menu.close();
@@ -682,6 +686,7 @@ public final class MainActivity extends Activity {
             menu.typing(false);
         }
         stalls.stop();
+        touches.stop();
         calm.set(false);
         pad.releaseAll();
         menu.close();
@@ -752,6 +757,7 @@ public final class MainActivity extends Activity {
         resumed = false;
         pausedAt = SystemClock.elapsedRealtime();
         stalls.stop();
+        touches.stop();
         calm.set(false);
         if (pad != null) pad.releaseAll();
         if (!playing()) site.onPause();
@@ -786,6 +792,7 @@ public final class MainActivity extends Activity {
     protected void onDestroy() {
         if (Build.VERSION.SDK_INT >= 29) getSystemService(PowerManager.class).removeThermalStatusListener(warmth);
         if (now == this) now = null;
+        touches.close();
         root.removeAllViews();
         site.destroy();
         if (game != null) game.destroy();

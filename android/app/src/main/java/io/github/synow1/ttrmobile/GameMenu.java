@@ -275,6 +275,7 @@ final class GameMenu {
     private View repairs() {
         LinearLayout list = list();
         list.addView(row("← 메뉴", null, v -> show(this::menu)));
+        list.addView(row("터치 기록", "오입력 찾기", v -> show(this::touches)));
         int stood = app.stalls.all().size();
         list.addView(row("멈춤 기록", stood > 0 ? stood + "번" : "없음", v -> show(this::stalls)));
         list.addView(row("멈춤 원인 찾기", app.stalls.probe.on() ? "켜짐" : "꺼짐", v -> {
@@ -495,6 +496,47 @@ final class GameMenu {
             list.addView(t);
         }
         return list;
+    }
+
+    // ---------------------------------------------------------------- where the fingers landed
+
+    private View touches() {
+        PadView pad = app.pad;
+        Touches.Seen seen = app.touches.seen(pad);
+        LinearLayout list = list();
+        list.setMinimumWidth(px(pad.getWidth() > pad.getHeight() ? 560 : 320));
+        list.addView(row("← 문제 해결", null, v -> show(this::repairs)));
+        TextView sum = text(seen.n + seen.missed == 0 ? "치는 동안 누른 자리가 저절로 여기 남아요"
+            : "누른 " + (seen.n + seen.missed) + "번 중 버튼 밖 " + seen.beside + "번(제일 가까운 키로 침), 아무 키도 안 눌린 것 " + seen.missed + "번", 13, ACCENT);
+        sum.setPadding(px(14), px(4), px(14), px(8));
+        list.addView(sum);
+        String all = app.touches.text();
+        if (!all.isEmpty()) {
+            list.addView(row("파일로 보내기", null, v -> {
+                SiteBridge file = new SiteBridge(app);
+                String name = "touches-" + new java.text.SimpleDateFormat("MMdd-HHmm", java.util.Locale.ROOT).format(new java.util.Date()) + ".txt";
+                byte[] b = Touches.file(all, app.stalls.all()).getBytes(java.nio.charset.StandardCharsets.UTF_8);
+                if (file.saveStart(name, "text/plain") && file.savePart(android.util.Base64.encodeToString(b, android.util.Base64.NO_WRAP)) && file.saveEnd(true)) {
+                    say("다운로드 폴더의 TTR Mobile에 저장했어요");
+                    file.share();
+                } else say("저장하지 못했어요");
+            }));
+            list.addView(row("지우기", null, v -> sure("터치 기록을 모두 지울까요?", app.touches::clear)));
+        }
+        if (seen.at.isEmpty()) return list;
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2);
+        p.setMargins(px(14), px(6), px(14), px(6));
+        list.addView(new Touches.Picture(app, pad, seen), p);
+        list.addView(heading("흰 점: 버튼 안 · 주황: 버튼 밖 · 빨강: 안 눌림"));
+        seen.sums.forEach((id, s) -> list.addView(row(pad.button(id).name + "  " + s.n + "번",
+            "밖 " + Math.round(100f * s.beside / s.n) + "% " + drift(s.x, "←", "→") + drift(s.y, "↑", "↓"), null)));
+        return list;
+    }
+
+    /** How far from the middle of the button the finger lands on average, in dp. */
+    private static String drift(double v, String less, String more) {
+        long n = Math.round(Math.abs(v));
+        return n == 0 ? "" : " " + (v < 0 ? less : more) + n;
     }
 
     // ---------------------------------------------------------------- when the game stood still

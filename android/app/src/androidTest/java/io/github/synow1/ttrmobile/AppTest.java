@@ -898,6 +898,51 @@ public class AppTest {
         assertEquals(0, app.stalls.all().size());
     }
 
+    /** Where the fingers land is written down with the button that got it, and shown and handed out as a file. */
+    @Test
+    public void touches() throws Exception {
+        in.runOnMainSync(app.touches::clear);
+        openPlay(false);
+        float dp = app.getResources().getDisplayMetrics().density;
+        float[] z = middle("ccw"), l = middle("left"), r = middle("right");
+        PadView.Button b = app.pad.button("ccw");
+        tap(z[0], z[1], "KeyZ");
+        tap(z[0] - (b.size / 2 + 5) * dp, z[1], "KeyZ"); // beside it
+        touch(MotionEvent.ACTION_DOWN, l);
+        touch(MotionEvent.ACTION_MOVE, r);
+        touch(MotionEvent.ACTION_UP, r);
+        touch(MotionEvent.ACTION_DOWN, app.pad.getWidth() / 2f, app.pad.getHeight() * .4f); // none of them
+        touch(MotionEvent.ACTION_UP, app.pad.getWidth() / 2f, app.pad.getHeight() * .4f);
+        AtomicReference<String> text = new AtomicReference<>();
+        AtomicReference<Touches.Seen> seen = new AtomicReference<>();
+        in.runOnMainSync(() -> {
+            text.set(app.touches.text());
+            seen.set(app.touches.seen(app.pad));
+        });
+        android.util.Log.i("TTRTEST", "touches\n" + text.get());
+        String kinds = text.get().replaceAll("(?m)^(\\w).*\\n", "$1");
+        assertEquals("NLdududsud", kinds.replaceAll("u$", ""));
+        assertTrue(text.get(), text.get().contains(" ccw = ") && text.get().contains(" - = "));
+        assertEquals(3, seen.get().n);
+        assertEquals(1, seen.get().beside);
+        assertEquals(1, seen.get().missed);
+        assertEquals(2, seen.get().sums.get("ccw").n);
+        assertEquals(-(b.size / 2 + 5) / 2, seen.get().sums.get("ccw").x, 1);
+        in.runOnMainSync(app::back);
+        in.runOnMainSync(() -> assertTrue(tapText(app.play, "문제 해결")));
+        in.runOnMainSync(() -> assertTrue(tapText(app.play, "터치 기록")));
+        shot("touches");
+        // It is still there after the game was left, and with other places the old touches do not count
+        in.runOnMainSync(app::leave);
+        in.runOnMainSync(() -> {
+            assertEquals(3, app.touches.seen(app.pad).n);
+            app.pad.button("ccw").x += .02f;
+            assertEquals(0, app.touches.seen(app.pad).n);
+            app.touches.clear();
+            assertEquals("", app.touches.text());
+        });
+    }
+
     /** What the page was busy with during a standstill is found out, a loop as well as a full memory being tidied. */
     @Test
     public void probe() throws Exception {

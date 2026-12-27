@@ -173,6 +173,7 @@ final class PadView extends View {
     private final SparseArray<float[]> hands = new SparseArray<>(); // finger to place, while placing both hands
     private boolean placing;
     private final Runnable settle = this::settled;
+    Touches touches; // where the fingers land is written down there
 
     PadView(Context c, SharedPreferences prefs, Listener listener) {
         super(c);
@@ -274,6 +275,7 @@ final class PadView extends View {
 
     /** Swiping back does not start on the buttons at the sides, where a finger that slides would end up in the menu. */
     private void edges() {
+        if (touches != null) touches.moved();
         List<Rect> l = new ArrayList<>();
         if (getVisibility() == VISIBLE && !editing)
             for (Button b : buttons) {
@@ -752,6 +754,10 @@ final class PadView extends View {
         if (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_POINTER_DOWN) {
             int i = e.getActionIndex();
             Button b = at(e.getX(i), e.getY(i), 7);
+            if (touches != null) {
+                Button drawn = at(e.getX(i), e.getY(i), 0, false);
+                touches.down(this, e, i, b, drawn != null ? drawn : at(e.getX(i), e.getY(i), 7, false));
+            }
             if (b == null && peek) reveal(); // lost them
             if (b == null) return action != MotionEvent.ACTION_DOWN; // a first touch beside the buttons is for the game
             pressed = SystemClock.uptimeMillis();
@@ -765,11 +771,16 @@ final class PadView extends View {
                 if (was == null || !was.slides()) continue;
                 Button now = at(e.getX(i), e.getY(i), 0);
                 // ↓ lies between ← and →: crossing it on the way is no soft drop
-                if (now != null && now != was && now.slides() && !now.id.equals("soft")) hold(finger, now);
+                if (now != null && now != was && now.slides() && !now.id.equals("soft")) {
+                    if (touches != null) touches.slid(e, i, now);
+                    hold(finger, now);
+                }
             }
         } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_POINTER_UP) {
+            if (touches != null) touches.up(e, e.getActionIndex());
             hold(e.getPointerId(e.getActionIndex()), null);
         } else if (action == MotionEvent.ACTION_CANCEL) {
+            if (touches != null) touches.cancelled(e);
             releaseAll();
         }
         return true;
