@@ -1382,6 +1382,10 @@ public class AppTest {
             shell("cmd connectivity airplane-mode enable");
             SystemClock.sleep(3000);
             js(app.site, "location.href='watch.html?play=0&t=" + System.currentTimeMillis() + "#R:abcdef012345';0"); // not in the cache
+            for (int i = 0; i < 8; i++) { // what it went through, for the log
+                android.util.Log.i("TTRTEST", "offline " + i + ": " + js(app.site, "[navigator.onLine,location.href,document.readyState,document.body?.innerText.slice(0,60),performance.getEntriesByType('resource').slice(-3).map(e=>e.name.slice(-60)+' '+Math.round(e.startTime)+'+'+Math.round(e.duration)).join(' ; '),Math.round(performance.now())].join(' | ')"));
+                SystemClock.sleep(1500);
+            }
             until(app.site, "/연결하지 못했어요/.test(document.body?.textContent)", 60); // the app's own page; the site has a 다시 시도 too
             shot("offline");
         } finally {
