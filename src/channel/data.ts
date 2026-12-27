@@ -644,17 +644,19 @@ async function lookUp(name: string, old: Kept | undefined, step: Step, graphs: b
  * `step` is called before each request and says whether to go on. What was asked once is kept on this device.
  */
 export async function loadDays(id: string, name: string, days: number[], count: number, at: Map<number, DayRow>, step: () => boolean) {
-  const key = `days2:${id}`;
+  const key = `days3:${id}`;
   const today = kday(Date.now());
   const wait = (ms: number) => new Promise((ok) => setTimeout(ok, ms));
   type Row = [day: number, ...DayRow];
   const add = (list?: Row[]) => {
     for (const [d, ...row] of list || []) if (!at.has(d)) at.set(d, row);
   };
+  let rough = false;
   add(await loadLocal<Row[]>(key).catch(() => undefined));
   if ((await loadCollected()).get(name)?.pl) {
     const got = await file<{ id: string; v?: number; d: Row[] }>(`data/pl/${name}.json`).catch(() => null);
-    if (got?.id === id && got.v === 2) add(got.d);
+    if (got?.id === id && (got.v ?? 0) >= 2) add(got.d);
+    rough = got?.v === 2; // counted matches without a contest; to be replaced, so not to be kept here
   }
   if (!hasLive()) return;
   try {
@@ -666,7 +668,7 @@ export async function loadDays(id: string, name: string, days: number[], count: 
       return false;
     });
   } finally {
-    await saveLocal(key, [...at].filter(([d]) => d < today).map(([d, row]) => [d, ...row])).catch(() => {}); // today goes on
+    if (!rough) await saveLocal(key, [...at].filter(([d]) => d < today).map(([d, row]) => [d, ...row])).catch(() => {}); // today goes on
   }
 }
 

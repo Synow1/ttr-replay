@@ -295,9 +295,11 @@ write("state.json", state);
     if (!p?.flow?.length) continue;
     const f = `pl/${name}.json`;
     const kept = read(f);
-    // v 1 had the place only, or means with too few matches in them
-    const places = new Map((kept?.id === p.id && kept.v === 2 ? kept.d : []).map(([d, ...row]) => [d, row]));
+    // v 2 counted matches without a contest: it is asked for anew, and what it had stays only until that is done
+    const old = new Map((kept?.id === p.id && kept.v >= 2 ? kept.d : []).map(([d, ...row]) => [d, row]));
+    const places = new Map(kept?.v === 3 ? old : []);
     const had = places.size;
+    let v = 3;
     recentDays(p.recent, places);
     const days = p.flow.map(([d]) => d);
     const more = () => requests - before < placesBudget;
@@ -306,9 +308,14 @@ write("state.json", state);
       for (const some of [days.filter((d) => d >= days[days.length - 1] - 90), days]) await fillDays(p.id, some, (p.league.gp * some.length) / days.length, places, api, more);
     } catch (err) {
       console.error(`places ${name}: ${err.message}`);
+      v = kept?.v === 3 ? 3 : 2;
+    }
+    if (kept?.v === 2 && (v === 2 || !more())) {
+      v = 2;
+      for (const [d, row] of old) if (!places.has(d)) places.set(d, row);
     }
     places.delete(today); // it goes on
-    if (places.size !== had || kept?.v !== 2) write(f, { id: p.id, v: 2, d: [...places].map(([d, row]) => [d, ...row]).sort((a, b) => a[0] - b[0]) });
+    if (places.size !== had || kept?.v !== 3) write(f, { id: p.id, v, d: [...places].map(([d, row]) => [d, ...row]).sort((a, b) => a[0] - b[0]) });
     if (more()) whole++;
   }
   console.log(`places of old: ${requests - before} requests, ${whole} players done`);

@@ -158,7 +158,8 @@ function nextStretch(days, known) {
 
 const AVERAGE = 10; // matches, as in the numbers TETR.IO shows on a profile
 const NOTHING = [0, 0, 0, 0, 0, 0];
-/** The last ten values of one number from the match `i` on. Zeros do not count, as on TETR.IO: someone left before a round was over. */
+/** The last ten values of one number from the match `i` on. Zeros do not count, as on TETR.IO: someone left before a round was over.
+ *  Nor do matches that ended without a contest, so their numbers are noted as zeros. */
 const lastTen = (list, i, k) => list.slice(i).map((m) => m[k]).filter((v) => v > 0).slice(0, AVERAGE);
 /** Whether older matches would change nothing; half a hundred are looked through at most. */
 const enough = (list, i) => i + 50 <= list.length || [4, 5, 6].every((k) => lastTen(list, i, k).length === AVERAGE);
@@ -180,7 +181,7 @@ export function recentDays(recent, at) {
   for (const m of recent) {
     const now = m.x?.l[0]?.at(-1);
     if (now?.[3] == null) return;
-    list.push([Date.parse(m.t), Math.max(0, now[2]), now[3], now[4], ...m.me.slice(1)]);
+    list.push([Date.parse(m.t), Math.max(0, now[2]), now[3], now[4], ...(m.res === "nocontest" ? [0, 0, 0] : m.me.slice(1))]);
   }
   noteDays(list, list.length < 25, at);
 }
@@ -202,7 +203,7 @@ export async function fillDays(id, days, count, at, ask, step) {
     // Newest first
     const list = (r?.entries || []).map((e) => {
       const now = (e.extras?.league?.[id] || []).filter(Boolean).pop();
-      const mine = e.results?.leaderboard?.find((x) => x.id === id)?.stats;
+      const mine = e.extras?.result === "nocontest" ? null : e.results?.leaderboard?.find((x) => x.id === id)?.stats;
       return [Date.parse(e.ts), now?.placement > 0 ? now.placement : 0, n(now?.glicko), n(now?.rd, 1), mine?.apm || 0, mine?.pps || 0, mine?.vsscore || 0];
     });
     const whole = list.length < most;
