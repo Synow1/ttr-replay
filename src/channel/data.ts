@@ -371,22 +371,43 @@ export const crowd = (l: Ladder, f: Field | null, rank: string, k: Stat): Ladder
 /** Share of ranked players down to this value, 0..100. */
 export const topShare = (l: Ladder, k: Stat, v: number, own?: string) => (placeOf(l, k, v, own) / (l.size + (own !== undefined && l.row.has(own) ? 0 : 1))) * 100;
 
-/** The TR that goes with these APM, PPS and VS: the middle one of the hundred ranked players who play most like it, and
- *  where half of them are. Tried on players left out (2026-12-26): off by 540 TR for half of them, by 370 between 15,000 and
- *  20,000; Tetra Stats' formula, made for the old TR, by 2,000. Null when hardly anyone plays like it. */
+/** The TR that goes with these APM, PPS and VS, and between which half of those who play like this are. The two hundred ranked
+ *  players nearest to it show how TR rises with each number there, the nearer the more they count; a plain average would hold
+ *  the very best down to those below them. Tried on players left out (2026-12-27), off by for half of them: 57 for the first ten,
+ *  about 160 for the first thousand, 300 to the 5,000th, 590 below the 15,000th. Tetra Stats' formula, made for the old TR,
+ *  is off by 2,000. Null when hardly anyone plays like it. */
 export function likelyTr(l: Ladder, { a, p, vs }: Pick<Numbers, "a" | "p" | "vs">, own?: string): { tr: number; low: number; high: number } | null {
   if (!(a > 0 && p > 0 && vs > 0) || l.size < 1000) return null;
-  const [x, y, z] = [Math.log(a), Math.log(p), Math.log(vs)];
+  const at = [Math.log(a), Math.log(p), Math.log(vs)];
   const skip = own === undefined ? undefined : l.row.get(own);
   const far = new Float64Array(l.size);
   for (let i = 0; i < l.size; i++)
-    far[i] = i === skip || !(l.a[i] > 0 && l.p[i] > 0 && l.vs[i] > 0) ? Infinity : (Math.log(l.a[i]) - x) ** 2 + (Math.log(l.p[i]) - y) ** 2 + (Math.log(l.vs[i]) - z) ** 2;
+    far[i] = i === skip || !(l.a[i] > 0 && l.p[i] > 0 && l.vs[i] > 0) ? Infinity : (Math.log(l.a[i]) - at[0]) ** 2 + (Math.log(l.p[i]) - at[1]) ** 2 + (Math.log(l.vs[i]) - at[2]) ** 2;
   const near = far.slice().sort();
-  if (near[4] > 0.15 ** 2) return null;
-  const tr: number[] = [];
-  for (let i = 0; i < l.size && tr.length < 100; i++) if (far[i] <= near[99]) tr.push(l.tr[i]);
-  tr.sort((m, n) => m - n);
-  return { tr: (tr[49] + tr[50]) / 2, low: tr[25], high: tr[74] };
+  if (near[4] > 0.3 ** 2) return null;
+  // TR squeezes together towards 25,000, so the line is laid through its logit
+  const bend = (tr: number) => Math.log(Math.max(1, tr) / Math.max(1, 25000 - tr));
+  const back = (y: number) => 25000 / (1 + Math.exp(-y));
+  const rows: { x: number[]; y: number; w: number }[] = [];
+  for (let i = 0; i < l.size && rows.length < 200; i++)
+    if (far[i] <= near[199]) rows.push({ x: [1, Math.log(l.a[i]) - at[0], Math.log(l.p[i]) - at[1], Math.log(l.vs[i]) - at[2]], y: bend(l.tr[i]), w: Math.max(1e-4, (1 - (far[i] / near[199]) ** 1.5) ** 3) });
+  // Weighted least squares; the small addition keeps a slope from running wild where all of them play alike
+  const m = [0, 1, 2, 3].map((r) => [...[0, 1, 2, 3].map((c) => rows.reduce((sum, q) => sum + q.w * q.x[r] * q.x[c], r === c && r ? 0.05 : 0)), rows.reduce((sum, q) => sum + q.w * q.x[r] * q.y, 0)]);
+  for (let c = 0; c < 4; c++) {
+    const top = m.slice(c).reduce((best, row) => (Math.abs(row[c]) > Math.abs(best[c]) ? row : best));
+    m.splice(m.indexOf(top), 1);
+    m.splice(c, 0, top);
+    for (const row of m) if (row !== top) for (let k = 4, f = row[c] / top[c]; k >= c; k--) row[k] -= f * top[k];
+  }
+  const line = m.map((row, c) => row[4] / row[c]);
+  // How far those players are off the line, the nearer counting more
+  const off = rows.map((q) => ({ d: q.y - q.x.reduce((sum, v, c) => sum + v * line[c], 0), w: q.w })).sort((q, r) => q.d - r.d);
+  const all = off.reduce((sum, q) => sum + q.w, 0);
+  const quarter = (share: number) => {
+    let sum = 0;
+    return off.find((q) => (sum += q.w) >= all * share)!.d;
+  };
+  return { tr: back(line[0]), low: back(line[0] + quarter(0.25)), high: back(line[0] + quarter(0.75)) };
 }
 
 // ---------------------------------------------------------------- profiles

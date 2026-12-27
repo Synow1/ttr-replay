@@ -298,13 +298,13 @@ let tried = { name: "", open: false, a: "", p: "", vs: "" };
 const GUESS = ["a", "p", "vs"] as const;
 /** The TR this player's numbers usually go with, beside the real one; and the same for any numbers typed in. */
 function guess(x: Ctx, me: Numbers): string {
+  if (!x.l.size) return ""; // the ladder is still on its way
   const got = likelyTr(x.l, me, x.name);
-  if (!got) return "";
   if (tried.name !== x.name) tried = { name: x.name, open: false, a: me.a.toFixed(1), p: me.p.toFixed(2), vs: me.vs.toFixed(1) };
-  const d = Math.round(me.tr) - Math.round(got.tr);
+  const d = got ? Math.round(me.tr) - Math.round(got.tr) : 0;
   return `<section class="card guess"><h2>스탯으로 추정한 TR</h2>
-      ${guessed(x, got, !me.tr ? "" : Math.abs(d) < 50 ? "실제 TR이랑 거의 같아요" : `실제 TR이 ${num(Math.abs(d))} 더 ${d > 0 ? "높아요" : "낮아요"}`)}
-      <p class="note">APM·PPS·VS가 제일 비슷한 유저 100명의 가운데 값이에요. 그중 절반이 ${num(got.low)}~${num(got.high)} TR이에요.</p>
+      ${got ? `${guessed(x, got, !me.tr ? "" : Math.abs(d) < 50 ? "실제 TR이랑 거의 같아요" : `실제 TR이 ${num(Math.abs(d))} 더 ${d > 0 ? "높아요" : "낮아요"}`)}
+      <p class="note">APM·PPS·VS가 제일 비슷한 유저 200명으로 계산했어요. 이 정도 스탯이면 절반은 ${num(got.low)}~${num(got.high)} TR이에요.</p>` : `<p class="note">${me.a && me.p && me.vs ? "이런 스탯으로 치는 유저가 거의 없어서 추정하기 어려워요." : "아직 APM·PPS·VS 기록이 없어요."}</p>`}
       <details ${tried.open ? "open" : ""}><summary>숫자 넣어서 계산해 보기</summary>
         <form class="try">${GUESS.map((k) => `<label><small>${STATS[k].label}</small><input name="${k}" inputmode="decimal" autocomplete="off" maxlength="6" value="${esc(tried[k])}" /></label>`).join("")}</form><div class="tried" aria-live="polite"></div></details></section>`;
 }
@@ -319,7 +319,7 @@ function guessing(el: HTMLElement, x: Ctx) {
   const tell = () => {
     const [a, p, vs] = GUESS.map((k) => Number((tried[k] = form.querySelector<HTMLInputElement>(`[name=${k}]`)!.value).replace(",", ".")));
     const got = likelyTr(x.l, { a, p, vs });
-    out.innerHTML = got ? guessed(x, got, `비슷한 유저 절반이 ${num(got.low)}~${num(got.high)}`) : `<p class="note">${a > 0 && p > 0 && vs > 0 ? "이런 스탯으로 치는 유저가 거의 없어서 추정하기 어려워요." : "세 칸을 다 채워 주세요."}</p>`;
+    out.innerHTML = got ? guessed(x, got, `이 스탯이면 절반은 ${num(got.low)}~${num(got.high)}`) : `<p class="note">${a > 0 && p > 0 && vs > 0 ? "이런 스탯으로 치는 유저가 거의 없어서 추정하기 어려워요." : "세 칸을 다 채워 주세요."}</p>`;
   };
   form.addEventListener("input", tell);
   form.addEventListener("submit", (e) => (e.preventDefault(), (document.activeElement as HTMLElement | null)?.blur()));
@@ -340,7 +340,7 @@ function placing(x: Ctx, g: Profile["league"]): string {
   return `<section class="card"><h2>테트라 리그 <small>배치 경기</small></h2>
       <div class="placing"><b class="tr">${n}</b><i class="unit">/10</i><div class="ten">${Array.from({ length: 10 }, (_, i) => `<i class="${i < n ? "on" : ""}"></i>`).join("")}</div></div>
       <p class="note">${n < 10 ? `${10 - n}판 더 하면 TR과 랭크가 나와요.` : "TR과 랭크가 곧 나와요."}</p>
-      <div class="stats">${cells.join("")}</div></section>${g.gp >= 3 ? guess(x, now) : ""}`;
+      <div class="stats">${cells.join("")}</div></section>${guess(x, now)}`;
 }
 
 function nextRank(x: Ctx): string {
