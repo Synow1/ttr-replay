@@ -2,7 +2,7 @@ import { countryToFlag, getAvatarUrl, getRankIconUrl, getRankStyle, isRankIconRe
 import { esc } from "../duel";
 import { loadRenderSettings } from "../presets";
 import type { Match, Run } from "../shape.mjs";
-import { guessedPlace, placeOf, topShare, STATS, type AchMeta, type Field, type Ladder, type RecordMode, type Stat } from "./data";
+import { placeOf, topShare, STATS, type AchMeta, type Ladder, type RecordMode, type Stat } from "./data";
 
 export { esc };
 
@@ -17,9 +17,9 @@ export const tier = (place: number) => (place < 1 ? "" : place === 1 ? "pl1" : p
 export const placeTag = (place: number, before = "세계 ") => `<span class="${tier(place) && `pl ${tier(place)}`}">${before}${num(place)}위</span>`;
 /** How one number stands among everyone with a rank: a line as long as the share it beats, then the place itself within the
  *  first hundred or a share. For those without a rank (`open`) it is only what it would be: "≈", and without the colours of a place. */
-export function among(l: Ladder, k: Stat, v: number, own?: string, open?: { f: Field | null }): string {
+export function among(l: Ladder, k: Stat, v: number, own?: string, open = false): string {
   if (!v || !l.size) return "<em></em>";
-  const place = open ? guessedPlace(l, open.f, k, v, own) : placeOf(l, k, v, own);
+  const place = placeOf(l, k, v, own);
   const share = topShare(l, k, v, own);
   const color = open ? "" : tier(place);
   // Many games are neither good nor bad

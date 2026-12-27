@@ -202,8 +202,8 @@ function leagueBoard(box: HTMLElement, f: Field, view: { v: LeagueView }, page: 
     // Places within what is listed. Those without an official one (below 0 here) do not push the others down.
     const whole = !league.country && !league.rank && league.sort === "tr";
     const nth = new Int32Array(f.size);
-    let [n, last] = [0, 0];
-    if (!whole) for (const i of rows) nth[i] = f.r[i] === "z" && league.rank !== "z" ? -(last = Math.max(last, n) + 1) : ++n;
+    let n = 0;
+    if (!whole) for (const i of rows) nth[i] = f.r[i] === "z" && league.rank !== "z" ? -(n + 1) : ++n;
     if (league.low) rows.reverse();
     const open = rows.reduce((s, i) => s + (f.r[i] === "z" ? 1 : 0), 0);
     const from = Math.min(page.state.from ?? 0, rows.length);

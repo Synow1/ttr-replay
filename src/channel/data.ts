@@ -200,7 +200,7 @@ export function loadLadder(): Promise<Ladder> {
 /** The ladder with the players shown as "?" slotted in by TR. */
 export interface Field extends Ladder {
   ranked: number; // how many have an official place
-  place: number[]; // official place, or for a "?" the one their TR would give; no two "?" share one
+  place: number[]; // official place, or for a "?" the one their TR would give, each on their own: two "?" can share one
 }
 let field: Promise<Field> | null = null;
 export function loadField(): Promise<Field> {
@@ -210,10 +210,9 @@ export function loadField(): Promise<Field> {
     const extra = h ? h.u.map((_, i) => i).filter((i) => !l.row.has(h.u[i])) : []; // back on the ladder since
     let n = 0;
     let e = 0;
-    let last = 0;
     const slot = (above: number) => {
       at[n++] = ~extra[e++];
-      place.push((last = Math.max(last, above) + 1));
+      place.push(above + 1);
     };
     for (let i = 0; i < l.size; i++) {
       while (e < extra.length && h!.tr[extra[e]] > l.tr[i]) slot(i);
@@ -357,7 +356,7 @@ const gxe = (gl: number, rd: number) => 100 / (1 + 10 ** (((1500 - gl) * Math.PI
 /** The numbers of a day of old. TR has its own graph, and what counts all games is not known of then. */
 export const dayNumbers = ([, gl, rd, a, p, vs]: DayRow): Numbers => ({ tr: 0, a, p, vs, gx: gl ? gxe(gl, rd) : 0, gp: 0, gw: 0, gl, rd });
 
-/** The place this value has among everyone ranked. The row of `own` is up to a day old, so the player is not measured against it. */
+/** The place this value has among everyone ranked, for a "?" the one it would have. The row of `own` is up to a day old, so the player is not measured against it. */
 export function placeOf(l: Ladder, k: Stat, v: number, own?: string): number {
   const c = column(l, k);
   let above = 0;
@@ -365,32 +364,6 @@ export function placeOf(l: Ladder, k: Stat, v: number, own?: string): number {
   const row = own === undefined ? undefined : l.row.get(own);
   if (row !== undefined && c[row] > v) above--;
   return above + 1;
-}
-/** Values from high to low, kept: tens of thousands of them. */
-const falling = new WeakMap<Float64Array, Float64Array>();
-function high(l: Ladder, k: Stat): Float64Array {
-  const c = column(l, k);
-  let s = falling.get(c);
-  if (!s) falling.set(c, (s = c.slice().sort().reverse()));
-  return s;
-}
-/** Only those with a rank have a place. The one a "?" would have, counted as in the lists: among the ranked, and no two "?" share one. */
-export function guessedPlace(l: Ladder, f: Field | null, k: Stat, v: number, own?: string): number {
-  if (!f) return placeOf(l, k, v, own);
-  const all = high(l, k);
-  const c = column(f, k);
-  const row = own === undefined ? undefined : l.row.get(own);
-  const old = row === undefined ? -Infinity : column(l, k)[row]; // still on the ladder there, a "?" since
-  const others: number[] = [];
-  for (let i = 0; i < f.size; i++) if (f.r[i] === "z" && c[i] > v && f.u[i] !== own) others.push(c[i]);
-  others.sort((a, b) => b - a).push(v);
-  let above = 0;
-  let last = 0;
-  for (const x of others) {
-    while (above < all.length && all[above] > x) above++;
-    last = Math.max(last, above - (old > x ? 1 : 0)) + 1;
-  }
-  return last;
 }
 /** Share of ranked players down to this value, 0..100. */
 export const topShare = (l: Ladder, k: Stat, v: number, own?: string) => (placeOf(l, k, v, own) / (l.size + (own !== undefined && l.row.has(own) ? 0 : 1))) * 100;

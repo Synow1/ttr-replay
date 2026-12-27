@@ -1473,8 +1473,8 @@ class ReplayViewerApp {
       list.some(isHidden) ? "≈는 랭크가 ?라서 순위에 안 들어가는 유저예요. 들어간다면 몇 위쯤인지예요." : "";
 
     // Only those with a rank count. A "?" stands where it would, and pushes no one down
-    let [n, last] = [0, 0];
-    const nth = list.map((p) => (isHidden(p) ? (last = Math.max(last, n) + 1) : ++n));
+    let n = 0;
+    const nth = list.map((p) => (isHidden(p) ? n + 1 : ++n));
     container.innerHTML = list.length
       ? list.map((p, i) => this.#renderPlayerRowHtml(p, this.sortKey, nth[i])).join("")
       : `<div class="hint" style="padding:12px">해당하는 유저가 없어요.</div>`;
