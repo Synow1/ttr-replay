@@ -28,6 +28,7 @@ import java.util.concurrent.Executors;
  * Writes down where the fingers landed while the game was played and which button got it, to find out why keys are missed.
  * It stays on this phone unless the player sends it. All places are in dp. A line each:
  * N wall clock, version, phone: a stretch of play begins, its times count from there in ms
+ * R 0 to 3: how the phone is turned from here on; 1 is with its camera on the left, 3 on the right
  * L keyboard?, width, height, id:key:x:y:size:ratio...: how the buttons lie from here on
  * d time finger x y button straight lag size: a finger came down; button is - if it missed them all, straight is the one it
  *   would have been without the lines between the buttons following the hand (= for the same), lag the ms until the app
@@ -44,6 +45,7 @@ final class Touches {
     private long began; // 0 between two stretches
     private boolean laid; // the buttons lie as in the last L
     private String layout = "";
+    private int turn = -1;
 
     Touches(Context c) {
         now = new File(c.getFilesDir(), "touches.txt");
@@ -83,7 +85,10 @@ final class Touches {
                 .append(' ').append(Build.MODEL.replace(' ', '_')).append('\n');
             layout = "";
             laid = false;
+            turn = -1;
         }
+        int way = pad.getDisplay() == null ? 0 : pad.getDisplay().getRotation(); // from one side onto the other nothing is laid out anew
+        if (way != turn) lines.append("R ").append(turn = way).append('\n');
         if (!laid) {
             String s = layout(pad, dp);
             if (!s.equals(layout)) lines.append(s).append('\n');
