@@ -1425,8 +1425,9 @@ class ReplayViewerApp {
     return es ? { text: `≈${es}`, est: true, top: false } : { text: "—", est: false, top: false };
   }
 
-  #renderPlayerRowHtml(p: DirectoryPlayer, sort: SortKey = "tr", index = 0): string {
-    const place = sort === "tr" ? this.#placeOf(p) : { text: String(index + 1), est: false, top: index < 3 };
+  #renderPlayerRowHtml(p: DirectoryPlayer, sort: SortKey = "tr", nth = 1): string {
+    const est = isHidden(p);
+    const place = sort === "tr" ? this.#placeOf(p) : { text: `${est ? "≈" : ""}${nth}`, est, top: !est && nth <= 3 };
     const flag = countryToFlag(p.c);
     const countryTxt = flag ? `${flag} ` : p.c ? `${escHtml(p.c)} ` : "";
     const v = SORTS[sort].get(p);
@@ -1469,10 +1470,13 @@ class ReplayViewerApp {
       .filter(pick[this.rankingFilter])
       .sort((a, b) => (sort.get(b) > 0 ? 1 : 0) - (sort.get(a) > 0 ? 1 : 0) || (sort.low ? sort.get(a) - sort.get(b) : sort.get(b) - sort.get(a)));
     document.getElementById("rankingNote")!.textContent =
-      this.sortKey === "tr" && list.some(isHidden) ? "≈는 랭크가 ?라서 공식 순위가 없는 유저예요. TR로 잡은 예상 순위고, 공식 순위(#)는 그대로예요." : "";
+      list.some(isHidden) ? "≈는 랭크가 ?라서 순위에 안 들어가는 유저예요. 들어간다면 몇 위쯤인지예요." : "";
 
+    // Only those with a rank count. A "?" stands where it would, and pushes no one down
+    let [n, last] = [0, 0];
+    const nth = list.map((p) => (isHidden(p) ? (last = Math.max(last, n) + 1) : ++n));
     container.innerHTML = list.length
-      ? list.map((p, i) => this.#renderPlayerRowHtml(p, this.sortKey, i)).join("")
+      ? list.map((p, i) => this.#renderPlayerRowHtml(p, this.sortKey, nth[i])).join("")
       : `<div class="hint" style="padding:12px">해당하는 유저가 없어요.</div>`;
     const byId = new Map(list.map((p) => [p.id, p]));
     container.querySelectorAll<HTMLButtonElement>(".player-row").forEach((btn) => {
@@ -1512,13 +1516,14 @@ class ReplayViewerApp {
     const place = this.#placeOf(target);
     const standingTxt = place.est ? `예상 ${place.text}위 · 공식 순위 없음` : target.s > 0 ? `세계 ${place.text}` : isHidden(target) ? "공식 순위 없음" : "100위 밖";
     const d = derived(target);
-    const pool = (this.directory?.players || []).filter((p) => p.tr > 0);
-    // Where each number stands among everyone in the list
+    const pool = (this.directory?.players || []).filter((p) => p.tr > 0 && !isHidden(p));
+    // Where each number stands among those in the list with a rank
+    const about = isHidden(target) ? "≈" : "";
     const cell = (k: SortKey) => {
       const v = SORTS[k].get(target);
       if (!(v > 0)) return "";
       const n = 1 + pool.filter((p) => SORTS[k].get(p) > 0 && (SORTS[k].low ? SORTS[k].get(p) < v : SORTS[k].get(p) > v)).length;
-      return `<span data-about="${SORTS[k].label}" data-more="이 목록 ${pool.length}명 중 ${n}위"><strong>${SORTS[k].show(v)}</strong> ${SORTS[k].label} <small>${n}위</small></span>`;
+      return `<span data-about="${SORTS[k].label}" data-more="이 목록 ${pool.length}명 중 ${about}${n}위"><strong>${SORTS[k].show(v)}</strong> ${SORTS[k].label} <small>${about}${n}위</small></span>`;
     };
     const facts = [
       target.gl ? `Glicko ${target.gl} ± ${target.rd}` : "",

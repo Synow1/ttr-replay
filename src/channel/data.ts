@@ -366,8 +366,32 @@ export function placeOf(l: Ladder, k: Stat, v: number, own?: string): number {
   if (row !== undefined && c[row] > v) above--;
   return above + 1;
 }
-/** Whom a number is measured against: a "?" against everyone, as the map shows them, and so is everyone's win rate, which has no official place. */
-export const crowd = (l: Ladder, f: Field | null, rank: string, k: Stat): Ladder => (f?.size && k !== "tr" && (k === "win" || rank === "z") ? f : l);
+/** Values from high to low, kept: tens of thousands of them. */
+const falling = new WeakMap<Float64Array, Float64Array>();
+function high(l: Ladder, k: Stat): Float64Array {
+  const c = column(l, k);
+  let s = falling.get(c);
+  if (!s) falling.set(c, (s = c.slice().sort().reverse()));
+  return s;
+}
+/** Only those with a rank have a place. The one a "?" would have, counted as in the lists: among the ranked, and no two "?" share one. */
+export function guessedPlace(l: Ladder, f: Field | null, k: Stat, v: number, own?: string): number {
+  if (!f) return placeOf(l, k, v, own);
+  const all = high(l, k);
+  const c = column(f, k);
+  const row = own === undefined ? undefined : l.row.get(own);
+  const old = row === undefined ? -Infinity : column(l, k)[row]; // still on the ladder there, a "?" since
+  const others: number[] = [];
+  for (let i = 0; i < f.size; i++) if (f.r[i] === "z" && c[i] > v && f.u[i] !== own) others.push(c[i]);
+  others.sort((a, b) => b - a).push(v);
+  let above = 0;
+  let last = 0;
+  for (const x of others) {
+    while (above < all.length && all[above] > x) above++;
+    last = Math.max(last, above - (old > x ? 1 : 0)) + 1;
+  }
+  return last;
+}
 /** Share of ranked players down to this value, 0..100. */
 export const topShare = (l: Ladder, k: Stat, v: number, own?: string) => (placeOf(l, k, v, own) / (l.size + (own !== undefined && l.row.has(own) ? 0 : 1))) * 100;
 

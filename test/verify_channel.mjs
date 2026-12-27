@@ -58,7 +58,7 @@ for (let x = 0, l = 0; x < 1e9; x = x * 1.5 + 100) assert.ok(level(x) >= l && (l
 globalThis.window = globalThis;
 globalThis.document ??= {};
 const out = await esbuild.build({
-  stdin: { contents: 'export * from "./src/channel/format"; export { placeOf, topShare, stat, loadRuns, loadProfile } from "./src/channel/data"; export { winChance } from "./src/channel/versus"; export { slips } from "./src/channel/find"; export { achText } from "./src/channel/achtext"; export { usual } from "./src/channel/mine"; export { estimatedPlace, searchDirectory } from "./src/directory";', resolveDir: root },
+  stdin: { contents: 'export * from "./src/channel/format"; export { guessedPlace, placeOf, topShare, stat, loadRuns, loadProfile } from "./src/channel/data"; export { winChance } from "./src/channel/versus"; export { slips } from "./src/channel/find"; export { achText } from "./src/channel/achtext"; export { usual } from "./src/channel/mine"; export { estimatedPlace, searchDirectory } from "./src/directory";', resolveDir: root },
   bundle: true, format: "esm", write: false, logLevel: "error"
 });
 const m = await import(`data:text/javascript;base64,${Buffer.from(out.outputFiles[0].text).toString("base64")}`);
@@ -82,6 +82,12 @@ assert.equal(m.topShare(ladder, "tr", 0), 100);
 ladder.row = new Map(ladder.u.map((u, i) => [u, i]));
 assert.deepEqual([m.placeOf(ladder, "tr", 2.5), m.placeOf(ladder, "tr", 2.5, "b"), m.placeOf(ladder, "tr", 2.5, "d"), m.placeOf(ladder, "tr", 2.5, "new")], [3, 2, 3, 3]);
 assert.equal(m.topShare(ladder, "tr", 2.5, "b"), 50);
+// Only those with a rank have a place. A "?" gets the one it would have, no two the same, and pushes no one down
+const mixed = { ...ladder, size: 7, u: ["q", "a", "w", "b", "c", "e", "d"], r: ["z", "x", "z", "x", "x", "z", "x"], tr: [5, 4, 3.5, 3, 2, 1.5, 1] };
+const near = (v, who) => m.guessedPlace(ladder, mixed, "tr", v, who);
+assert.deepEqual([near(5, "q"), near(3.5, "w"), near(1.5, "e"), near(3.4, "new")], [1, 2, 4, 3]);
+assert.match(m.among(ladder, "tr", 4, "a"), /pl1">1위/);
+assert.match(m.among(ladder, "tr", 5, "q", { f: mixed }), /<em class="">≈1위/);
 // "?" players: placed by TR among the official places, never two on the same place
 const who = (id, tr, s = 0) => ({ id, tr, s, r: s ? "x" : "z" });
 const all = [who("a", 99), who("b", 98), who("p1", 90, 1), who("p2", 80, 2), who("c", 75), who("e", 74), who("p3", 70, 3), who("d", 65), who("p4", 60, 4), who("low", 10)];

@@ -2,7 +2,7 @@ import { countryToFlag, getAvatarUrl, getRankIconUrl, getRankStyle, isRankIconRe
 import { esc } from "../duel";
 import { loadRenderSettings } from "../presets";
 import type { Match, Run } from "../shape.mjs";
-import { placeOf, topShare, STATS, type AchMeta, type Ladder, type RecordMode, type Stat } from "./data";
+import { guessedPlace, placeOf, topShare, STATS, type AchMeta, type Field, type Ladder, type RecordMode, type Stat } from "./data";
 
 export { esc };
 
@@ -15,14 +15,16 @@ export const showStat = (k: Stat, v: number) => (v ? `${num(v, STATS[k].d)}${STA
 export const tier = (place: number) => (place < 1 ? "" : place === 1 ? "pl1" : place <= 10 ? "pl10" : place <= 100 ? "pl100" : "");
 /** "세계 7위", on its colour within the first hundred. */
 export const placeTag = (place: number, before = "세계 ") => `<span class="${tier(place) && `pl ${tier(place)}`}">${before}${num(place)}위</span>`;
-/** How one number stands among everyone: a line as long as the share it beats, then the place itself within the first hundred or a share. */
-export function among(l: Ladder, k: Stat, v: number, own?: string): string {
+/** How one number stands among everyone with a rank: a line as long as the share it beats, then the place itself within the
+ *  first hundred or a share. For those without a rank (`open`) it is only what it would be: "≈", and without the colours of a place. */
+export function among(l: Ladder, k: Stat, v: number, own?: string, open?: { f: Field | null }): string {
   if (!v || !l.size) return "<em></em>";
-  const place = placeOf(l, k, v, own);
+  const place = open ? guessedPlace(l, open.f, k, v, own) : placeOf(l, k, v, own);
   const share = topShare(l, k, v, own);
+  const color = open ? "" : tier(place);
   // Many games are neither good nor bad
-  const line = k === "gp" ? "" : `<i class="reach ${tier(place)}"><i style="width:${Math.max(2, 100 - share).toFixed(1)}%"></i></i>`;
-  return line + (tier(place) ? `<em class="${tier(place)}">${place}위</em>` : `<em>${topText(share)}</em>`);
+  const line = k === "gp" ? "" : `<i class="reach ${color}"><i style="width:${Math.max(2, 100 - share).toFixed(1)}%"></i></i>`;
+  return `${line}<em class="${color}">${open ? "≈" : ""}${place <= 100 ? `${place}위` : topText(share)}</em>`;
 }
 
 export const topText = (v: number) => `상위 ${v < 0.1 ? v.toFixed(3) : v < 10 ? v.toFixed(1) : Math.round(v)}%`;
