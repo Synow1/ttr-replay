@@ -1382,14 +1382,14 @@ public class AppTest {
             shell("cmd connectivity airplane-mode enable");
             SystemClock.sleep(3000);
             js(app.site, "location.href='watch.html?play=0&t=" + System.currentTimeMillis() + "#R:abcdef012345';0"); // not in the cache
-            until(app.site, "/다시 시도/.test(document.body.textContent)", 60);
+            until(app.site, "/연결하지 못했어요/.test(document.body?.textContent)", 60); // the app's own page; the site has a 다시 시도 too
             shot("offline");
         } finally {
             shell("cmd connectivity airplane-mode disable");
         }
         // The connection takes a while to come back, and the page that says so may come once more
         for (int i = 0; i < 30 && !"true".equals(js(app.site, "location.href.endsWith('#R:abcdef012345')&&!!document.querySelector('#matchTitle')")); i++) {
-            js(app.site, "if(/다시 시도/.test(document.body?.textContent))document.querySelector('a').click();0");
+            js(app.site, "if(/연결하지 못했어요/.test(document.body?.textContent))document.querySelector('a').click();0");
             SystemClock.sleep(2000);
         }
         url("#R:abcdef012345");
