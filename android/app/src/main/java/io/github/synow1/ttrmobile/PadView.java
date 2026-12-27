@@ -687,12 +687,21 @@ final class PadView extends View {
     long pressed = -IDLE, retried; // retried: when R was last pressed, 0 if never
 
     private Button at(float x, float y, float reach) {
-        // What is drawn always counts as drawn; only beside the buttons does it matter where the hand has strayed to
-        Button on = at(x, y, 0, false);
-        return on != null || reach == 0 ? on : at(x, y, reach, !editing);
+        if (reach == 0 || editing) return at(x, y, reach, false);
+        // What is drawn counts as drawn. With a finger for each key the hand strays without a look at it, until one finger
+        // lands on the rim of another's key: there only the inner part is sure, and the rim is part of the line between two
+        Button on = at(x, y, 0, false, keyboard ? CORE : 1);
+        if (on == null) on = at(x, y, reach, true);
+        return on != null ? on : at(x, y, 0, false);
     }
 
+    private static final float CORE = .7f;
+
     private Button at(float x, float y, float reach, boolean leaning) {
+        return at(x, y, reach, leaning, 1);
+    }
+
+    private Button at(float x, float y, float reach, boolean leaning, float part) {
         Button best = null;
         float near = Float.MAX_VALUE;
         for (Button b : buttons) {
@@ -701,7 +710,7 @@ final class PadView extends View {
             float aside = Math.abs(dx) - (b.half() - b.size / 2) * dp; // past the round end of a long key
             float d = (float) Math.hypot(Math.max(0, aside), dy);
             // Glass has no edges to feel, so a finger a little off still gets the nearest key; not the two that end a game
-            d -= b.size * dp / 2;
+            d -= b.size * dp / 2 * (ends(b) ? 1 : part);
             if (d < (editing || ends(b) || reach == 0 || SystemClock.uptimeMillis() - pressed > IDLE ? reach : NEAR) * dp && d < near) {
                 if (editing && b == picked && d < 0) return b; // it is drawn over the others
                 near = d;

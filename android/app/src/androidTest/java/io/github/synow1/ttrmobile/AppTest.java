@@ -417,6 +417,24 @@ public class AppTest {
         tap(mid, y * h, "KeyC"); // back in the middle, it forgets
         assertEquals(x, z.x, 0);
         assertEquals(y, z.y, 0);
+        // Keys side by side, both fingers a little to the left: the one for hold lands on the rim of Z
+        float s = z.size * dp, side = x * w + 1.05f * s, rim = x * w + s / 2 - 3 * dp;
+        in.runOnMainSync(() -> {
+            c.size = z.size;
+            c.x = side / w;
+            c.y = y;
+        });
+        for (int i = 0; i < 40; i++) tap(side, y * h, "KeyC");
+        tap(rim, y * h, "KeyZ");
+        for (int i = 0; i < 20; i++) {
+            tap(side - .35f * s, y * h, "KeyC");
+            tap(x * w - .35f * s, y * h, "KeyZ");
+        }
+        tap(rim, y * h, "KeyC");
+        tap(x * w + .3f * s, y * h, "KeyZ"); // the inner part is always its own
+        in.runOnMainSync(() -> app.pad.keyboard = false); // two thumbs look where they press
+        tap(rim, y * h, "KeyZ");
+        in.runOnMainSync(() -> app.pad.keyboard = true);
     }
 
     private void tap(float x, float y, String key) throws Exception {
