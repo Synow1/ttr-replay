@@ -249,9 +249,10 @@ function summary(el: HTMLElement, x: Ctx) {
   if (me) {
     const where = r === "z"
       ? x.hiddenPlace ? `예상 세계 <b>≈${num(x.hiddenPlace)}위</b> <small>공식 순위 없음</small>` : `<small>${(g?.gp ?? 0) < 10 ? `배치 ${g?.gp ?? 0}/10` : "공식 순위 없음"}</small>`
-      : `${place > 0 ? `<b>${placeTag(place)}</b>` : ""}${g && g.sl > 0 ? ` ${flag(p!.c)}<b class="${tier(g.sl)}">${num(g.sl)}위</b>` : ""} <small>${l.size && place > 0 ? topText((place / l.size) * 100) : ""}</small>`;
+      : "";
     league = `<section class="card"><h2>테트라 리그 ${g?.dc ? `<i class="warn">오래 쉬어서 오차 커지는 중</i>` : ""}</h2>
-      <div class="league">${rankBadge(r, true)}<div><b class="tr">${num(me.tr, g ? 1 : 0)}</b><i class="unit">TR</i><div class="where">${where}</div></div></div>
+      <div class="league">${rankBadge(r, true)}<div><b class="tr">${num(me.tr, g ? 1 : 0)}</b><i class="unit">TR</i>${where && `<div class="where">${where}</div>`}</div></div>
+      ${r === "z" ? "" : spots(place, g?.sl ?? -1, p?.c ?? "", l.size && place > 0 ? (place / l.size) * 100 : 0)}
       ${r === "z" && me.gp >= 10 ? `<p class="note">랭크가 ?인 건 레이팅 오차(±${Math.round(x.rd)})가 100보다 커서예요. 몇 판 하면 다시 나와요.</p>` : nextRank(x)}
       <div class="stats">${wide.map((k) => {
         const v = stat(me, k);
@@ -718,29 +719,33 @@ async function lately(box: HTMLElement, x: Ctx) {
   });
 }
 
-/** Keys pressed right, and how often not. */
-const finesse = (r: Run) => `${r.f}%${r.ff == null ? "" : ` <small>실수 ${num(r.ff)}</small>`}`;
+/** The place in the world, the one at home and the share, side by side as on TETRA CHANNEL: what is within the first hundred shines. */
+function spots(rank: number, local: number, c: string, share: number, world = "세계"): string {
+  const lit = (place: number) => tier(place) && `lit ${tier(place)}`;
+  const cells = [
+    rank > 0 ? `<div class="world ${lit(rank)}"><small>${world}</small><b>${num(rank)}위</b></div>` : "",
+    local > 0 ? `<div class="home ${lit(local)}"><small>${flag(c)}${esc(countryName(c))}</small><b>${num(local)}위</b></div>` : "",
+    share ? `<div><small>상위</small><b>${topText(share).slice(3)}</b></div>` : ""
+  ].join("");
+  return cells && `<div class="spots">${cells}</div>`;
+}
 
 /** One record, as large as TETRA CHANNEL shows it: the places and the share right below. `brief` is for the summary. */
 function runCard(m: RecordMode, r: Run, label: string, rank: number, local: number, x: Ctx, thatWeek = false, brief = false): string {
-  const cells: [string, string][] =
-    m === "40l" ? [["PPS", r.p.toFixed(2)], ["블록", `${r.n}`], ["KPP", r.k.toFixed(2)], ["피네스", finesse(r)]]
-    : m === "blitz" ? [["PPS", r.p.toFixed(2)], ["쿼드", `${r.q}`], ["T스핀", `${r.ts}`], ["피네스", finesse(r)], ["줄", `${r.l}`], ["KPP", r.k.toFixed(2)]]
-    : [["APM", num(r.a || 0, 1)], ["PPS", r.p.toFixed(2)], ["VS", num(r.vs || 0, 1)], ["KO", `${r.ko}`], ["층", `F${r.fl}`], ["시간", minutes(r.d || 0)], ["최대 B2B", `${r.b}`], ["최고 등반 속도", `${(r.sp || 0).toFixed(1)}`]];
+  const [pps, right, kpp] = [["PPS", r.p.toFixed(2)], ["피네스", `${r.f}%`], ["KPP", r.k.toFixed(2)]];
+  const keys = [kpp, ["KPS", (r.p * r.k).toFixed(1)], right, ["피네스 실수", r.ff == null ? "-" : num(r.ff)]];
+  const cells: string[][] =
+    m === "40l" ? (brief ? [pps, ["블록", `${r.n}`], kpp, right] : [pps, ["블록", `${r.n}`], ...keys])
+    : m === "blitz" ? (brief ? [pps, ["쿼드", `${r.q}`], ["T스핀", `${r.ts}`], right] : [pps, ["쿼드", `${r.q}`], ["T스핀", `${r.ts}`], ["줄", `${r.l}`], ...keys])
+    : [["APM", num(r.a || 0, 1)], pps, ["VS", num(r.vs || 0, 1)], ["KO", `${r.ko}`], ["층", `F${r.fl}`], ["시간", minutes(r.d || 0)], ["최대 B2B", `${r.b}`], ["최고 등반 속도", `${(r.sp || 0).toFixed(1)}`]];
   const splits = brief ? [] : (r.x || []).filter(Boolean);
-  const c = x.p!.c;
   const share = thatWeek ? 0 : recordShare(m, rank, x.p!.at, x.home?.totals?.[m]);
-  const spots = [
-    rank > 0 ? [thatWeek ? "그 주 세계" : "세계", `<b class="${tier(rank)}">${num(rank)}위</b>`] : null,
-    local > 0 ? [`${flag(c)}${esc(countryName(c))}`, `<b class="${tier(local)}">${num(local)}위</b>`] : null,
-    share ? ["상위", `<b>${topText(share).slice(3)}</b>`] : null
-  ].filter((s) => !!s);
   return `<section class="card run ${m === "40l" ? "sprint-mode" : m}"><h2>${MODE_NAME[m]} ${label ? `<small>${label}</small>` : ""}${playButton(m, r.r)}</h2>
     <b class="big">${bigResult(m, r.v)}</b>${r.m?.length ? `<div class="mods">${mods(r.m)}</div>` : ""}
     <p class="note">${day(r.t)}${r.r ? "" : " · 리플레이 만료"}<!--best--></p>
-    ${spots.length ? `<div class="spots">${spots.map(([k, v]) => `<div><small>${k}</small>${v}</div>`).join("")}</div>` : ""}
+    ${spots(rank, local, x.p!.c, share, thatWeek ? "그 주 세계" : "세계")}
     ${share ? `<i class="reach ${tier(rank)}"><i style="width:${Math.max(2, 100 - share).toFixed(1)}%"></i></i>` : ""}
-    <div class="stats ${m === "blitz" && !brief ? "six" : ""}">${(brief ? cells.slice(0, 4) : cells).map(([k, v]) => `<div><small>${k}</small><b>${v}</b></div>`).join("")}</div>
+    <div class="stats ${m === "40l" && !brief ? "six" : ""}">${(brief ? cells.slice(0, 4) : cells).map(([k, v]) => `<div><small>${k}</small><b>${v}</b></div>`).join("")}</div>
     ${splits.length ? `<details><summary>층별 시간</summary><div class="splits">${splits.map((t, i) => `<span>F${i + 2}<b>${minutes(t)}</b><small>+${minutes(t - (splits[i - 1] || 0))}</small></span>`).join("")}</div></details>` : ""}</section>`;
 }
 
