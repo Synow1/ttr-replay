@@ -248,7 +248,7 @@ function summary(el: HTMLElement, x: Ctx) {
     league = placing(x, g);
   if (me) {
     const where = r === "z"
-      ? x.hiddenPlace ? `예상 세계 <b>≈${num(x.hiddenPlace)}위</b> <small>공식 순위 없음</small>` : `<small>${(g?.gp ?? 0) < 10 ? `배치 ${g?.gp ?? 0}/10` : "공식 순위 없음"}</small>`
+      ? x.hiddenPlace ? `예상 세계 <b class="${tier(x.hiddenPlace)}">≈${num(x.hiddenPlace)}위</b> <small>공식 순위 없음</small>` : `<small>${(g?.gp ?? 0) < 10 ? `배치 ${g?.gp ?? 0}/10` : "공식 순위 없음"}</small>`
       : "";
     league = `<section class="card"><h2>테트라 리그 ${g?.dc ? `<i class="warn">오래 쉬어서 오차 커지는 중</i>` : ""}</h2>
       <div class="league">${rankBadge(r, true)}<div><b class="tr">${num(me.tr, g ? 1 : 0)}</b><i class="unit">TR</i>${where && `<div class="where">${where}</div>`}</div></div>

@@ -1129,8 +1129,25 @@ select {
   text-align: right;
 }
 
-.player-rank-num.top3 {
-  color: var(--gold);
+/* As on the channel pages: the first, up to 10, up to 100 */
+.player-rank-num.lit {
+  flex-basis: 38px;
+  padding: 5px 0;
+  text-align: center;
+  font-weight: 700;
+  clip-path: polygon(7px 0, calc(100% - 7px) 0, 100% 50%, calc(100% - 7px) 100%, 7px 100%, 0 50%);
+}
+.player-rank-num.p1 {
+  color: #130816;
+  background: linear-gradient(#ce52f7, #cb35dd 50%, #d979ea 50%, #e776f3);
+}
+.player-rank-num.p10 {
+  color: #161008;
+  background: linear-gradient(#f7ca52, #ddb035 50%, #eace79 50%, #f3d176);
+}
+.player-rank-num.p100 {
+  color: #0c0d11;
+  background: linear-gradient(#b2bad0, #a3abc1 50%, #b8c3de 50%, #d5def4);
 }
 
 html:not(.pics) .avatar-box {
@@ -1972,6 +1989,20 @@ label.seg-btn {
 
 .player-rank-num.est {
   color: var(--muted);
+}
+
+/* A place they would have: the same colours, only faint */
+.player-rank-num.est.p1 {
+  color: #d979ea;
+  background: rgba(217, 121, 234, 0.17);
+}
+.player-rank-num.est.p10 {
+  color: #eace79;
+  background: rgba(234, 206, 121, 0.17);
+}
+.player-rank-num.est.p100 {
+  color: #d5def4;
+  background: rgba(213, 222, 244, 0.17);
 }
 
 .compare-row {

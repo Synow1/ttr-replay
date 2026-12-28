@@ -1419,20 +1419,20 @@ class ReplayViewerApp {
   }
 
   /** Official standing, "≈n" for a hidden rank placed by TR, or a dash. */
-  #placeOf(p: DirectoryPlayer): { text: string; est: boolean; top: boolean } {
-    if (p.s > 0) return { text: `#${p.s}`, est: false, top: p.s <= 3 };
+  #placeOf(p: DirectoryPlayer): { text: string; est: boolean; top: number } {
+    if (p.s > 0) return { text: `#${p.s}`, est: false, top: p.s };
     const es = this.directory ? estimatedPlace(this.directory.players, p) : 0;
-    return es ? { text: `≈${es}`, est: true, top: false } : { text: "—", est: false, top: false };
+    return es ? { text: `≈${es}`, est: true, top: es } : { text: "—", est: false, top: 0 };
   }
 
   #renderPlayerRowHtml(p: DirectoryPlayer, sort: SortKey = "tr", nth = 1): string {
     const est = isHidden(p);
-    const place = sort === "tr" ? this.#placeOf(p) : { text: `${est ? "≈" : ""}${nth}`, est, top: !est && nth <= 3 };
+    const place = sort === "tr" ? this.#placeOf(p) : { text: `${est ? "≈" : ""}${nth}`, est, top: nth };
     const flag = countryToFlag(p.c);
     const countryTxt = flag ? `${flag} ` : p.c ? `${escHtml(p.c)} ` : "";
     const v = SORTS[sort].get(p);
     return `<button class="player-row" data-uid="${escHtml(p.id)}">
-      <span class="player-rank-num num ${place.top ? "top3" : ""} ${place.est ? "est" : ""}">${place.text}</span>
+      <span class="player-rank-num num ${place.top < 1 || place.top > 100 ? "" : `lit ${place.top === 1 ? "p1" : place.top <= 10 ? "p10" : "p100"}`} ${place.est ? "est" : ""}">${place.text}</span>
       ${this.#renderAvatarHtml(p)}
       ${this.#renderRankBadgeHtml(p.r)}
       <div class="player-main">

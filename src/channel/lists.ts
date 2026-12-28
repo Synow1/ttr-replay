@@ -4,7 +4,7 @@ import {
   type Field, type RecordMode, type RecordRow, type Stat
 } from "./data";
 import { me } from "../me";
-import { avatar, bigResult, countryName, flag, mods, num, playButton, rankBadge, runLine, short, showStat, skeleton } from "./format";
+import { avatar, bigResult, countryName, flag, mods, num, playButton, rankBadge, runLine, short, showStat, skeleton, tier } from "./format";
 import { choice, lastChoice, lasting, replaceOld, type Page } from "./page";
 const SORTS: Stat[] = ["tr", "gl", "a", "p", "vs", "app", "dss", "gx", "win", "gp", "lv", "ar"];
 
@@ -39,7 +39,10 @@ export interface Item {
 const STAR = `<i class="fav">★</i>`;
 export function row(o: Item): string {
   const wide = o.place.length > 6 ? "longer" : o.place.length > 5 ? "long" : "";
-  return `<li class="row ${o.cls ?? ""} ${o.pic.u === me() ? "me" : ""}"><a href="${link(o.pic.u)}"><span class="place ${wide}">${o.place}</span>${avatar(o.pic)}
+  // "≈" is a place they would have: the same colours, only faint
+  const [, about, n] = /^(≈?)([\d,]+)$/.exec(o.place) ?? [];
+  const top = n ? tier(Number(n.replace(/,/g, ""))) : "";
+  return `<li class="row ${top && `shine ${about && "faint"} ${top}`} ${o.cls ?? ""} ${o.pic.u === me() ? "me" : ""}"><a href="${link(o.pic.u)}"><span class="place ${wide}">${o.place}</span>${avatar(o.pic)}
     <span class="who"><b>${flag(o.c)}${esc(o.pic.u)}${o.star ? STAR : ""}</b><small>${o.sub}</small></span>${o.badge ?? ""}
     <span class="val"><b>${o.value}</b>${o.unit ? `<small>${o.unit}</small>` : ""}</span></a>${o.extra ?? ""}</li>`;
 }

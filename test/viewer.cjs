@@ -53,7 +53,11 @@ const [, , url, shots = path.join(os.tmpdir(), "ttr-viewer")] = process.argv;
     await p.click("#loadIdForm button");
     check(/아니에요/.test(await p.innerText("#loadNote")), "a wrong link is not called wrong");
     // The row that was clicked is covered now: Enter means "play", not that row once more
-    await p.click("#sampleList .preset-item");
+    // A match of one round may have no moments to look at: one with several
+    const scores = await p.locator("#sampleList .preset-item").allInnerTexts();
+    const main = scores.findIndex((t) => /(\d+) - (\d+)/.test(t) && Number(RegExp.$1) + Number(RegExp.$2) >= 5);
+    if (main < 0) throw new Error("no match of several rounds in the list");
+    await p.locator("#sampleList .preset-item").nth(main).click();
     await p.waitForSelector("#btnOverviewPlay:enabled");
     await p.keyboard.press("Enter");
     await p.click("#intro.on", { timeout: 5000 }).catch(() => check(false, "Enter on the overview does not play"));
@@ -102,7 +106,7 @@ const [, , url, shots = path.join(os.tmpdir(), "ttr-viewer")] = process.argv;
     const before = await time();
     await p.click("#btnLoad");
     await p.click("[data-tab=direct]");
-    await p.locator("#sampleList .preset-item").nth(1).click();
+    await p.locator("#sampleList .preset-item").nth(main ? 0 : 1).click();
     await p.waitForSelector("#btnOverviewPlay:enabled");
     check((await back()) && (await p.locator("#modalLoad").isVisible()), "back from an overview does not lead to the list");
     await back();
@@ -163,7 +167,7 @@ const [, , url, shots = path.join(os.tmpdir(), "ttr-viewer")] = process.argv;
     await p.waitForTimeout(200);
     check((await p.evaluate(() => navigator.clipboard.readText())).includes("#R:"), "the link was not copied");
     // A match opens as an overview; playing it brings the players in once, and both can be turned off
-    const m = kept.find((r) => r.m === "league" && r.w !== r.l);
+    const m = kept.find((r) => r.m === "league" && r.w !== r.l && r.w + r.l > 2);
     // Out of the list: with a match in the address the site's own page for it opens instead (test/ui_match.cjs)
     const open = async (id) => {
       await p.goto("about:blank");
