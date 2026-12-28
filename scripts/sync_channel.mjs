@@ -100,8 +100,26 @@ await part("home", 1, async () => {
   const news = await api("news/global?limit=60");
   const ranks = await api("labs/league_ranks");
   if (!stats || !activity || !news || !ranks) throw new Error("incomplete");
-  write("home.json", { at: now(), stats, activity: activity.activity, news: news.news.map(newsItem), ranks: ranks.data });
+  // How many have a record. Nothing tells, but the last one's place does; without an answer the count of before stays
+  const totals = { ...read("home.json")?.totals };
+  for (const mode of ["40l", "blitz", "zenith", "zenithex"])
+    try {
+      const n = await counted(mode);
+      if (n) totals[mode] = [n, now()];
+    } catch (err) {
+      console.error(`how many ${mode}: ${err.message}`);
+    }
+  write("home.json", { at: now(), stats, activity: activity.activity, news: news.news.map(newsItem), ranks: ranks.data, totals });
 });
+
+async function counted(mode) {
+  const d = await api(`records/${mode}_global?limit=5&before=-1e15:-1e15:-1`);
+  for (const e of (d?.entries || []).reverse()) {
+    const place = (await api(`users/${e.user.id}/summaries/${mode}`))?.rank;
+    if (place > 0) return place; // some have none although they are listed
+  }
+  return 0;
+}
 
 // ---------------------------------------------------------------- leaderboards
 

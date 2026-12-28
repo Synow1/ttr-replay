@@ -25,6 +25,7 @@ export interface Home {
   activity: number[]; // newest first, last two days
   news: News[];
   ranks: Record<string, RankInfo>;
+  totals?: Partial<Record<RecordMode, [count: number, at: string]>>; // players with a record
   ladder?: string; // `at` of the ladder published with it
 }
 

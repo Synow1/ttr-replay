@@ -27,7 +27,14 @@ export function among(l: Ladder, k: Stat, v: number, own?: string, open = false)
   return `${line}<em class="${color}">${open ? "≈" : ""}${place <= 100 ? `${place}위` : topText(share)}</em>`;
 }
 
-export const topText = (v: number) => `상위 ${v < 0.1 ? v.toFixed(3) : v < 10 ? v.toFixed(1) : Math.round(v)}%`;
+export const topText = (v: number) => `상위 ${v < 0.001 ? v.toFixed(4) : v < 0.1 ? v.toFixed(3) : v < 10 ? v.toFixed(1) : Math.round(v)}%`;
+
+/** The share of all with a record who are not behind this place. 0 when unknown: Quick Play counts from Monday 0:00 UTC anew. */
+export function recordShare(mode: RecordMode, place: number, at: string, total?: [count: number, at: string]): number {
+  if (!total || !(place > 0) || place > total[0]) return 0;
+  const week = (t: string) => Math.floor((Date.parse(t) / 86400000 - 4) / 7);
+  return mode.startsWith("zenith") && week(at) !== week(total[1]) ? 0 : (place / total[0]) * 100;
+}
 
 export function short(v: number): string {
   if (v >= 1e8) return `${num(v / 1e8, v >= 1e10 ? 0 : 1)}억`;

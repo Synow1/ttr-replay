@@ -370,13 +370,25 @@ html:not(.pics) .ava { display: none; }
 .avg em { font-style: normal; white-space: nowrap; }
 .avg em:not(.up, .down) { color: var(--muted); }
 .avg b, .avg em, .avg small { text-align: right; font-variant-numeric: tabular-nums; }
-.mode .big { font-size: 25px; white-space: nowrap; }
-.modes { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 10px; }
-.mode { margin: 0; display: grid; align-content: start; }
-.mode h3 { font-size: 13px; color: var(--muted); display: flex; align-items: center; justify-content: space-between; min-height: 30px; }
-.mode .play { margin: -7px -10px -7px 0; }
+.modes { display: grid; gap: 12px; margin-bottom: 12px; }
+.modes .card { margin: 0; }
+.mode { align-self: start; }
+.mode h2 { margin: 0; }
+/* The colours of the modes on TETRA CHANNEL */
+.sprint-mode { --m: #e07a34; }
+.blitz { --m: #d8433f; }
+.zenith { --m: #f0592a; }
+.zenithex { --m: #b04be0; }
+:is(.run, .mode) h2 { color: color-mix(in oklab, var(--m) 72%, white); }
+.run { background: linear-gradient(160deg, color-mix(in oklab, var(--m) 20%, transparent), transparent 55%) var(--lift); }
+.run .note { margin-top: 2px; }
+.run > .reach { display: block; margin: 0; }
+.spots { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 6px; margin: 14px 0 10px; }
+.spots div { min-width: 0; padding: 8px 10px 9px; border-radius: 12px; background: rgba(0, 0, 0, 0.28); }
+.spots small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.spots b { font: 23px/1.2 var(--tetr); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .big { font: 29px/1.2 var(--tetr); }
-.run .big { display: block; margin-top: -4px; }
+.run .big { display: block; margin-top: -4px; font-size: 46px; line-height: 1.1; letter-spacing: -0.02em; white-space: nowrap; }
 .splits { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; padding-top: 10px; }
 .splits span { display: grid; color: var(--muted); font-size: 12px; }
 .splits b { color: var(--text); font: 16px var(--tetr); }
@@ -565,7 +577,8 @@ tbody th .rank { width: 28px; height: 28px; min-width: 28px; }
   .stats b { font-size: 16px; }
   .avg > div { grid-template-columns: 38px 44px 1fr 42px 60px; gap: 5px; }
   .row .ava { display: none; }
-  .mode .big { font-size: 22px; }
+  .run .big { font-size: 40px; }
+  .spots b { font-size: 19px; }
   .rank.big { min-width: 60px; height: 60px; }
   .rank.big.has-img, html.pics .rank.big:has(> .rank-img) { width: 60px; }
   .rank.big > .rank-txt { font-size: 58px; }
@@ -576,7 +589,7 @@ tbody th .rank { width: 28px; height: 28px; min-width: 28px; }
 }
 @media (min-width: 700px) {
   .tiles { grid-template-columns: repeat(4, auto); }
-  .modes { grid-template-columns: repeat(4, 1fr); }
+  .modes { grid-template-columns: 1fr 1fr; }
   .stats:not(.three) { grid-template-columns: repeat(8, 1fr); }
   .run .stats { grid-template-columns: repeat(4, 1fr); }
   .ban { height: 240px; }

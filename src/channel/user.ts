@@ -9,7 +9,7 @@ import {
   type AchMeta, type Field, type Found, type Home, type Ladder, type Numbers, type Piece, type RecordMode, type Stat
 } from "./data";
 import {
-  achValue, ago, among, avatar, bigResult, CATEGORIES, countryName, day, duration, firstText, flag, MEDALS, minutes, MODE_NAME, mods, newsText, num, outcome, record, placeMark, placeTag, playButton, rankBadge, rankEdges, replayLink, result, short, showStat, skeleton, tier, topText
+  achValue, ago, among, avatar, bigResult, CATEGORIES, countryName, day, duration, firstText, flag, MEDALS, minutes, MODE_NAME, mods, newsText, num, outcome, record, placeMark, placeTag, playButton, rankBadge, rankEdges, recordShare, replayLink, result, short, showStat, skeleton, tier, topText
 } from "./format";
 import { everyone, find, ladderRow, near } from "./find";
 import { matchHref } from "./matchpage";
@@ -271,7 +271,7 @@ function summary(el: HTMLElement, x: Ctx) {
     return;
   }
   el.innerHTML = `${league}
-    ${p ? `<div class="modes">${(["40l", "blitz", "zenith", "zenithex"] as RecordMode[]).map((m) => modeCard(m, p.modes[m])).join("")}</div>` : ""}
+    ${p ? `<div class="modes">${(["40l", "blitz", "zenith", "zenithex"] as RecordMode[]).map((m) => modeCard(m, x)).join("")}</div>` : ""}
     ${p ? bestAch(p) : `<section class="card"><h2>자세한 기록</h2><p class="note">경기 기록, 40라인, 업적은 각 부문 상위권만 미리 받아둬요.${hasLive() ? "" : " 나머지는 공식 사이트에서 볼 수 있어요."}</p><a class="btn" href="https://ch.tetr.io/u/${encodeURIComponent(x.name)}" target="_blank" rel="noopener noreferrer">공식 프로필 ↗</a></section>`}
     <div class="actions">${mine() && mine() !== x.name ? `<a class="btn" href="#/vs/${encodeURIComponent(mine())}/${encodeURIComponent(x.name)}">나랑 비교</a>` : `<a class="btn" href="#/vs/${encodeURIComponent(x.name)}">다른 유저랑 비교</a>`}${!mine() || mine() === x.name ? `<button class="btn mine" aria-pressed="${!!mine()}">${mine() ? "내 프로필 ✓" : "이게 나예요"}</button>` : ""}${x.row >= 0 ? `<a class="btn" href="#/map?u=${encodeURIComponent(x.name)}">지도에서 보기</a>` : ""}</div>`;
   el.querySelector(".btn.mine")?.addEventListener("click", () => {
@@ -467,14 +467,13 @@ function trChart(el: HTMLElement, x: Ctx) {
   draw();
 }
 
-function modeCard(m: RecordMode, d: Mode | undefined): string {
+function modeCard(m: RecordMode, x: Ctx): string {
+  const d = x.p!.modes[m];
   const r = d?.cur || d?.best;
-  if (!d || !r) return `<section class="card mode"><h3>${MODE_NAME[m]}</h3><p class="note">기록 없음</p></section>`;
+  if (!d || !r) return `<section class="card mode ${m === "40l" ? "sprint-mode" : m}"><h2>${MODE_NAME[m]} <small>기록 없음</small></h2></section>`;
   const week = m.startsWith("zenith");
-  const place = d.cur && d.rank > 0 ? placeTag(d.rank) : "";
-  return `<section class="card mode"><h3>${MODE_NAME[m]}${playButton(m, r.r)}</h3><b class="big">${bigResult(m, r.v)}</b>
-    <small>${week ? (d.cur ? "이번 주" : "역대 최고") : ""} ${place}</small><small>${r.p.toFixed(2)} PPS${week ? ` · ${num(r.a || 0)} APM` : ""}</small>
-    ${week && d.cur && d.best ? `<small>역대 최고 ${result(m, d.best.v)}</small>` : ""}</section>`;
+  return runCard(m, r, week ? (d.cur ? "이번 주" : "역대 최고") : "", d.cur ? d.rank : d.best!.rank, d.cur ? d.local : -1, x, !d.cur, true)
+    .replace("<!--best-->", week && d.cur && d.best ? ` · 역대 최고 ${result(m, d.best.v)}` : "");
 }
 
 const LOST = 58; // points taken away again: nothing to be proud of
@@ -662,8 +661,8 @@ function records(el: HTMLElement, x: Ctx) {
     if (!d) return [];
     const out: string[] = [];
     const week = m.startsWith("zenith");
-    if (d.cur) out.push(runCard(m, d.cur, week ? "이번 주" : "최고 기록", d.rank, d.local, p.c));
-    if (d.best) out.push(runCard(m, d.best, "역대 최고", d.best.rank, -1, "", true));
+    if (d.cur) out.push(runCard(m, d.cur, week ? "이번 주" : "최고 기록", d.rank, d.local, x));
+    if (d.best) out.push(runCard(m, d.best, "역대 최고", d.best.rank, -1, x, true));
     return out;
   }).join("");
   const [sprint, rest] = [cards(["40l"]), cards(MODES40)];
@@ -722,16 +721,26 @@ async function lately(box: HTMLElement, x: Ctx) {
 /** Keys pressed right, and how often not. */
 const finesse = (r: Run) => `${r.f}%${r.ff == null ? "" : ` <small>실수 ${num(r.ff)}</small>`}`;
 
-function runCard(m: RecordMode, r: Run, label: string, rank: number, local: number, c: string, thatWeek = false): string {
+/** One record, as large as TETRA CHANNEL shows it: the places and the share right below. `brief` is for the summary. */
+function runCard(m: RecordMode, r: Run, label: string, rank: number, local: number, x: Ctx, thatWeek = false, brief = false): string {
   const cells: [string, string][] =
     m === "40l" ? [["PPS", r.p.toFixed(2)], ["블록", `${r.n}`], ["KPP", r.k.toFixed(2)], ["피네스", finesse(r)]]
-    : m === "blitz" ? [["PPS", r.p.toFixed(2)], ["줄", `${r.l}`], ["쿼드", `${r.q}`], ["T스핀", `${r.ts}`], ["KPP", r.k.toFixed(2)], ["피네스", finesse(r)]]
-    : [["층", `F${r.fl}`], ["시간", minutes(r.d || 0)], ["APM", num(r.a || 0, 1)], ["PPS", r.p.toFixed(2)], ["VS", num(r.vs || 0, 1)], ["KO", `${r.ko}`], ["최대 B2B", `${r.b}`], ["최고 등반 속도", `${(r.sp || 0).toFixed(1)}`]];
-  const splits = (r.x || []).filter(Boolean);
-  return `<section class="card run"><h2>${MODE_NAME[m]} <small>${label}</small>${playButton(m, r.r)}</h2>
+    : m === "blitz" ? [["PPS", r.p.toFixed(2)], ["쿼드", `${r.q}`], ["T스핀", `${r.ts}`], ["피네스", finesse(r)], ["줄", `${r.l}`], ["KPP", r.k.toFixed(2)]]
+    : [["APM", num(r.a || 0, 1)], ["PPS", r.p.toFixed(2)], ["VS", num(r.vs || 0, 1)], ["KO", `${r.ko}`], ["층", `F${r.fl}`], ["시간", minutes(r.d || 0)], ["최대 B2B", `${r.b}`], ["최고 등반 속도", `${(r.sp || 0).toFixed(1)}`]];
+  const splits = brief ? [] : (r.x || []).filter(Boolean);
+  const c = x.p!.c;
+  const share = thatWeek ? 0 : recordShare(m, rank, x.p!.at, x.home?.totals?.[m]);
+  const spots = [
+    rank > 0 ? [thatWeek ? "그 주 세계" : "세계", `<b class="${tier(rank)}">${num(rank)}위</b>`] : null,
+    local > 0 ? [`${flag(c)}${esc(countryName(c))}`, `<b class="${tier(local)}">${num(local)}위</b>`] : null,
+    share ? ["상위", `<b>${topText(share).slice(3)}</b>`] : null
+  ].filter((s) => !!s);
+  return `<section class="card run ${m === "40l" ? "sprint-mode" : m}"><h2>${MODE_NAME[m]} ${label ? `<small>${label}</small>` : ""}${playButton(m, r.r)}</h2>
     <b class="big">${bigResult(m, r.v)}</b>${r.m?.length ? `<div class="mods">${mods(r.m)}</div>` : ""}
-    <p class="note">${rank > 0 ? placeTag(rank, thatWeek ? "역대 " : "세계 ") : ""}${local > 0 ? ` ${flag(c)}<b class="${tier(local)}">${num(local)}위</b>` : ""} ${rank > 0 ? "· " : ""}${day(r.t)}${r.r ? "" : " · 리플레이 만료"}</p>
-    <div class="stats ${m === "blitz" ? "six" : ""}">${cells.map(([k, v]) => `<div><small>${k}</small><b>${v}</b></div>`).join("")}</div>
+    <p class="note">${day(r.t)}${r.r ? "" : " · 리플레이 만료"}<!--best--></p>
+    ${spots.length ? `<div class="spots">${spots.map(([k, v]) => `<div><small>${k}</small>${v}</div>`).join("")}</div>` : ""}
+    ${share ? `<i class="reach ${tier(rank)}"><i style="width:${Math.max(2, 100 - share).toFixed(1)}%"></i></i>` : ""}
+    <div class="stats ${m === "blitz" && !brief ? "six" : ""}">${(brief ? cells.slice(0, 4) : cells).map(([k, v]) => `<div><small>${k}</small><b>${v}</b></div>`).join("")}</div>
     ${splits.length ? `<details><summary>층별 시간</summary><div class="splits">${splits.map((t, i) => `<span>F${i + 2}<b>${minutes(t)}</b><small>+${minutes(t - (splits[i - 1] || 0))}</small></span>`).join("")}</div></details>` : ""}</section>`;
 }
 

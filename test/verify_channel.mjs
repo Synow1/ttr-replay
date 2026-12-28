@@ -85,6 +85,10 @@ assert.equal(m.topShare(ladder, "tr", 2.5, "b"), 50);
 // Only those with a rank have a place. A "?" gets the one it would have, and pushes no one down
 assert.match(m.among(ladder, "tr", 4, "a"), /pl1">1위/);
 assert.match(m.among(ladder, "tr", 5, "q", true), /<em class="">≈1위/);
+// The share of all records; that of Quick Play only within the same week, which starts on Monday 0:00 UTC
+assert.equal(m.recordShare("40l", 9114, "2026-12-28T00:00Z", [1414483, "2026-12-01T00:00Z"]).toFixed(2), "0.64");
+const lastWeek = [2000, "2026-12-27T23:59Z"];
+assert.deepEqual([m.recordShare("zenith", 20, "2026-12-21T00:00Z", lastWeek), m.recordShare("zenith", 20, "2026-12-28T00:00Z", lastWeek), m.recordShare("zenith", 2001, "2026-12-27T00:00Z", lastWeek), m.recordShare("40l", -1, "2026-12-27T00:00Z", lastWeek)], [1, 0, 0, 0]);
 // Within a rank, as TETRA CHANNEL's own bar: the places of three players as it gave them on 2026-12-28
 const edge = (rank, place, up, upAt, down, downAt) => m.rankEdges(rank, place, { up, upAt, down, downAt });
 assert.deepEqual(edge("x+", 1, "", 1, "x", 69), { up: "", down: "x", best: 1, worst: 69, k: 1, move: 0 });
