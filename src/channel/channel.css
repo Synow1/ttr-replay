@@ -397,13 +397,14 @@ html:not(.pics) .ava { display: none; }
 .run .note { margin-top: 2px; }
 .run > .reach { display: block; margin: 0; }
 /* A band with pointed ends; the first hundred, ten and one in the colours of TETRA CHANNEL */
-.spots { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 4px; margin: 14px 0 10px; }
+.spots { container-type: inline-size; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(max-content, 1fr); gap: 4px; margin: 14px 0 10px; }
 .spots div { --l: 0px; --r: 0px; position: relative; isolation: isolate; min-width: 0; padding: 8px calc(8px + var(--r)) 9px calc(12px + var(--l)); background: rgba(0, 0, 0, 0.34); clip-path: polygon(var(--l) 0, calc(100% - var(--r)) 0, 100% 50%, calc(100% - var(--r)) 100%, var(--l) 100%, 0 50%); }
 .spots div:first-child { --l: 11px; }
 .spots div:last-child { --r: 11px; }
 .spots div:only-child { max-width: 56%; }
-.spots small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.spots b { font: 23px/1.2 var(--tetr); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.spots small { display: block; width: 0; min-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.spots b { font: clamp(16px, 7cqi, 23px)/1.2 var(--tetr); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.spots.tight b { font-size: clamp(12px, 5.4cqi, 23px); }
 .spots .lit { background: var(--g); }
 .spots .world.lit { color: var(--ink); }
 .spots .world.lit small { color: var(--dim); font-weight: 600; }

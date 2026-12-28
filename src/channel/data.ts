@@ -1,4 +1,4 @@
-import { getChProxyUrl } from "../directory";
+import { getChProxyUrl, liveTurn } from "../directory";
 import { loadLocal, saveLocal } from "../localstore";
 import { ask } from "../net";
 import { fillDays, kday, matches, run, SHAPE, shapeProfile, type DayRow, type Match, type News, type Profile, type Run } from "../shape.mjs";
@@ -414,6 +414,7 @@ export const hasLive = () => Boolean(getChProxyUrl());
 
 /** The answer; null when TETR.IO says that there is no such thing. Throws when it could not be asked. */
 async function api(path: string): Promise<any> {
+  await liveTurn();
   const j = await (await fetch(`${getChProxyUrl()}/api/${path}`)).json(); // no time limit: the app makes requests wait their turn
   if (j.success) return j.data;
   // The app answers without a reason when it has no connection, and passes on what TETR.IO says when it is too busy

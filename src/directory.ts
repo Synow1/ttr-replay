@@ -139,14 +139,25 @@ export function countryToFlag(code: string): string {
 }
 
 const PROXY_KEY = "ttr_viewer_ch_proxy_v1";
+/** The worker (worker/ch-proxy.js) that this site's visitors use, unless one of their own is kept. It answers only on the site's address. */
+export const SHARED_PROXY: string = "";
+
+let turn = 0;
+/** TETR.IO asks for one request a second. The app makes them wait by itself. */
+export async function liveTurn(): Promise<void> {
+  if (APP) return;
+  const now = Date.now();
+  turn = Math.max(now, turn + 1000);
+  if (turn > now) await new Promise((ok) => setTimeout(ok, turn - now));
+}
 
 export function getChProxyUrl(): string {
   if (BUNDLED) return ""; // no outside requests there
   if (APP) return new URL("live", location.href).href; // the app answers there itself
   try {
-    return (localStorage.getItem(PROXY_KEY) || "").trim().replace(/\/+$/, "");
+    return (localStorage.getItem(PROXY_KEY) || SHARED_PROXY).trim().replace(/\/+$/, "");
   } catch {
-    return "";
+    return SHARED_PROXY;
   }
 }
 
@@ -227,6 +238,7 @@ export function searchDirectory(
 }
 
 async function fetchProxyJson(proxyBase: string, apiPath: string): Promise<any> {
+  await liveTurn();
   const r = await fetch(`${proxyBase}${apiPath}`, { mode: "cors" });
   if (!r.ok) {
     throw new Error(`프록시 API 오류 (HTTP ${r.status})`);

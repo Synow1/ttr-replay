@@ -12,6 +12,7 @@ import {
   fetchLiveUserViaProxy,
   getAvatarUrl,
   getChProxyUrl,
+  SHARED_PROXY,
   getRankIconUrl,
   getRankStyle,
   isHidden,
@@ -1931,7 +1932,7 @@ class ReplayViewerApp {
   }
 
   #bindUI() {
-    if (BUNDLED || APP) document.getElementById("proxyRow")!.style.display = "none";
+    if (BUNDLED || APP || SHARED_PROXY) document.getElementById("proxyRow")!.style.display = "none";
     document.getElementById("btnMissingFile")!.addEventListener("click", () => {
       document.getElementById("fileInput")!.click();
     });

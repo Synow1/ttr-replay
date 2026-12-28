@@ -1,5 +1,5 @@
 import { APP } from "../app";
-import { getChProxyUrl, setChProxyUrl } from "../directory";
+import { getChProxyUrl, setChProxyUrl, SHARED_PROXY } from "../directory";
 import { extractReplayId } from "../presets";
 import { hasLive, loadKnown, meetMissing, recents, stars } from "./data";
 import { cleanName, everyone, find, ladderRow, near, redraw } from "./find";
@@ -13,7 +13,7 @@ export const wantTyping = () => void (wanted = true);
 
 export async function searchPage(el: HTMLElement, page: Page) {
   el.innerHTML = `<form class="search" role="search"><input type="search" placeholder="닉네임 또는 리플레이 링크" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" aria-label="닉네임 또는 리플레이 링크" /></form><div class="found"></div>
-    <details class="card live" ${APP ? "hidden" : ""}><summary>모든 유저 실시간 조회 ${hasLive() ? "<b>켜짐</b>" : "(선택 설정)"}</summary>
+    <details class="card live" ${APP || SHARED_PROXY ? "hidden" : ""}><summary>모든 유저 실시간 조회 ${hasLive() ? "<b>켜짐</b>" : "(선택 설정)"}</summary>
       <p class="note">공식 API는 다른 사이트에서 바로 못 불러요. 개인 중계 서버(무료 Cloudflare Worker)를 만들어 주소를 넣으면 랭크 없는 유저까지 그 자리에서 조회돼요. 만드는 법은 <a href="https://github.com/Synow1/ttr-replay/blob/main/worker/ch-proxy.js" target="_blank" rel="noopener noreferrer">이 파일</a> 맨 위에 있어요.</p>
       <form class="proxy"><input type="url" placeholder="https://….workers.dev" value="${esc(getChProxyUrl())}" aria-label="중계 서버 주소" /><button class="btn">저장</button></form></details>`;
   const input = el.querySelector<HTMLInputElement>("input[type=search]")!;

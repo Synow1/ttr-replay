@@ -727,7 +727,8 @@ function spots(rank: number, local: number, c: string, share: number, world = "�
     local > 0 ? `<div class="home ${lit(local)}"><small>${flag(c)}${esc(countryName(c))}</small><b>${num(local)}위</b></div>` : "",
     share ? `<div><small>상위</small><b>${topText(share).slice(3)}</b></div>` : ""
   ].join("");
-  return cells && `<div class="spots">${cells}</div>`;
+  const tight = `${rank > 0 ? num(rank) : ""}${local > 0 ? num(local) : ""}${share ? topText(share).slice(3) : ""}`.length > 15; // places in the hundred thousands
+  return cells && `<div class="spots ${tight ? "tight" : ""}">${cells}</div>`;
 }
 
 /** One record, as large as TETRA CHANNEL shows it: the places and the share right below. `brief` is for the summary. */
