@@ -140,7 +140,7 @@ export function countryToFlag(code: string): string {
 
 const PROXY_KEY = "ttr_viewer_ch_proxy_v1";
 /** The worker (worker/ch-proxy.js) that this site's visitors use, unless one of their own is kept. It answers only on the site's address. */
-export const SHARED_PROXY: string = "";
+export const SHARED_PROXY = globalThis.location?.origin === "https://synow1.github.io" ? "https://ttr-proxy.yumingon0603.workers.dev" : "";
 
 let turn = 0;
 /** TETR.IO asks for one request a second. The app makes them wait by itself. */
