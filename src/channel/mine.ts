@@ -2,7 +2,7 @@ import { me, setMe } from "../me";
 import type { Profile } from "../shape.mjs";
 import { hasLive, loadField, loadProfile, type Field, type Found } from "./data";
 import { cleanName } from "./find";
-import { avatar, duration, esc, flag, num, outcome, record, placeTag, rankBadge, topText } from "./format";
+import { avatar, duration, esc, flag, num, outcome, record, placeTag, rankBadge, rankEdges, topText } from "./format";
 import type { Page } from "./page";
 
 // The reader's own card on the home page, and what their 40L runs say taken together.
@@ -38,6 +38,9 @@ function card(name: string, x: Found | null, f: Field | null, note: string): str
   const where = note || (tr > 0
     ? place > 0 ? `${rank === "z" ? `세계 ≈${num(place)}위` : placeTag(place)}${f && rank !== "z" ? ` · ${topText((place / f.ranked) * 100)}` : ""}` : "공식 순위 없음"
     : placing ? (g!.gp < 10 ? `배치 ${g!.gp}/10 · ${10 - g!.gp}판 남음` : "") : sum ? "이번 시즌 리그 기록 없음" : hasLive() ? "기록 받는 중…" : "자세한 기록은 앱에서 보여요");
+  // The one thing about the next match that is worth knowing before it
+  const move = g ? rankEdges(rank, place, g)?.move : 0;
+  const stake = !move ? "" : `<div class="move ${move < 0 ? "down" : "up"}"><b>${move < 0 ? `다음 판 지면 ${g!.down.toUpperCase()}로 강등` : `다음 판 이기면 ${g!.up.toUpperCase()}로 승급`}</b></div>`;
   const last = (x && !x.missing.has("recent") ? p!.recent : []).filter((m) => outcome(m) !== "none").slice(0, 10);
   const won = last.filter((m) => outcome(m) === "win").length;
   const best = sum ? p!.modes["40l"]?.cur?.v : undefined;
@@ -48,7 +51,7 @@ function card(name: string, x: Found | null, f: Field | null, note: string): str
   if (last.length) cells.push([`리그 최근 ${last.length}경기`, record(won, last.length - won)]);
   return `<a class="me-card" href="#/u/${encodeURIComponent(name)}"><div class="me-head">${avatar({ i: p?.id || (i >= 0 ? f!.id(i) : ""), av: p?.av }, "lg")}
       <span class="who"><b>${flag(p?.c || (i >= 0 ? f!.c[i] : ""))}${esc(name)}</b><small>${where}</small></span>
-      ${tr > 0 ? `${rankBadge(rank)}<span class="val"><b>${num(tr)}</b><small>TR</small></span>` : ""}</div>
+      ${tr > 0 ? `${rankBadge(rank)}<span class="val"><b>${num(tr)}</b><small>TR</small></span>` : ""}</div>${stake}
     ${cells.length ? `<div class="stats three">${cells.map(([k, v]) => `<div><small>${k}</small><b>${v}</b></div>`).join("")}</div>` : ""}
     ${last.length > 1 ? `<div class="form" aria-hidden="true">${last.slice().reverse().map((m) => `<i class="${outcome(m) === "win" ? "w" : "l"}"></i>`).join("")}</div>` : ""}</a>`;
 }

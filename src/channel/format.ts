@@ -83,6 +83,29 @@ export function rankBadge(r: string, big = false): string {
   return `<span class="rank ${big ? "big" : ""}${isRankIconReady(src) ? " has-img" : ""}" style="--c:${st.fg};--d:${st.border}" aria-label="${esc(st.label)}"><span class="rank-txt" aria-hidden="true">${letter}${sign ? `<sup>${sign === "-" ? "−" : sign}</sup>` : ""}</span>${img}</span>`;
 }
 
+export const RANK_ORDER = ["d", "d+", "c-", "c", "c+", "b-", "b", "b+", "a-", "a", "a+", "s-", "s", "s+", "ss", "u", "x", "x+"];
+export interface RankEdges {
+  up: string; // "" for the highest rank
+  down: string; // "" for the lowest
+  best: number; // the best place within the rank
+  worst: number;
+  k: number; // from 0, the worst, to 1
+  move: -1 | 0 | 1; // past an edge the next loss takes the rank away, or the next win gives the higher one
+}
+/** Ranks change only with a match, so a place can lie outside the rank by then. Without the player's own numbers the cuts of the day do. */
+export function rankEdges(rank: string, place: number, g?: { up: string; upAt: number; down: string; downAt: number }, cuts?: Record<string, { pos: number }>): RankEdges | null {
+  const i = RANK_ORDER.indexOf(rank);
+  if (i < 0 || !(place > 0)) return null;
+  const own = !!g && g.upAt > 0 && g.downAt > 0;
+  const up = own ? g.up : RANK_ORDER[i + 1] ?? "";
+  const down = own ? g.down : RANK_ORDER[i - 1] ?? "";
+  const best = own ? g.upAt : up ? (cuts?.[up]?.pos ?? -1) + 1 : 1;
+  const worst = own ? g.downAt : cuts?.[rank]?.pos ?? 0;
+  if (best < 1 || worst < best) return null;
+  const k = 1 - (place - best) / Math.max(1, worst - best);
+  return { up, down, best, worst, k: Math.max(0, Math.min(1, k)), move: k < 0 && down ? -1 : k > 1 && up ? 1 : 0 };
+}
+
 /** Profile picture. Without one a plain block mark stands in; while no pictures load at all, nothing is shown. */
 export function avatar(p: { i?: string; av?: number }, cls = ""): string {
   const pic = p.i ? `<img src="${esc(getAvatarUrl({ id: p.i, av: p.av }))}" alt="" loading="lazy" decoding="async" data-pic data-who="${esc(p.i)}" />` : "";

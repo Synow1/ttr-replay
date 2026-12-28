@@ -85,6 +85,15 @@ assert.equal(m.topShare(ladder, "tr", 2.5, "b"), 50);
 // Only those with a rank have a place. A "?" gets the one it would have, and pushes no one down
 assert.match(m.among(ladder, "tr", 4, "a"), /pl1">1위/);
 assert.match(m.among(ladder, "tr", 5, "q", true), /<em class="">≈1위/);
+// Within a rank, as TETRA CHANNEL's own bar: the places of three players as it gave them on 2026-12-28
+const edge = (rank, place, up, upAt, down, downAt) => m.rankEdges(rank, place, { up, upAt, down, downAt });
+assert.deepEqual(edge("x+", 1, "", 1, "x", 69), { up: "", down: "x", best: 1, worst: 69, k: 1, move: 0 });
+assert.equal(edge("s+", 4153, "ss", 3842, "s", 5937).k.toFixed(3), "0.852");
+assert.equal(edge("s+", 5937, "ss", 3842, "s", 5937).move, 0);
+assert.deepEqual([edge("s+", 5938, "ss", 3842, "s", 5937).move, edge("s+", 3841, "ss", 3842, "s", 5937).move], [-1, 1], "past an edge the next match changes the rank");
+const cuts = { "x+": { pos: 70 }, x: { pos: 352 }, u: { pos: 1760 } };
+assert.deepEqual([m.rankEdges("x", 71, undefined, cuts).k, m.rankEdges("x+", 70, undefined, cuts).k, m.rankEdges("x+", 71, undefined, cuts).move], [1, 0, -1]);
+assert.equal(m.rankEdges("z", 0, { up: "", upAt: -1, down: "", downAt: -1 }, cuts), null);
 // "?" players: placed by TR among the official places, each on their own
 const who = (id, tr, s = 0) => ({ id, tr, s, r: s ? "x" : "z" });
 const all = [who("a", 99), who("b", 98), who("p1", 90, 1), who("p2", 80, 2), who("c", 75), who("e", 74), who("p3", 70, 3), who("d", 65), who("p4", 60, 4), who("low", 10)];

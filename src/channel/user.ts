@@ -9,7 +9,7 @@ import {
   type AchMeta, type Field, type Found, type Home, type Ladder, type Numbers, type Piece, type RecordMode, type Stat
 } from "./data";
 import {
-  achValue, ago, among, avatar, bigResult, CATEGORIES, countryName, day, duration, firstText, flag, MEDALS, minutes, MODE_NAME, mods, newsText, num, outcome, record, placeMark, placeTag, playButton, rankBadge, replayLink, result, short, showStat, skeleton, tier, topText
+  achValue, ago, among, avatar, bigResult, CATEGORIES, countryName, day, duration, firstText, flag, MEDALS, minutes, MODE_NAME, mods, newsText, num, outcome, record, placeMark, placeTag, playButton, rankBadge, rankEdges, replayLink, result, short, showStat, skeleton, tier, topText
 } from "./format";
 import { everyone, find, ladderRow, near } from "./find";
 import { matchHref } from "./matchpage";
@@ -343,17 +343,22 @@ function placing(x: Ctx, g: Profile["league"]): string {
       <div class="stats">${cells.join("")}</div></section>${guess(x, now)}`;
 }
 
+/** Where the place lies between the worst and the best of this rank, and what the next match can change: counted as TETRA CHANNEL does. */
 function nextRank(x: Ctx): string {
-  const order = ["d", "d+", "c-", "c", "c+", "b-", "b", "b+", "a-", "a", "a+", "s-", "s", "s+", "ss", "u", "x", "x+"];
-  const i = order.indexOf(x.rank);
-  const ranks = x.home?.ranks;
-  if (i < 0 || !ranks || !x.me) return "";
-  const here = ranks[x.rank];
-  const next = ranks[order[i + 1]];
-  if (!next || !here) return `<p class="note">제일 높은 랭크예요. ${here ? `X+ 커트라인(${num(here.tr)})보다 ${num(x.me.tr - here.tr)} TR 위예요.` : ""}</p>`;
-  const k = Math.max(0, Math.min(1, (x.me.tr - here.tr) / (next.tr - here.tr)));
-  const gap = next.tr - x.me.tr;
-  return `<div class="progress"><i style="width:${(k * 100).toFixed(1)}%"></i></div><p class="note">${gap > 0 ? `${order[i + 1].toUpperCase()}까지 약 ${num(Math.ceil(gap))} TR` : `${order[i + 1].toUpperCase()} 커트라인을 넘었어요`} <span>(${num(here.tr)} → ${num(next.tr)})</span></p>`;
+  const { me, rank, place, home } = x;
+  const e = rankEdges(rank, place, x.missing.has("sum") || x.failed.has("sum") ? undefined : x.p?.league, home?.ranks);
+  if (!e || !me) return "";
+  const goal = e.up ? home?.ranks[e.up]?.tr : x.l.tr[0]; // of the last with the next rank, or of the first of all
+  const gap = goal ? Math.ceil(goal - me.tr) : 0;
+  const to = e.up ? e.up.toUpperCase() : "1위";
+  const note = e.move < 0 ? `<b class="move down">다음 판 지면 ${e.down.toUpperCase()}로 강등</b>`
+    : e.move > 0 ? `<b class="move up">다음 판 이기면 ${e.up.toUpperCase()}로 승급</b>`
+    : !e.up && place === 1 ? "지금 1위예요"
+    : `${to}까지 ${num(place - e.best + (e.up ? 1 : 0))}계단${gap > 0 ? ` · 약 ${num(gap)} TR` : ""}`;
+  const end = (r: string, at: number) => `<span class="edge">${r ? rankBadge(r) : ""}<small>${num(at)}위</small></span>`;
+  return `<div class="between ${e.move < 0 ? "falls" : e.move > 0 ? "rises" : ""}" style="--k:${(e.k * 100).toFixed(1)}%">
+      ${e.down ? end(e.down, e.worst + 1) : ""}<div class="track"><i></i>${!e.up && place === 1 ? "" : `<b>${num(place)}위</b>`}</div>${end(e.up, e.up ? e.best - 1 : 1)}
+    </div><p class="note">${note}</p>`;
 }
 
 function versusAverage(me: Numbers, r: { apm: number; pps: number; vs: number; tr: number }): string {
