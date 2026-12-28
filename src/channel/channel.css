@@ -146,11 +146,6 @@ button { cursor: pointer; }
 .shine > a:first-child { background: linear-gradient(90deg, color-mix(in srgb, var(--own) var(--much), transparent), transparent 70%); }
 .shine .place { position: relative; display: grid; place-items: center; height: 32px; color: var(--ink); -webkit-text-stroke: 0.5px; background: var(--g); clip-path: polygon(8px 0, calc(100% - 8px) 0, 100% 50%, calc(100% - 8px) 100%, 8px 100%, 0 50%); }
 .shine .val > b { color: var(--own); }
-.shine.pl1:not(.faint) { box-shadow: inset 0 0 0 1px rgba(217, 121, 234, 0.4); }
-.shine.pl10:not(.faint) { box-shadow: inset 0 0 0 1px rgba(234, 206, 121, 0.4); }
-.shine:is(.pl1, .pl10):not(.faint)::after { display: none; }
-/* One line between two of them, not two */
-.shine.pl10:not(.faint) + .shine.pl10:not(.faint) { margin-top: -1px; }
 .shine.faint { --much: 5%; }
 .shine.faint .place { color: var(--own); -webkit-text-stroke: 0; background: color-mix(in srgb, var(--own) 17%, transparent); }
 .shine.faint .val > b { color: color-mix(in srgb, var(--own) 55%, var(--text)); }
