@@ -2,6 +2,7 @@ import { APP } from "../app";
 import { noPicture } from "../identicon";
 import { getAvatarUrl, markRankIconReady } from "../directory";
 import { newer, onNewLadder } from "./data";
+import { newBuild, pullToRenew } from "./fresh";
 import { boardPage, BOARDS } from "./lists";
 import { achOnePage, achPage } from "./achieve";
 import { homePage, PAD } from "./home";
@@ -269,6 +270,7 @@ addEventListener("scroll", () => {
 
 /** The site is published four times a day and the app may stay open for days. */
 async function lookForNews() {
+  if (await newBuild()) return;
   if (await newer()) renew();
 }
 function renew() {
@@ -283,6 +285,8 @@ document.addEventListener("visibilitychange", () => {
   void lookForNews();
 });
 addEventListener("pagehide", remember);
+void newBuild();
+pullToRenew(() => !!top && !top.hash.startsWith("#/map"), renew);
 
 // The tab that is open goes to the top. From one tab to another the new one takes its place, so that going back leads
 // home and then out, however many were looked at.

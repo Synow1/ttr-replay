@@ -131,9 +131,9 @@ async function renewBig() {
 
 const CHECK = 30 * 60_000;
 let checked = Date.now();
-/** Asks whether the site has been published anew, at most every half hour. If so, what was read is forgotten. */
-export async function newer(): Promise<boolean> {
-  if (Date.now() - checked < CHECK) return false;
+/** Asks whether the site has been published anew, at most every half hour unless `now`. If so, what was read is forgotten. */
+export async function newer(now = false): Promise<boolean> {
+  if (!now && Date.now() - checked < CHECK) return false;
   checked = Date.now();
   const was: Home | null = (await files.get(HOME)?.catch(() => null)) ?? null;
   const h: Home | null = await ask(HOME, { cache: "no-cache" }).then((r) => r.json()).catch(() => null);

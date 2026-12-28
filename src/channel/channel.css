@@ -300,6 +300,13 @@ html:not(.pics) .ava { display: none; }
 .badges { display: flex; gap: 8px; margin-top: 12px; }
 .badges img { flex: none; height: 32px; cursor: pointer; }
 .badge-name { margin-top: 6px; }
+.pull { position: fixed; z-index: 20; left: 50%; top: calc(env(safe-area-inset-top) - 46px); display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 10px; border-radius: 20px; background: #2a231d; box-shadow: 0 4px 18px rgba(0, 0, 0, 0.5); translate: -50% var(--d, 0); opacity: var(--k, 0); pointer-events: none; transition: translate 0.35s var(--out), opacity 0.25s; }
+.pull.held { transition: none; }
+.pull i { width: 20px; height: 20px; border: 2.5px solid rgba(255, 236, 214, 0.18); border-top-color: var(--accent); border-radius: 50%; rotate: calc(var(--k, 0) * 300deg); }
+.pull.busy i { animation: round 0.7s linear infinite; }
+.pull span:empty { display: none; }
+.pull:has(span:not(:empty)) i { display: none; }
+@keyframes round { to { rotate: 660deg; } }
 .tabs { position: sticky; top: 0; z-index: 3; display: flex; margin: 0 calc(var(--edge) * -1) 14px; padding-top: env(safe-area-inset-top); background: rgba(6, 5, 4, 0.96); border-bottom: 1px solid var(--line); }
 .tabs button { flex: 1; min-height: 46px; border: 0; border-bottom: 2px solid transparent; background: none; color: var(--muted); font-weight: 600; }
 .tabs .on { color: var(--text); border-color: var(--accent); }

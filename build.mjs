@@ -1,5 +1,6 @@
 import fs from "fs";
 import path from "path";
+import { createHash } from "crypto";
 import * as esbuild from "esbuild";
 
 const root = path.resolve(import.meta.dirname);
@@ -109,7 +110,10 @@ fs.rmSync(path.join(dist, "app"), { recursive: true, force: true });
 fs.cpSync(path.join(root, "app"), path.join(dist, "app"), { recursive: true });
 
 const channel = await page("channel.html", "src/channel/main.ts", "src/channel/channel.css");
-fs.writeFileSync(path.join(dist, "index.html"), channel);
+// By this the page notices that the site has a newer one (src/channel/fresh.ts)
+const id = createHash("sha256").update(channel).update(outHtml).digest("hex").slice(0, 12);
+fs.writeFileSync(path.join(dist, "build.json"), JSON.stringify({ id }));
+fs.writeFileSync(path.join(dist, "index.html"), channel.replace("<head>", () => `<head>\n  <meta name="build" content="${id}" />`));
 fs.writeFileSync(path.join(dist, "watch.html"), outHtml);
 // The engine for the match page, fetched only for 40 LINES runs
 await esbuild.build({ ...browser, entryPoints: [path.join(root, "src/pace_run.ts")], format: "esm", outfile: path.join(dist, "pace.js") });
