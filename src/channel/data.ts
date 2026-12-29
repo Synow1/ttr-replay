@@ -387,9 +387,11 @@ export const dayNumbers = ([, gl, rd, a, p, vs]: DayRow): Numbers => ({ tr: 0, a
 /** The place this value has among everyone ranked, for a "?" the one it would have. The row of `own` is up to a day old, so the player is not measured against it. */
 export function placeOf(l: Ladder, k: Stat, v: number, own?: string): number {
   const c = column(l, k);
+  const row = own === undefined ? undefined : l.row.get(own);
+  // Profiles collected before had less of the GXE: the ladder's own is the same one, only exact
+  if (k === "gx" && row !== undefined && Math.abs(c[row] - v) <= 0.0005001) v = c[row];
   let above = 0;
   for (const x of c) if (x > v) above++;
-  const row = own === undefined ? undefined : l.row.get(own);
   if (row !== undefined && c[row] > v) above--;
   return above + 1;
 }

@@ -79,13 +79,16 @@ const [a, b] = [{ gl: 2000, rd: 60 }, { gl: 1800, rd: 60 }];
 assert.equal(m.winChance(a, a), 0.5);
 assert.ok(Math.abs(m.winChance(a, b) + m.winChance(b, a) - 1) < 1e-12);
 assert.ok(m.winChance(a, b) > 0.7 && m.winChance(a, b) < 0.76);
-const ladder = { size: 4, u: ["a", "b", "c", "d"], tr: [4, 3, 2, 1], a: [], p: [], vs: [], gx: [], gp: [], gw: [], lv: [], ar: [] };
+const ladder = { size: 4, u: ["a", "b", "c", "d"], tr: [4, 3, 2, 1], a: [], p: [], vs: [], gx: [99.995139, 99.995037, 99.994819, 99.994797], gp: [], gw: [], lv: [], ar: [] };
 assert.equal(m.topShare(ladder, "tr", 4), 20);
 assert.equal(m.topShare(ladder, "tr", 0), 100);
 // A player who fell since the ladder was read is not behind their own old row
 ladder.row = new Map(ladder.u.map((u, i) => [u, i]));
 assert.deepEqual([m.placeOf(ladder, "tr", 2.5), m.placeOf(ladder, "tr", 2.5, "b"), m.placeOf(ladder, "tr", 2.5, "d"), m.placeOf(ladder, "tr", 2.5, "new")], [3, 2, 3, 3]);
 assert.equal(m.topShare(ladder, "tr", 2.5, "b"), 50);
+// All four are 99.995 in a profile collected before
+assert.deepEqual(["a", "b", "c", "d"].map((u) => m.placeOf(ladder, "gx", 99.995, u)), [1, 2, 3, 4]);
+assert.equal(m.showStat("gx", 99.994797), "99.995%");
 // Only those with a rank have a place. A "?" gets the one it would have, and pushes no one down
 assert.match(m.among(ladder, "tr", 4, "a"), /pl1">1위/);
 assert.match(m.among(ladder, "tr", 5, "q", true), /<em class="">≈1위/);
