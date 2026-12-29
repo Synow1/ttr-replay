@@ -14,8 +14,10 @@ export interface MatchPlayer {
   wins: number;
   v: Three | null; // over the whole match
   /** Before and after, 0 where there is none; null: had no TR yet, still in the placement games; undefined: not known */
-  league?: { was: number; tr: number; rank: string; place: number } | null;
+  league?: { was: number; tr: number; rank: string; place: number; more?: [before: Rating | null, after: Rating] } | null;
 }
+/** Glicko, its RD and the place in the world (0: none). */
+export type Rating = { gl: number; rd: number; place: number };
 export interface MatchRound {
   won: number; // 0 or 1, -1 for nobody
   sec: number;
@@ -89,7 +91,10 @@ export function fromRecord(m: Match, who: { id: string; name: string; c: string;
   // One entry: the last placement game, so what the player got first. None, though the match counted: before that
   const league = (l?: [number, string, number, number?, number?][]): MatchPlayer["league"] => {
     const after = l?.at(-1);
-    if (after?.[0]) return { was: l!.length > 1 ? l![0][0] : 0, tr: after[0], rank: after[1], place: after[2] };
+    const rating = (x?: [number, string, number, number?, number?]): Rating | null => (x && x[3]! > 0 ? { gl: x[3]!, rd: x[4] ?? 0, place: Math.max(0, x[2]) } : null);
+    const now = rating(after);
+    const before = l && l.length > 1 ? l[0] : undefined;
+    if (after?.[0]) return { was: before?.[0] ?? 0, tr: after[0], rank: after[1], place: after[2], ...(now ? { more: [rating(before), now] } : {}) };
     return l && m.tr ? null : undefined;
   };
   return {

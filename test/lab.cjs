@@ -146,7 +146,7 @@ function players() {
         const foe = { id: `f0e0000000000000000000${String(i % 5).padStart(2, "0")}`, username: `rival_${i % 5}` };
         if (i === 13) Object.assign(foe, { id: "5e9d4eec530bc13f9fdcd2c0", username: "old_name" }); // 5han on the ladder, renamed since
         const side = (who, wins, k) => ({ ...who, wins, stats: { apm: 40 * k + i, pps: 1.6 * k, vsscore: 85 * k + i } });
-        const at = (tr, rank) => ({ glicko: 1500, rd: 80, tr, rank, placement: tr > 0 ? 9120 : null });
+        const at = (tr, rank) => ({ glicko: tr > 0 ? 1500 + tr / 10 : 1500, rd: 80, tr, rank, placement: tr > 0 ? 9120 : null });
         // Round by round; the newest match has none, as in what was collected before they were noted
         const [a, b] = [side({ id, username }, won ? 5 : i % 5, 1), side(foe, won ? i % 5 : 5, 1.1)];
         const rounds = Array.from({ length: a.wins + b.wins }, (_, k) => {

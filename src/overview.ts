@@ -55,6 +55,28 @@ function player(p: MatchPlayer, i: number, link: boolean, won = false): string {
     <div class="mt-stand num">${standing(p)}</div></div>`;
 }
 
+/** What the match did to their ratings, as on TETR.IO's own page of it. RD is only how sure the rating is: neither good nor bad. */
+function moves(who: MatchPlayer[]): string {
+  if (!who.some((p) => p.league?.more)) return "";
+  type Line = { was: number | null; is: number } | null;
+  const lines: [label: string, d: number, better: 1 | -1 | 0, get: (g: NonNullable<MatchPlayer["league"]>) => Line | undefined][] = [
+    ["TR", 1, 1, (g) => ({ was: g.was || null, is: g.tr })],
+    ["Glicko", 0, 1, (g) => g.more && { was: g.more[0]?.gl ?? null, is: g.more[1].gl }],
+    ["RD", 1, 0, (g) => g.more && { was: g.more[0]?.rd ?? null, is: g.more[1].rd }],
+    ["순위", 0, -1, (g) => (g.more?.[1].place ? { was: g.more[0]?.place || null, is: g.more[1].place } : null)]
+  ];
+  const text = (v: number, d: number) => v.toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d });
+  const side = (p: MatchPlayer, [, d, better, get]: (typeof lines)[number]) => {
+    const x = p.league ? get(p.league) : null;
+    if (!x) return `<span class="mt-move"><b>—</b></span>`;
+    const by = x.was == null ? null : Number((x.is - x.was).toFixed(d));
+    const size = by == null ? "" : text(Math.abs(by), d);
+    const change = by == null ? text(x.is, d) : !by ? "±0" : better < 0 ? `${by < 0 ? "▲" : "▼"}${size}` : `${by > 0 ? "+" : "−"}${size}`;
+    return `<span class="mt-move"><b class="${by && better ? (by * better > 0 ? "up" : "down") : ""}">${change}</b><small>${x.was == null ? "처음 받은 값" : by ? `${text(x.was, d)} → ${text(x.is, d)}` : text(x.is, d)}</small></span>`;
+  };
+  return `<div class="mt-moves num"><div class="mt-h"><b>레이팅 변동</b></div>${lines.map((l) => `<div class="mt-stat">${side(who[0], l)}<span class="mt-label">${l[0]}</span>${side(who[1], l)}</div>`).join("")}</div>`;
+}
+
 const STATS: [label: string, d: number, get: (v: Three) => number][] = [
   ["APM", 1, (v) => v[0]],
   ["PPS", 2, (v) => v[1]],
@@ -121,7 +143,7 @@ export function overviewHtml(m: MatchInfo, { link, plays }: OverviewOptions): st
       ${three(0)}<span class="mt-mid"><b>${count[0]} : ${count[1]}</b><small>${clock(r.sec)[0]}</small></span>${three(1)}</${tag}>`;
   });
   return `<section class="mt-top">${head}<div class="mt-vs">${player(a, 0, link, a.wins > b.wins)}${score}${player(b, 1, link, b.wins > a.wins)}</div></section>
-    <section class="mt-stats">${stats}<p class="mt-note" hidden>작은 숫자는 지금 리그 평균</p></section>
+    <section class="mt-stats">${stats}<p class="mt-note" hidden>작은 숫자는 지금 리그 평균</p>${moves(who)}</section>
     <section class="mt-rounds">${
       rounds?.length
         ? `<div class="mt-h"><b>라운드</b><small>${long(total)}${plays ? " · 누르면 거기부터 봐요" : ""}</small></div>

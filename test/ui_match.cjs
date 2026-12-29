@@ -21,6 +21,8 @@ const kept = JSON.parse(fs.readFileSync(path.join(__dirname, "../archive/index.j
     check((await texts(p, ".mt-mid b")).pop() === "1 : 5", "the rounds add up to another score");
     const stand = (await texts(p, ".mt-stand")).join(" ");
     check(/A\+\s*13,010 TR\s*\+30\.0\s*9,120위/.test(stand.replace(/\s+/g, " ")) && /−20\.0/.test(stand), `TR and what changed: ${stand}`);
+    const moved = (await p.innerText(".mt-moves")).replace(/\s+/g, " ");
+    check(/TR \+30\.0 12,980\.4 → 13,010\.4 /.test(moved.replace(/^(.*?변동) (\+30\.0) (.*?) TR/, "$1 TR $2 $3")) && /\+3 2,798 → 2,801/.test(moved) && /−2 /.test(moved) && /RD/.test(moved), `ratings: ${moved}`);
     check((await texts(p, ".mt-act .btn")).join() === "▶ 테트리오에서 보기,여기서 보기,보관,비교", `buttons: ${await texts(p, ".mt-act .btn")}`);
     await lab.shot(p, "listed");
     // It cannot be kept without the file, and says so
