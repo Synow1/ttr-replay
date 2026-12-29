@@ -18,6 +18,7 @@ permissions:
   contents: write # the archive step commits new replays
   pages: write
   id-token: write
+  actions: read # to see whether the upload is listed
 
 jobs:
   # Not in the group below: a run that has nothing to do must not take the place of a push that waits there
@@ -54,7 +55,7 @@ jobs:
     timeout-minutes: 75
     environment:
       name: github-pages
-      url: ${{ steps.deploy.outputs.page_url }}
+      url: ${{ steps.first.outputs.page_url || steps.again.outputs.page_url }}
     steps:
       # The newest commit, not the one that asked for this run: it may have waited while another run added to the archive
       - uses: actions/checkout@v7
@@ -120,7 +121,24 @@ jobs:
       - uses: actions/upload-pages-artifact@v5
         with:
           path: dist
-      - id: deploy
+      # GitHub sometimes lists an upload only after a while, and deploy-pages gives up at once
+      - name: Wait for the upload to be listed
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for i in $(seq 1 40); do
+            n=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?name=github-pages" --jq .total_count || echo 0)
+            if [ "$n" -gt 0 ]; then echo "listed after $i"; sleep 3; exit 0; fi
+            sleep 3
+          done
+      - id: first
+        uses: actions/deploy-pages@v5
+        continue-on-error: true
+      - if: steps.first.outcome == 'failure'
+        run: sleep 45
+      - id: again
+        if: steps.first.outcome == 'failure'
         uses: actions/deploy-pages@v5
       # GitHub emails the owner when a scheduled run fails, so broken collecting does not go unnoticed
       - name: Report collection problems
