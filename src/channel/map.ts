@@ -134,9 +134,12 @@ export class LadderMap {
     for (let i = 0; i < l.size; i++) {
       let c = colors.get(l.r[i]);
       if (!c) colors.set(l.r[i], (c = rgb(l.r[i] === "z" ? UNRANKED : getRankStyle(l.r[i]).fg)));
+      // The best stand out, less and less down to the 10,000th: a step anywhere would look like a line in the picture
+      const best = clamp(1 - Math.log((i + 1) / 30) / Math.log(10000 / 30), 0, 1);
+      big[i] = best * 1.5;
       // Thousands of white points would wash out the rank colours, so only the best shine
-      col.set(l.r[i] === "z" && i >= 1000 ? c.map((x) => x * 0.38) : c, i * 3);
-      big[i] = i < 100 ? 1.5 : i < 1000 ? 0.5 : 0;
+      const shine = l.r[i] === "z" ? 0.38 + 0.62 * Math.min(1, best * 1.6) ** 1.5 : 1;
+      col.set(c.map((x) => x * shine), i * 3);
       z[i] = l.tr[i] / 25000;
     }
     const attr = (name: string, data: Float32Array, n: number) => {
