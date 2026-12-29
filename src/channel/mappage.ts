@@ -45,7 +45,7 @@ export async function mapPage(el: HTMLElement, query: URLSearchParams, alive: ()
       const r = g === "?" ? "z" : g.toLowerCase();
       return `<button data-g="${i}" style="--c:${g === "?" ? UNRANKED : getRankStyle(r).fg}" aria-pressed="false" aria-label="${esc(g)}">${rankBadge(r)}</button>`;
     }).join("")}</div>
-    <div class="map-card" hidden></div><p class="map-hint">${matchMedia("(hover: hover)").matches ? "휠로 확대" : "벌려서 확대"}, 점을 눌러서 보기<br />주황색 축 이름을 누르면 바꿀 수 있어요</p></div>`;
+    <div class="map-tip" hidden></div><div class="map-card" hidden></div><p class="map-hint">${matchMedia("(hover: hover)").matches ? "휠로 확대, 점에 올리면 누군지 보여요" : "벌려서 확대, 점을 눌러서 보기"}<br />주황색 축 이름을 누르면 바꿀 수 있어요</p></div>`;
   // Enter may come before the players do; it then counts once they are there
   let sent = false;
   let search = () => void (sent = true);
@@ -238,7 +238,24 @@ export async function mapPage(el: HTMLElement, query: URLSearchParams, alive: ()
     down.set(e.pointerId, spot(e));
     trail = [];
   });
+  // A mouse only has to pass over a point to read who it is
+  const tip = el.querySelector<HTMLElement>(".map-tip")!;
+  let over = -1;
+  const peek = (i: number) => {
+    if (i === over) return;
+    over = i;
+    tip.hidden = i < 0;
+    ink.style.cursor = i < 0 ? "" : "pointer";
+    if (i < 0) return;
+    const row = rowNumbers(l, i);
+    tip.innerHTML = `<b>${rankBadge(l.r[i])}${flag(l.c[i])}${esc(l.u[i])}</b><small>${num(l.tr[i])} TR</small><small>${(["a", "p", "vs"] as const).map((k) => `${showStat(k, stat(row, k))} ${STATS[k].label}`).join(" · ")}</small>`;
+    const [x, y] = map.at(i);
+    const w = tip.offsetWidth;
+    tip.style.translate = `${clamp(x - w / 2, 8, ink.clientWidth - w - 8)}px ${y - tip.offsetHeight - 14 < 8 ? y + 16 : y - tip.offsetHeight - 14}px`;
+  };
+  ink.addEventListener("pointerleave", () => peek(-1));
   ink.addEventListener("pointermove", (e) => {
+    if (e.pointerType === "mouse") peek(down.size ? -1 : map.nearest(...spot(e), 14));
     if (!down.has(e.pointerId)) return;
     const [x, y, wide] = hand();
     down.set(e.pointerId, spot(e));
@@ -280,6 +297,7 @@ export async function mapPage(el: HTMLElement, query: URLSearchParams, alive: ()
   ink.addEventListener("pointercancel", up);
   ink.addEventListener("wheel", (e) => {
     e.preventDefault();
+    peek(-1);
     map.ease(clamp(Math.exp((-e.deltaY * (e.deltaMode ? 30 : 1)) / (e.ctrlKey ? 100 : 400)), 0.5, 2), ...spot(e));
   }, { passive: false });
 

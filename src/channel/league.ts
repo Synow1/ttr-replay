@@ -47,4 +47,10 @@ export async function leaguePage(el: HTMLElement, page: Page) {
     <p class="note end-note">랭크 있는 유저 ${num(total)}명 · ${esc(showable(l.at))} 기준</p>`;
   columns(el.querySelector(".dist")!, "TR 분포", "색은 랭크, 눌러서 보기", bins, ["0", "5,000", "10,000", "15,000", "20,000", "25,000"]);
   countries(el.querySelector(".nations")!);
+  // A rank under the mouse shows where it sits in the spread
+  const cols = [...el.querySelectorAll<HTMLElement>(".cols button")];
+  const point = (r?: string) => cols.forEach((b, i) => b.classList.toggle("dim", !!r && rankAt((i + 0.5) * step) !== r));
+  const table = el.querySelector("tbody")!;
+  table.addEventListener("pointerover", (e) => e.pointerType === "mouse" && point(ranks[[...table.rows].indexOf((e.target as Element).closest("tr")!)]?.[0]));
+  table.addEventListener("pointerleave", () => point());
 }

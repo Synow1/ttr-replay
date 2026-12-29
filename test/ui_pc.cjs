@@ -1,4 +1,5 @@
 // On a computer: node test/ui_pc.cjs   (after npm run build, with dist/data)
+const kept = JSON.parse(require("fs").readFileSync(require("path").join(__dirname, "../archive/index.json"))).replays.find((r) => r.m === "league");
 (async () => {
   const lab = await require("./lab.cjs")("ui_pc");
   const { check } = lab;
@@ -67,6 +68,60 @@
     await tab.waitForURL(/tetr\.io/);
     check(tab.url() === `https://tetr.io/#R:${id}`, `desktop: Ctrl leads to ${tab.url()}`);
   };
-  await Promise.all(Object.entries({ menu, widths, desktop }).map(([n, f]) => f().catch((e) => check(false, `${n}: ${e.message.split("\n").slice(0, 3).join(" ")}`))));
-  await lab.done("menu, tables, search, widths, Desktop");
+  // Windows has no flags of its own: there, and only there, they come as pictures
+  const flags = async () => {
+    const letters = (c) => c.addInitScript(() => {
+      const draw = CanvasRenderingContext2D.prototype.fillText;
+      CanvasRenderingContext2D.prototype.fillText = function (t, ...at) {
+        draw.call(this, t === "🇰🇷" ? "KR" : t, ...at);
+      };
+    });
+    for (const [what, before, want] of [["Windows", letters, "loaded"], ["elsewhere", undefined, ""]])
+      for (const page of ["#/lb/league", `watch.html?play=0#R:${kept.id}`]) {
+        const { page: p, context } = await lab.open(undefined, { size: [1440, 900], before });
+        await p.goto(lab.base + page);
+        await p.waitForSelector(page[0] === "#" ? ".cells .flag" : ".in-flag, #matchTitle:not(:empty)");
+        await p.waitForTimeout(1200);
+        const got = await p.evaluate(() => [...document.fonts].filter((f) => /1F1E6/i.test(f.unicodeRange)).map((f) => f.status).join());
+        check(got === want, `flags ${what}, ${page}: ${got || "none"}`);
+        await context.close();
+      }
+  };
+
+  // Resting on a point tells who it is; a rank under the mouse stands out in the spread
+  const mouse = async () => {
+    const { page: p } = await lab.open("map", { size: [1440, 900] });
+    await p.waitForTimeout(2000);
+    const found = async () => {
+      for (let y = 140; y < 600; y += 8) for (let x = 1330; x < 1370; x += 6) {
+        await p.mouse.move(x, y);
+        if (await p.isVisible(".map-tip")) return true;
+      }
+    };
+    check(await found(), "map: nobody under the mouse");
+    const says = await p.innerText(".map-tip");
+    check(/ TR/.test(says) && /[1-9][\d.]* APM · [\d.]+ PPS · [\d.]+ VS/.test(says), `map: ${says}`);
+    await p.mouse.move(400, 300);
+    check(!(await p.isVisible(".map-tip")), "map: the name stays when the mouse has gone on");
+    await p.goto(`${lab.base}#/league`);
+    await p.hover("tbody tr:nth-child(4)");
+    const dim = await p.locator(".cols .dim").count();
+    check(dim > 40 && dim < 50, `league: ${dim} columns stand back`);
+  };
+
+  // A link pasted anywhere in the viewer opens
+  const pasted = async () => {
+    const { page: p } = await lab.open(undefined, { size: [1440, 900] });
+    await p.goto(`${lab.base}watch.html`);
+    await p.waitForSelector("#modalLoad:not(.hidden)");
+    await p.evaluate((id) => {
+      const d = new DataTransfer();
+      d.setData("text", `https://tetr.io/#R:${id}`);
+      document.body.dispatchEvent(new ClipboardEvent("paste", { clipboardData: d, bubbles: true, cancelable: true }));
+    }, kept.id);
+    await p.waitForSelector("#modalOverview:not(.hidden) #btnOverviewPlay:enabled", { timeout: 8000 }).catch(() => check(false, "a pasted link does not open"));
+    check((await p.getAttribute("#btnOverviewOfficial", "href")) === `tetrio:///R:${kept.id}`, "a pasted link opens something else");
+  };
+  await Promise.all(Object.entries({ menu, widths, desktop, flags, mouse, pasted }).map(([n, f]) => f().catch((e) => check(false, `${n}: ${e.message.split("\n").slice(0, 3).join(" ")}`))));
+  await lab.done("menu, tables, search, widths, Desktop, flags, mouse, pasting");
 })();

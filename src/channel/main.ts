@@ -1,3 +1,4 @@
+import "../flags";
 import { APP } from "../app";
 import { noPicture } from "../identicon";
 import { getAvatarUrl, markRankIconReady } from "../directory";

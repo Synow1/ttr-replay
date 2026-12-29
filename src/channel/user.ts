@@ -9,7 +9,7 @@ import {
   type AchMeta, type Field, type Found, type Home, type Ladder, type Numbers, type Piece, type RecordMode, type Stat
 } from "./data";
 import {
-  achValue, ago, among, avatar, bigResult, CATEGORIES, countryName, day, duration, firstText, flag, MEDALS, minutes, MODE_NAME, mods, newsText, num, outcome, record, placeMark, placeTag, playButton, rankBadge, rankEdges, recordShare, replayLink, result, short, showStat, skeleton, tier, topText
+  achValue, ago, among, avatar, bigResult, CATEGORIES, countryName, day, duration, exact, firstText, flag, MEDALS, minutes, MODE_NAME, mods, newsText, num, outcome, record, placeMark, placeTag, playButton, rankBadge, rankEdges, recordShare, replayLink, result, short, showStat, skeleton, tier, topText
 } from "./format";
 import { everyone, find, ladderRow, near } from "./find";
 import { matchHref } from "./matchpage";
@@ -658,7 +658,7 @@ function matchRow(m: Match, p: Profile, name: string): string {
   const line = (a: number[], b: number[]) => show.map((f, i) => `<b class="${a[i] > b[i] ? "more" : ""}">${f(a[i])}</b>`).join("");
   // Someone left: the end was not played out
   const dq = m.res.startsWith("dq") && how !== "none";
-  const inner = `<i class="wl ${{ win: "w", loss: "l", none: "" }[how]} ${dq ? "dq" : ""}">${dq ? "<small>몰수</small>" : ""}${{ win: "승리", loss: "패배", none: "무효" }[how]}<small>${ago(m.t).replace(/^20(?=\d\d\.)/, "")}</small></i><span class="who">${side(0, name, m.me[0], m.op[0])}${side(1, foe, m.op[0], m.me[0])}
+  const inner = `<i class="wl ${{ win: "w", loss: "l", none: "" }[how]} ${dq ? "dq" : ""}">${dq ? "<small>몰수</small>" : ""}${{ win: "승리", loss: "패배", none: "무효" }[how]}<small ${exact(m.t)}>${ago(m.t).replace(/^20(?=\d\d\.)/, "")}</small></i><span class="who">${side(0, name, m.me[0], m.op[0])}${side(1, foe, m.op[0], m.me[0])}
     ${dq && !m.me[1] && !m.op[1] ? `<small>${how === "win" ? "상대가" : "먼저"} 나가서 끝난 경기</small>` : `<small class="duo"><i>APM</i><i>PPS</i><i>VS</i><i>APP</i>${line(mine, theirs)}${line(theirs, mine)}</small>`}</span><span class="play ${l ? "" : "off"}">${l ? "▶" : "만료"}</span>`;
   // How it went is known even once the replay is gone
   const href = l && !l.href.startsWith("#") ? l.href : matchHref(m, { id: p.id, name, c: p.c, av: p.av });
@@ -722,7 +722,7 @@ async function lately(box: HTMLElement, x: Ctx) {
   if (!runs?.length || !box.isConnected) return;
   const best = Math.min(...runs.map((r) => r.v));
   const line = (r: Run) => {
-    const inner = `<span class="who"><b class="${r.v === best ? "top-run" : ""}">${duration(r.v)}초</b><small>${ago(r.t)} · ${r.p.toFixed(2)} PPS · 피네스 ${r.f}%</small></span><span class="play ${r.r ? "" : "off"}">${r.r ? "▶" : "만료"}</span>`;
+    const inner = `<span class="who"><b class="${r.v === best ? "top-run" : ""}">${duration(r.v)}초</b><small ${exact(r.t)}>${ago(r.t)} · ${r.p.toFixed(2)} PPS · 피네스 ${r.f}%</small></span><span class="play ${r.r ? "" : "off"}">${r.r ? "▶" : "만료"}</span>`;
     const l = replayLink("40l", r.r);
     return `<li class="match">${l ? `<a href="${l.href}" aria-label="${duration(r.v)}초 리플레이">${inner}</a>` : `<div>${inner}</div>`}</li>`;
   };

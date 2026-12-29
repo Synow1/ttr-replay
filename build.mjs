@@ -102,6 +102,7 @@ const font = path.join(root, "node_modules/pretendard/dist/web/variable");
 fs.mkdirSync(path.join(dist, "font"), { recursive: true });
 fs.cpSync(path.join(font, "woff2-dynamic-subset"), path.join(dist, "font/woff2-dynamic-subset"), { recursive: true });
 fs.copyFileSync(path.join(font, "pretendardvariable-dynamic-subset.css"), path.join(dist, "font/pretendard.css"));
+fs.copyFileSync(path.join(root, "node_modules/country-flag-emoji-polyfill/dist/TwemojiCountryFlags.woff2"), path.join(dist, "font/flags.woff2"));
 
 fs.copyFileSync(path.join(root, "assets/icon-192.png"), path.join(dist, "icon-192.png"));
 

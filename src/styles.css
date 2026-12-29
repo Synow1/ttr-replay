@@ -798,6 +798,52 @@ select {
   outline-offset: -2px;
 }
 
+/* A computer has the room: names and buttons one hits without aiming */
+@media (min-width: 1200px) and (min-height: 700px) and (pointer: fine) {
+  .dock {
+    padding: 0 20px 10px;
+  }
+  .round-pill {
+    font-size: 17px;
+    min-width: 32px;
+    height: 32px;
+  }
+  .round-pill:hover {
+    color: #fff;
+  }
+  .time-readout {
+    font-size: 25px;
+  }
+  .text-btn {
+    font-size: 15px;
+  }
+  .icon-btn,
+  .speed-list button {
+    font-size: 17px;
+    min-width: 44px;
+    height: 44px;
+  }
+  .icon-btn svg {
+    width: 21px;
+    height: 21px;
+  }
+  .transport button {
+    width: 50px;
+    height: 46px;
+  }
+  .transport svg {
+    width: 25px;
+    height: 25px;
+  }
+  .transport .play {
+    width: 58px;
+  }
+  .transport .play svg {
+    width: 32px;
+    height: 32px;
+  }
+}
+
 /* The pill needs room beside the title; elsewhere the score sits in the title itself */
 @media (min-width: 1100px) and (min-height: 501px) {
   .match-title .s {

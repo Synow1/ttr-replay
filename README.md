@@ -17,7 +17,7 @@
 
 `ch.tetr.io/api`는 다른 사이트의 브라우저 요청을 막으므로 `scripts/sync_channel.mjs`가 GitHub Actions에서 1초에 하나씩 받아 `data/`에 저장하고 같이 배포한다. 순위표·소식은 6시간, 리그 전체·업적은 하루마다, `?` 유저 찾기는 일주일마다, 프로필은 오래된 것부터 갱신한다. `data/`는 커밋하지 않고 Actions 캐시로 이어 쓴다.
 
-프로필 사진·배너·배지는 tetr.io에서 바로 불러온다. 안 불러와지면 자리를 비운다. 글꼴은 [Pretendard](https://github.com/orioncactus/pretendard)(SIL OFL 1.1).
+프로필 사진·배너·배지는 tetr.io에서 바로 불러온다. 안 불러와지면 자리를 비운다. 글꼴은 [Pretendard](https://github.com/orioncactus/pretendard)(SIL OFL 1.1). 국기 이모지를 안 그리는 윈도우에서는 [Twemoji](https://github.com/twitter/twemoji) 국기 그림(CC BY 4.0, [country-flag-emoji-polyfill](https://github.com/talkjs/country-flag-emoji-polyfill)의 글꼴 파일)을 쓴다.
 
 리플레이 뷰어는 `watch.html`이다. 리플레이 주소(`…/ttr-replay/#R:<id>`, `watch.html#R:<id>`)로 들어오면 경기 화면이 먼저 뜨고, 거기서 뷰어로 넘어간다.
 

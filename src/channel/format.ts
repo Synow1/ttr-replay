@@ -63,6 +63,8 @@ export function ago(ts: string): string {
   if (s < 86400 * 30) return `${Math.round(s / 86400)}일 전`;
   return day(ts);
 }
+/** The exact time, for a mouse that rests on "3일 전". */
+export const exact = (ts: string) => `title="${new Date(ts).toLocaleString("ko-KR", { dateStyle: "long", timeStyle: "short" })}"`;
 export function day(ts: string | number): string {
   const d = new Date(ts);
   return `${d.getFullYear()}.${d.getMonth() + 1}.${d.getDate()}`;
@@ -258,6 +260,6 @@ export function newsText([type, ts, d]: [string, string, any], own = false): str
     }
   })();
   const who = !own && d.username ? `<b>${esc(d.username)}</b>` : "";
-  const text = `<span>${who ? `${who}<small>${what} · ${ago(ts)}</small>` : `<b>${what}</b><small>${ago(ts)}</small>`}</span><span class="val">${value && `<b>${value}</b>`}</span>`;
+  const text = `<span>${who ? `${who}<small ${exact(ts)}>${what} · ${ago(ts)}</small>` : `<b>${what}</b><small ${exact(ts)}>${ago(ts)}</small>`}</span><span class="val">${value && `<b>${value}</b>`}</span>`;
   return `<li>${who ? `<a class="what" href="#/u/${encodeURIComponent(d.username)}">${text}</a>` : `<div class="what">${text}</div>`}${play}</li>`;
 }

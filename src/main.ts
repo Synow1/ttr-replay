@@ -1,3 +1,4 @@
+import "./flags";
 import { APP } from "./app";
 import { archivedReplayText, loadArchive, type ArchivedReplay } from "./archive";
 import { analyzeRound, type Highlight } from "./analysis";
@@ -2295,6 +2296,7 @@ class ReplayViewerApp {
       dropzone.classList.remove("dragover");
       const file = e.dataTransfer?.files?.[0];
       if (file) this.loadFromFile(file);
+      else open(e.dataTransfer?.getData("text") ?? "");
     };
     dropzone.addEventListener("dragover", (e) => {
       e.preventDefault();
@@ -2302,8 +2304,19 @@ class ReplayViewerApp {
     });
     dropzone.addEventListener("dragleave", () => dropzone.classList.remove("dragover"));
     dropzone.addEventListener("drop", handleDrop);
-    this.stageEl.addEventListener("dragover", (e) => e.preventDefault());
-    this.stageEl.addEventListener("drop", handleDrop);
+    // Anywhere else too: a browser would leave the page for a file that misses the box
+    const elsewhere = (e: DragEvent) => !e.defaultPrevented && !(e.target as Element).closest?.("input, textarea");
+    window.addEventListener("dragover", (e) => elsewhere(e) && e.preventDefault());
+    window.addEventListener("drop", (e) => elsewhere(e) && handleDrop(e));
+    const open = (text: string) => {
+      const id = extractReplayId(text.trim());
+      if (id) void this.loadFromId(id);
+      return !!id;
+    };
+    window.addEventListener("paste", (e) => {
+      if ((e.target as Element).closest?.("input, textarea")) return;
+      if (open(e.clipboardData?.getData("text") ?? "")) e.preventDefault();
+    });
 
     // Settings bindings
     const updateSettings = (patch: Partial<RenderSettings>) => this.#set(patch);
