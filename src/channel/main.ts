@@ -208,8 +208,13 @@ function go(under = top?.n ?? 0) {
 /** Draws a page anew, the way it was left. */
 async function open(n: number, { under, hash, y, state }: Left) {
   const alive = () => top === me;
-  const redraw = () => void (alive() && open(n, { under, hash, y: me.y, state: me.page.state }));
-  const me: Shown = { n, under, hash, el: document.createElement("div"), y, settling: y > 0, ready: false, failed: false, page: { alive, state, redraw } };
+  const redraw = () => void (alive() && open(n, { under, hash: me.hash, y: me.y, state: me.page.state }));
+  const moved = (to: string) => {
+    if (!alive() || to === me.hash) return;
+    history.replaceState(history.state, "", to);
+    mark((me.hash = to));
+  };
+  const me: Shown = { n, under, hash, el: document.createElement("div"), y, settling: y > 0, ready: false, failed: false, page: { alive, state, moved, redraw } };
   const who = nameIn(hash) || (top ? nameIn(top.hash) : "");
   top = me;
   shown.delete(n);

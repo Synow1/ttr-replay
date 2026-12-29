@@ -72,12 +72,12 @@ export async function homePage(el: HTMLElement, page: Page) {
   const list = starred.querySelector("div")!;
   /** What needs the ladder: the map and the favourites, as they are now. */
   const ranked = async () => {
-    const names = stars();
-    starred.hidden = !names.length;
+    starred.hidden = !stars().length;
     const got = await Promise.all([loadField(), loadKnown()]).catch(() => null);
     if (!got && !rows) failure(list, ranked);
     if (!got) return;
     const [l, known] = got;
+    const names = stars(); // under the names of today, now that the ladder is there
     await new Promise((ok) => setTimeout(ok)); // the page first, then tens of thousands of points
     if (!page.alive()) return;
     if (!map) {

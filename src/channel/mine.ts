@@ -1,6 +1,6 @@
 import { me, setMe } from "../me";
 import type { Profile } from "../shape.mjs";
-import { hasLive, loadField, loadProfile, type Field, type Found } from "./data";
+import { hasLive, loadField, loadProfile, nameNow, rowOf, type Field, type Found } from "./data";
 import { cleanName } from "./find";
 import { avatar, duration, esc, flag, num, outcome, record, placeTag, rankBadge, rankEdges, topText } from "./format";
 import type { Page } from "./page";
@@ -29,7 +29,7 @@ export function usual(runs: [time: number, ms: number][] | undefined): Usual | n
 function card(name: string, x: Found | null, f: Field | null, note: string): string {
   const p: Profile | null = x?.p ?? null;
   const sum = x && !x.missing.has("sum") && !x.failed.has("sum");
-  const i = f?.row.get(name) ?? -1;
+  const i = f ? rowOf(f, p?.id, name) : -1;
   const g = sum ? p!.league : null;
   const tr = g ? g.tr : i >= 0 ? f!.tr[i] : 0;
   const rank = g ? g.r : i >= 0 ? f!.r[i] : "z";
@@ -58,13 +58,14 @@ function card(name: string, x: Found | null, f: Field | null, note: string): str
 
 /** Draws the card, and again as more comes in. Ends when nothing more will. */
 export async function myCard(box: HTMLElement, page: Page): Promise<void> {
-  const name = me();
+  let name = me();
   if (!name) return ask(box, page);
   let x: Found | null = null;
   let f: Field | null = null;
   let note = "";
   let drawn = "";
   const draw = () => {
+    if (x && nameNow(x.p.id, name) === me()) name = me(); // it was changed since
     if (me() !== name || !page.alive() || !(x || f || note)) return;
     const now = card(name, x, f, note);
     if (now !== drawn) box.innerHTML = drawn = now;

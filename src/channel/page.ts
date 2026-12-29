@@ -9,6 +9,8 @@ export interface Page {
    * The scroll position is kept by the router.
    */
   state: Record<string, any>;
+  /** The page has another address from now on, without a new entry in the history: a player goes by another name today. */
+  moved(hash: string): void;
   /** Draws the page anew the way it is now, for another try after a failure. */
   redraw(): void;
   /**

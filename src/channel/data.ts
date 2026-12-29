@@ -1,5 +1,6 @@
 import { getChProxyUrl, liveTurn } from "../directory";
 import { loadLocal, saveLocal } from "../localstore";
+import { me, setMe } from "../me";
 import { ask } from "../net";
 import { fillDays, kday, matches, run, SHAPE, shapeProfile, type DayRow, type Match, type News, type Profile, type Run } from "../shape.mjs";
 
@@ -236,8 +237,32 @@ export function loadField(): Promise<Field> {
       id: (i: number) => (at[i] < 0 ? h!.id(~at[i]) : l.id(at[i]))
     };
   });
-  field.catch(() => (field = null));
+  field.then((f) => followNames((there = f)), () => (field = null));
   return field;
+}
+
+let there: Field | null = null;
+let called: { of: Field; by: Map<string, string> } | null = null;
+/** What a player is called now, as far as is known here: TETR.IO lists a match under the names of that day. */
+export function nameNow(id: string | undefined, then: string): string {
+  if (!id) return then;
+  if (there && called?.of !== there) {
+    called = { of: there, by: new Map(there.u.map((u, i) => [there!.id(i), u])) };
+    called.by.delete("");
+  }
+  if (heard.has(id)) return heard.get(id)!;
+  const listed = called?.by.get(id); // the ids of some with "?" are not in the list
+  const seen = [...met().values()].filter((k) => k.i === id).sort((a, b) => (b.at || 0) - (a.at || 0))[0];
+  return listed && !(seen && newerThan(there!, seen)) ? listed : seen?.u ?? then;
+}
+const heard = new Map<string, string>(); // as TETR.IO itself said since the page was opened
+/** Where someone stands in the ladder, whatever they were called when it was collected; -1 for nowhere. */
+export function rowOf(f: Field, id: string | undefined, name: string): number {
+  const i = f.row.get(name) ?? -1;
+  if (!id || (i >= 0 && f.id(i) === id)) return i;
+  nameNow(id, name);
+  const listed = called?.of === f ? called.by.get(id) : undefined;
+  return listed ? f.row.get(listed)! : i >= 0 && f.id(i) ? -1 : i; // someone else had the name then
 }
 /** "12", or "≈12" for someone without an official place. */
 export const placeText = (f: Field, i: number) => `${f.r[i] === "z" ? "≈" : ""}${f.place[i].toLocaleString("en-US")}`;
@@ -503,14 +528,23 @@ export async function meetMissing(names: string[], alive: () => boolean, there: 
     const row = f.row.get(name) ?? -1;
     const m = met().get(name);
     const lately = m && Date.now() - (m.at || 0) < AGE;
+    const id = m?.i ?? keptIds()[name];
     if (nobody.has(name) || (fresh ? lately : collected.has(name) || (row >= 0 ? m || f.id(row) : lately))) continue;
     if (!alive() || !left--) return;
     try {
-      const u = m ? { _id: m.i, avatar_revision: m.av, country: m.c } : await inTurn(`users/${encodeURIComponent(name)}`);
+      const same = m && Date.now() - (m.at || 0) < 24 * 3600_000; // names and pictures change now and then
+      const u = same ? { _id: m.i, avatar_revision: m.av, country: m.c, username: name } : await inTurn(`users/${id ?? encodeURIComponent(name)}`);
       if (!u) nobody.add(name);
       if (!u) continue;
-      if (!m) meet(knownAs(name, u, null));
-      if ((row < 0 || fresh) && alive()) meet(knownAs(name, u, (await inTurn(`users/${u._id}/summaries/league`)) || {}));
+      const now: string = u.username || name;
+      heard.set(u._id, now);
+      moveName(name, now);
+      if (!same) meet(knownAs(now, u, null));
+      if ((row < 0 || fresh) && alive()) meet(knownAs(now, u, (await inTurn(`users/${u._id}/summaries/league`)) || {}));
+      if (now !== name && alive()) {
+        const known = await loadKnown();
+        there(name, known.set(name, known.get(now)!)); // the list still has the name of before
+      }
     } catch {
       // asked again the next time the list is looked at
     }
@@ -591,9 +625,22 @@ async function lookUp(name: string, old: Kept | undefined, step: Step, graphs: b
   let u: any;
   try {
     u = await api(`users/${encodeURIComponent(name)}`);
+    // TETR.IO leads from the last name to the one of today, but not from those before it, and someone else may have taken it
+    const id = keptIds()[name] ?? old?.p.id;
+    if (id && u?._id !== id) {
+      const meant = await api(`users/${id}`).catch(() => null);
+      if (meant?.username) moveName(name, meant.username);
+      u ??= meant;
+    }
   } catch (err) {
     if (!old) throw err;
     return found(old.p, false, true);
+  }
+  if (u && old && old.p.id !== u._id) old = undefined; // of the one who had the name before
+  if (u?.username) {
+    heard.set(u._id, u.username);
+    moveName(name, u.username);
+    name = u.username;
   }
   if (!u) return old ? found(old.p) : null;
   const raw = { u, s: null as any, flow: null as any, score: null as any, recent: null as any, news: null as any };
@@ -707,6 +754,61 @@ function store(key: string, v: string[]) {
     // private mode: lasts until the page closes
   }
 }
+const IDS = "ttr_ch_ids";
+/** Whose the names kept on this device are: names change, ids do not. */
+function keptIds(): Record<string, string> {
+  try {
+    return JSON.parse(localStorage.getItem(IDS) || "{}") || {};
+  } catch {
+    return {};
+  }
+}
+function keepIds(x: Record<string, string>) {
+  try {
+    localStorage.setItem(IDS, JSON.stringify(x));
+  } catch {
+    // private mode
+  }
+}
+/** Someone goes by another name now: what is kept here under the old one goes over to it. */
+function moveName(was: string, now: string) {
+  if (was === now) return;
+  for (const key of ["ttr_ch_stars", "ttr_ch_recent"]) {
+    const all = stored(key);
+    if (all.includes(was)) store(key, [...new Set(all.map((x) => (x === was ? now : x)))]);
+  }
+  if (me() === was) setMe(now);
+  const ids = keptIds();
+  if (ids[was]) {
+    ids[now] ??= ids[was];
+    delete ids[was];
+    keepIds(ids);
+  }
+  const seen = met();
+  if (seen.delete(was)) {
+    try {
+      localStorage.setItem(MET, JSON.stringify([...seen.values()]));
+    } catch {
+      // private mode
+    }
+  }
+  void lookedUp().then((all) => all.delete(was));
+}
+/** With a new ladder: the favourites, those seen lately and oneself under the names of today. */
+function followNames(f: Field) {
+  const [had, seen] = [keptIds(), met()];
+  for (const name of new Set([...stars(), ...recents(), me()])) {
+    const now = nameNow(had[name] ?? seen.get(name)?.i, name);
+    if (now !== name) moveName(name, now);
+  }
+  const ids: Record<string, string> = {};
+  for (const name of new Set([...stars(), ...recents(), me()])) {
+    const id = had[name] ?? seen.get(name)?.i ?? (f.row.has(name) ? f.id(f.row.get(name)!) : "");
+    if (id && name) ids[name] = id;
+  }
+  keepIds(ids);
+}
+
 export const stars = () => stored("ttr_ch_stars");
 export function toggleStar(name: string): boolean {
   const all = stars();

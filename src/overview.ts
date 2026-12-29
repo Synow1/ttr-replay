@@ -49,7 +49,7 @@ function standing(p: MatchPlayer): string {
 }
 
 function player(p: MatchPlayer, i: number, link: boolean, won = false): string {
-  const inside = `${picture(p)}<strong>${countryToFlag(p.c)} ${esc(p.name)}</strong>`;
+  const inside = `${picture(p)}<strong>${countryToFlag(p.c)} ${esc(p.name)}</strong>${p.then ? `<small class="mt-then">그때 닉 ${esc(p.then)}</small>` : ""}`;
   return `<div class="mt-player p${i + 1} ${won ? "won" : ""}" data-i="${i}">
     ${link && p.id !== "solo" ? `<a href="./#/u/${encodeURIComponent(p.name)}">${inside}</a>` : `<div>${inside}</div>`}
     <div class="mt-stand num">${standing(p)}</div></div>`;

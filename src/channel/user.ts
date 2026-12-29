@@ -5,7 +5,7 @@ import { recentDays, type DayRow, type Match, type Mode, type Profile, type Run 
 import { achText } from "./achtext";
 import { lineChart, radar } from "./chart";
 import {
-  addRecent, column, dayNumbers, FRESH, hasLive, loadAch, loadField, loadHome, loadDays, loadLadder, loadProfile, loadRuns, met, olderMatches, rowNumbers, showable, stars, stat, STAT_GROUPS, STATS, toggleStar, likelyTr,
+  addRecent, column, dayNumbers, FRESH, hasLive, loadAch, loadField, loadHome, loadDays, loadLadder, loadProfile, loadRuns, met, nameNow, olderMatches, rowNumbers, rowOf, showable, stars, stat, STAT_GROUPS, STATS, toggleStar, likelyTr,
   type AchMeta, type Field, type Found, type Home, type Ladder, type Numbers, type Piece, type RecordMode, type Stat
 } from "./data";
 import {
@@ -42,7 +42,7 @@ const NOBODY: Field = { at: "", size: 0, ranked: 0, u: [], c: [], r: [], tr: [],
 const pieceOf = (t: Tab): Piece => (t === "games" ? "recent" : "sum");
 
 export async function userPage(el: HTMLElement, raw: string, page: Page) {
-  const name = raw.toLowerCase();
+  let name = raw.toLowerCase();
   // The name is there at once, so it can glide over from the list that was tapped
   el.innerHTML = `<header class="hero"><div class="hero-row">${avatar(met().get(name) || {}, "xl")}<div class="hero-name"><h1>${esc(name)}</h1><small>&nbsp;</small></div></div></header>${skeleton(4)}`;
   let l: Ladder = NOBODY;
@@ -92,6 +92,12 @@ export async function userPage(el: HTMLElement, raw: string, page: Page) {
   /** Called again as more of the profile comes in; only what changed is drawn anew. */
   const draw = () => {
     const p = x?.p ?? null;
+    if (p) {
+      // An old name leads here too; from now on it is today's
+      const now = nameNow(p.id, p.u);
+      if (now !== name) page.moved(`#/u/${encodeURIComponent((name = now))}`);
+      row = rowOf(f, p.id, name);
+    }
     const holes: Piece[] = x ? [...x.missing, ...x.failed] : busy || lost ? ["sum"] : [];
     const [missing, failed] = busy ? [new Set(holes), new Set<Piece>()] : [new Set<Piece>(), new Set(holes)];
     // The profile is usually newer than the nightly ladder
@@ -212,7 +218,7 @@ export async function userPage(el: HTMLElement, raw: string, page: Page) {
   if (!page.alive() || x || row >= 0) return;
   if (lost) throw new Error(`${name} could not be fetched`);
   el.innerHTML = `<div class="empty"><b>${esc(name)}</b><p>${
-    hasLive() ? "이런 유저를 못 찾았어요. 닉네임을 확인해 주세요." : "미리 받아둔 목록에 없어요. 리그 랭크가 있는 유저는 전부 있지만, 랭크가 없으면 많이 플레이한 유저만 있어요."
+    hasLive() ? "이런 유저를 못 찾았어요. 닉네임이 틀렸거나 그사이 바뀌었을 수 있어요." : "미리 받아둔 목록에 없어요. 리그 랭크가 있는 유저는 전부 있지만, 랭크가 없으면 많이 플레이한 유저만 있어요."
   }</p><div class="actions"><a class="btn" href="#/search">다시 검색</a><a class="btn" href="https://ch.tetr.io/u/${encodeURIComponent(name)}" target="_blank" rel="noopener noreferrer">공식 사이트 ↗</a></div></div><div class="near"></div>`;
   const [all, others, known] = await everyone();
   const meant = [...new Set([...find(all, others, name, 6), ...near(all, others, name)])].slice(0, 8);
@@ -250,15 +256,16 @@ function summary(el: HTMLElement, x: Ctx) {
     const where = r === "z"
       ? x.hiddenPlace ? `예상 세계 <b class="${tier(x.hiddenPlace)}">≈${num(x.hiddenPlace)}위</b> <small>공식 순위 없음</small>` : `<small>${(g?.gp ?? 0) < 10 ? `배치 ${g?.gp ?? 0}/10` : "공식 순위 없음"}</small>`
       : "";
+    const gl = g ? g.gl : x.row >= 0 ? x.f.gl[x.row] : 0;
     league = `<section class="card"><h2>테트라 리그 ${g?.dc ? `<i class="warn">오래 쉬어서 오차 커지는 중</i>` : ""}</h2>
-      <div class="league">${rankBadge(r, true)}<div><b class="tr">${num(me.tr, g ? 1 : 0)}</b><i class="unit">TR</i>${where && `<div class="where">${where}</div>`}</div></div>
+      <div class="league">${rankBadge(r, true)}<div><b class="tr">${num(me.tr, g ? 1 : 0)}</b><i class="unit">TR</i>${gl > 0 && me.tr > 0 ? `<div class="glicko">Glicko: <b>${num(gl)}</b> ± ${Math.round(x.rd)}</div>` : ""}${where && `<div class="where">${where}</div>`}</div></div>
       ${r === "z" ? "" : spots(place, g?.sl ?? -1, p?.c ?? "", l.size && place > 0 ? (place / l.size) * 100 : 0)}
       ${r === "z" && me.gp >= 10 ? `<p class="note">랭크가 ?인 건 레이팅 오차(±${Math.round(x.rd)})가 100보다 커서예요. 몇 판 하면 다시 나와요.</p>` : nextRank(x)}
       <div class="stats">${wide.map((k) => {
         const v = stat(me, k);
         return `<div><small>${STATS[k].label}</small><b>${showStat(k, v)}</b>${among(l, k, v, x.name, r === "z")}</div>`;
       }).join("")}</div>
-      ${g ? `<p class="note">Glicko ${num(g.gl)} ± ${Math.round(g.rd)}${g.br && g.br !== "z" ? ` · 최고 랭크 ${g.br.toUpperCase()}` : ""} · ${num(g.gp)}판 ${num(g.gw)}승</p>${g.dc && r !== "z" ? `<p class="note">오차가 100을 넘으면 랭크가 ?로 숨겨져요. TR은 그대로예요.</p>` : ""}` : ""}
+      ${g ? `<p class="note">${g.br && g.br !== "z" ? `최고 랭크 ${g.br.toUpperCase()} · ` : ""}${num(g.gp)}판 ${num(g.gw)}승</p>${g.dc && r !== "z" ? `<p class="note">오차가 100을 넘으면 랭크가 ?로 숨겨져요. TR은 그대로예요.</p>` : ""}` : ""}
     </section>
     <section class="card"><div class="flow"></div></section>
     ${guess(x, me)}
@@ -528,6 +535,8 @@ function allMatches(box: HTMLElement, x: Ctx) {
   const o = older(p);
   const rows = (l: Match[]) => l.map((m) => matchRow(m, p, x.name)).join("");
   box.innerHTML = `${rows(o.list)}<li class="end"></li>`;
+  // Drawn before the ladder was there: it knows who has another name now
+  void loadField().then(() => box.querySelectorAll<HTMLElement>("[data-foe]").forEach((b) => (b.textContent = nameNow(b.dataset.foe, b.textContent!))), () => {});
   const end = box.lastElementChild as HTMLElement;
   const say = document.createElement("p");
   say.className = "note first-note";
@@ -583,14 +592,15 @@ async function games(el: HTMLElement, x: Ctx) {
   }
   const foes = new Map<string, [number, number]>();
   for (const m of done) {
-    const f = foes.get(m.o) || [0, 0];
+    const foe = nameNow(m.oi, m.o);
+    const f = foes.get(foe) || [0, 0];
     f[wins(m) ? 0 : 1]++;
-    foes.set(m.o, f);
+    foes.set(foe, f);
   }
   const often = [...foes].filter(([, [a, b]]) => a + b > 1).sort((a, b) => b[1][0] + b[1][1] - a[1][0] - a[1][1]).slice(0, 4);
   el.innerHTML = `${list.length ? `<section class="card"><h2>최근 ${list.length}경기</h2>
       <div class="stats three"><div><small>전적</small><b>${record(won, done.length - won)}</b>${done.length ? `<em>승률 ${Math.round((won / done.length) * 100)}%</em>` : ""}</div><div><small>흐름</small><b>${!streak ? "—" : `${Math.abs(streak)}${Math.abs(streak) > 1 ? "연" : ""}${streak > 0 ? "승" : "패"}`}</b></div><div><small>라운드</small><b>${list.reduce((s, m) => s + m.me[0], 0)} : ${list.reduce((s, m) => s + m.op[0], 0)}</b></div></div>
-      <div class="form">${done.slice().reverse().map((m) => `<i class="${wins(m) ? "w" : "l"}" title="${esc(m.o)} ${m.me[0]}-${m.op[0]}"></i>`).join("")}</div>${done.length > 1 ? `<div class="ends"><span>예전</span><span>최근</span></div>` : ""}
+      <div class="form">${done.slice().reverse().map((m) => `<i class="${wins(m) ? "w" : "l"}" title="${esc(nameNow(m.oi, m.o))} ${m.me[0]}-${m.op[0]}"></i>`).join("")}</div>${done.length > 1 ? `<div class="ends"><span>예전</span><span>최근</span></div>` : ""}
       ${often.length ? `<p class="note">자주 만난 상대: ${often.map(([n, [a, b]]) => `<a href="#/u/${encodeURIComponent(n)}">${esc(n)}</a> ${a}승 ${b}패`).join(" · ")}</p>` : ""}${againstBetter(done)}</section>
       <p class="note legend-line"><i class="lit">밝은 줄</i>이 ${esc(x.name)}</p>
       <ol class="rows matches"></ol>` : `<p class="note pad">최근 리그 경기가 없어요.</p>`}`;
@@ -626,6 +636,7 @@ function againstBetter(done: Match[]): string {
 
 function matchRow(m: Match, p: Profile, name: string): string {
   const how = outcome(m);
+  const foe = nameNow(m.oi, m.o);
   const l = replayLink("league", m.r);
   // Both as they stood after the match; what was collected long ago knows the other one's from before it
   const after = [0, 1].map((k) => m.x?.l[k]?.at(-1));
@@ -637,7 +648,7 @@ function matchRow(m: Match, p: Profile, name: string): string {
   const side = (k: 0 | 1, who: string, wins: number, other: number) => {
     const tr = after[k]?.[0] || (k ? m.ot?.[0] : m.tr?.[1]) || 0;
     const rank = after[k]?.[1] || (k ? m.ot?.[1] : "") || "";
-    return `<span class="side"><b>${esc(who)}</b>${tr > 0 && rank ? rankBadge(rank) : "<i></i>"}<em>${tr > 0 ? num(tr) : ""}</em>${change(k)}<strong class="${wins < other ? "less" : ""}">${wins}</strong></span>`;
+    return `<span class="side"><b ${k && m.oi ? `data-foe="${esc(m.oi)}"` : ""}>${esc(who)}</b>${tr > 0 && rank ? rankBadge(rank) : "<i></i>"}<em>${tr > 0 ? num(tr) : ""}</em>${change(k)}<strong class="${wins < other ? "less" : ""}">${wins}</strong></span>`;
   };
   const show = [(v: number) => num(v), (v: number) => v.toFixed(2), (v: number) => num(v), (v: number) => v.toFixed(3)];
   const four = ([, a, p, vs]: Match["me"]) => [a, p, vs, p ? a / p / 60 : 0]; // the last one: attack per piece
@@ -645,11 +656,11 @@ function matchRow(m: Match, p: Profile, name: string): string {
   const line = (a: number[], b: number[]) => show.map((f, i) => `<b class="${a[i] > b[i] ? "more" : ""}">${f(a[i])}</b>`).join("");
   // Someone left: the end was not played out
   const dq = m.res.startsWith("dq") && how !== "none";
-  const inner = `<i class="wl ${{ win: "w", loss: "l", none: "" }[how]} ${dq ? "dq" : ""}">${dq ? "<small>몰수</small>" : ""}${{ win: "승리", loss: "패배", none: "무효" }[how]}<small>${ago(m.t).replace(/^20(?=\d\d\.)/, "")}</small></i><span class="who">${side(0, name, m.me[0], m.op[0])}${side(1, m.o, m.op[0], m.me[0])}
+  const inner = `<i class="wl ${{ win: "w", loss: "l", none: "" }[how]} ${dq ? "dq" : ""}">${dq ? "<small>몰수</small>" : ""}${{ win: "승리", loss: "패배", none: "무효" }[how]}<small>${ago(m.t).replace(/^20(?=\d\d\.)/, "")}</small></i><span class="who">${side(0, name, m.me[0], m.op[0])}${side(1, foe, m.op[0], m.me[0])}
     ${dq && !m.me[1] && !m.op[1] ? `<small>${how === "win" ? "상대가" : "먼저"} 나가서 끝난 경기</small>` : `<small class="duo"><i>APM</i><i>PPS</i><i>VS</i><i>APP</i>${line(mine, theirs)}${line(theirs, mine)}</small>`}</span><span class="play ${l ? "" : "off"}">${l ? "▶" : "만료"}</span>`;
   // How it went is known even once the replay is gone
   const href = l && !l.href.startsWith("#") ? l.href : matchHref(m, { id: p.id, name, c: p.c, av: p.av });
-  return `<li class="match"><a href="${esc(href)}" aria-label="${esc(`${name} 대 ${m.o} 경기${l ? "" : ", 리플레이는 만료됨"}`)}">${inner}</a></li>`;
+  return `<li class="match"><a href="${esc(href)}" aria-label="${esc(`${name} 대 ${foe} 경기${l ? "" : ", 리플레이는 만료됨"}`)}">${inner}</a></li>`;
 }
 
 // ---------------------------------------------------------------- records

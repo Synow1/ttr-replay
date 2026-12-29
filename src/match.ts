@@ -1,4 +1,4 @@
-import { me } from "./me";
+import { me, myId } from "./me";
 import { numbersFor, type ParsedReplay, type PlayerNumbers } from "./replay";
 import type { Match } from "./shape.mjs";
 
@@ -8,6 +8,7 @@ export type Three = [apm: number, pps: number, vs: number];
 export interface MatchPlayer {
   id: string;
   name: string;
+  then?: string; // the name at the time, if it was another
   c: string;
   av?: number;
   wins: number;
@@ -31,7 +32,7 @@ export interface MatchInfo {
 
 /** Who is shown left and right: the person whose phone this is comes first. */
 export function slotsFor(r: ParsedReplay): [number, number] {
-  if (r.players.length === 2 && r.players[1].username.toLowerCase() === me()) return [1, 0];
+  if (r.players.length === 2 && (r.players[1].username.toLowerCase() === me() || (!!myId() && r.players[1].id === myId()))) return [1, 0];
   return [0, Math.min(1, Math.max(0, r.players.length - 1))];
 }
 

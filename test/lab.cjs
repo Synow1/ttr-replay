@@ -132,6 +132,7 @@ function players() {
     });
     const times = Array.from({ length: runs }, (_, i) => [best + ((i * 7919) % 6000) * (i === 3 ? 0 : 1), 2 + i * 5]); // [ms, hours ago]
     out[`users/${username}`] = { _id: id, username, country, role: "user", ts: ts(24 * 200), xp: 250000, avatar_revision: 7, ar: 31, gamesplayed: 70, gameswon: 41, gametime: 7200 * 9 };
+    out[`users/${id}`] = out[`users/was_${username}`] = out[`users/${username}`]; // TETR.IO finds the last name too
     out[`users/${id}/summaries`] = { league, "40l": { rank: 6910, rank_local: 500, record: solo(best, 3, 17) }, blitz: { rank: -1, rank_local: -1, record: null }, achievements: [] };
     out[`users/${id}/summaries/league`] = league;
     out[`labs/leagueflow/${id}`] = { startTime: now - 40 * 24 * HOUR, points: flow.map((tr, i) => [i * 24 * HOUR, 1, tr, tr]) };
@@ -143,6 +144,7 @@ function players() {
       entries: Array.from({ length: matches }, (_, i) => {
         const won = i % 3 !== 1;
         const foe = { id: `f0e0000000000000000000${String(i % 5).padStart(2, "0")}`, username: `rival_${i % 5}` };
+        if (i === 13) Object.assign(foe, { id: "5e9d4eec530bc13f9fdcd2c0", username: "old_name" }); // 5han on the ladder, renamed since
         const side = (who, wins, k) => ({ ...who, wins, stats: { apm: 40 * k + i, pps: 1.6 * k, vsscore: 85 * k + i } });
         const at = (tr, rank) => ({ glicko: 1500, rd: 80, tr, rank, placement: tr > 0 ? 9120 : null });
         // Round by round; the newest match has none, as in what was collected before they were noted

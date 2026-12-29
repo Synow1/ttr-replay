@@ -66,6 +66,20 @@ const kept = JSON.parse(fs.readFileSync(path.join(__dirname, "../archive/index.j
     await lab.shot(p, "placing");
   };
 
+  // Someone with another name since is listed, and led to, under today's
+  const renamed = async () => {
+    const { page: p } = await lab.open("u/veteran", { app: true, before: refuse });
+    await p.click("[data-t=games]");
+    const row = p.locator(".match a").nth(13);
+    await row.waitFor();
+    await p.waitForFunction(() => /5han/.test(document.querySelectorAll(".match a")[13].textContent), null, { timeout: 8000 }).catch(() => check(false, "the list has a name of the past"));
+    await row.click();
+    await p.waitForSelector(".mt-then");
+    const them = p.locator(".mt-player").nth(1);
+    check(/5han\s+그때 닉 old_name/.test(await them.innerText()) && /#\/u\/5han$/.test(await them.locator("a").getAttribute("href")), `renamed: ${await them.innerText()}`);
+    await lab.shot(p, "renamed");
+  };
+
   // A link: the file says it all; the viewer plays and leads back here
   const linked = async () => {
     const m = kept.find((r) => r.m === "league" && r.w !== r.l);
@@ -115,6 +129,6 @@ const kept = JSON.parse(fs.readFileSync(path.join(__dirname, "../archive/index.j
     await p.waitForSelector(".lost button").catch(() => check(false, "no way on without a connection"));
   };
 
-  await Promise.all(Object.entries({ listed, expired, placing, linked, run, lost }).map(([n, f]) => f().catch((e) => check(false, `${n}: ${e.message.split("\n").slice(0, 3).join(" ")}`))));
+  await Promise.all(Object.entries({ listed, expired, placing, renamed, linked, run, lost }).map(([n, f]) => f().catch((e) => check(false, `${n}: ${e.message.split("\n").slice(0, 3).join(" ")}`))));
   await lab.done("a match out of a list, expired, by link, a run, and lost");
 })();

@@ -66,17 +66,34 @@
     (async () => {
       // The favourites say the same as the own card, though the ladder was collected hours ago
       const { page, app } = await lab.open("", { app: true, before: (c) => c.addInitScript(() => { localStorage.ttr_ch_me = "turtle"; localStorage.ttr_ch_stars = '["turtle","vexsery"]'; }) });
-      for (const [name, id, tr, place] of [["turtle", "5e9d4eec530bc13f9fdcd2d1", 20111.4, 1234], ["vexsery", "5e9d4eec530bc13f9fdcd2d2", 20222.4, 1111]]) {
+      const ladder = JSON.parse(require("fs").readFileSync("data/ladder.json", "utf8"));
+      const idOf = (name, other) => ladder.id.substr(24 * (ladder.u.split(" ").indexOf(name) + 1 || 1e9) - 24, 24) || other; // of the first thousand
+      for (const [name, id, tr, place] of [["turtle", idOf("turtle", "5e9d4eec530bc13f9fdcd2d1"), 20111.4, 1234], ["vexsery", idOf("vexsery", "5e9d4eec530bc13f9fdcd2d2"), 20222.4, 1111]]) {
         const from = "5e9d4eec530bc13f9fdcd2c2";
         const league = { ...app.answers[`users/${from}/summaries/league`], tr, standing: place, rank: "u" };
         Object.assign(app.answers, {
-          [`users/${name}`]: { ...app.answers["users/veteran"], _id: id, username: name }, [`users/${id}/summaries/league`]: league,
+          [`users/${name}`]: { ...app.answers["users/veteran"], _id: id, username: name }, [`users/${id}`]: { ...app.answers["users/veteran"], _id: id, username: name }, [`users/${id}/summaries/league`]: league,
           [`users/${id}/summaries`]: { ...app.answers[`users/${from}/summaries`], league }, [`users/${id}/records/league/recent?limit=25`]: app.answers[`users/${from}/records/league/recent?limit=25`]
         });
       }
       lab.check(await has(page, ".me-card", "20,111"), "home: the own card is not up to date");
       lab.check(await has(page, ".starred .row:nth-child(1)", "20,111") && (await page.textContent(".starred .row:nth-child(1) .place")) === "1,234", `home: the favourites say something else than the own card: ${await page.textContent(".starred")}`);
       lab.check(await has(page, ".starred .row:nth-child(2)", "20,222"), `home: another favourite is not up to date: ${await page.textContent(".starred")}`);
+    })(),
+    // Names change: what is kept under the old one goes on under the new one
+    (async () => {
+      const { page } = await lab.open("", { app: true, before: (c) => c.addInitScript(() => {
+        if (localStorage.ttr_ch_me) return;
+        Object.assign(localStorage, { ttr_ch_me: "was_veteran", ttr_ch_stars: '["old_name","turtle"]', ttr_ch_recent: '["old_name"]', ttr_ch_ids: '{"old_name":"5e9d4eec530bc13f9fdcd2c0"}' });
+      }) });
+      const kept = () => page.evaluate(() => [localStorage.ttr_ch_me, localStorage.ttr_ch_stars, localStorage.ttr_ch_recent].join(" "));
+      lab.check(await has(page, ".me-card", "veteran") && await has(page, ".starred", "5han"), "renamed: home has the names of before");
+      await page.waitForFunction(() => localStorage.ttr_ch_me === "veteran", null, { timeout: 8000 }).catch(() => {});
+      lab.check(/^veteran \["5han","turtle"\] \["5han"\]$/.test(await kept()), `renamed: kept ${await kept()}`);
+      lab.check(!/was_/.test(await page.textContent("#main")), "renamed: own card has the old name");
+      await page.goto(lab.base + "#/u/was_veteran");
+      await page.waitForFunction(() => location.hash === "#/u/veteran" && document.querySelector("h1")?.textContent === "veteran", null, { timeout: 8000 }).catch(() => lab.check(false, "renamed: the profile keeps the old name"));
+      lab.check(await has(page, ".glicko", "Glicko"), "profile: no Glicko under the TR");
     })(),
     (async () => {
       const { page } = await lab.open("map?u=nobody_at_all", { before: as("turtle") });

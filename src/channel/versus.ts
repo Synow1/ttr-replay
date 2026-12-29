@@ -1,7 +1,7 @@
 import { duelRows, esc, type DuelRow } from "../duel";
 import { me } from "../me";
 import type { Profile } from "../shape.mjs";
-import { addRecent, loadProfile, recents, rowNumbers, stars, stat, STATS, type Found, type Ladder, type Numbers, type Stat } from "./data";
+import { addRecent, loadProfile, nameNow, recents, rowNumbers, rowOf, stars, stat, STATS, type Field, type Found, type Ladder, type Numbers, type Stat } from "./data";
 import { cleanName, everyone, find } from "./find";
 import { avatar, flag, MODE_NAME, num, outcome, rankBadge, skeleton } from "./format";
 import { failure, type Page } from "./page";
@@ -21,7 +21,8 @@ interface Side {
 }
 /** With what is known of them so far: the profile, or only their row on the ladder. */
 function side(name: string, l: Ladder, x: Found | null): Side | null {
-  const i = l.row.get(name);
+  const at = rowOf(l as Field, x?.p.id, name);
+  const i = at < 0 ? undefined : at;
   const p = x && !x.missing.has("sum") && !x.failed.has("sum") ? x.p : null;
   const g = p?.league;
   if (p && (i === undefined || (g!.gp && g!.tr > 0)))
@@ -86,6 +87,9 @@ export async function vsPage(el: HTMLElement, a: string, b: string, page: Page) 
   let drawn = "";
   const draw = () => {
     if (!page.alive()) return;
+    got.forEach((x, i) => x && (names[i] = nameNow(x.p.id, x.p.u)));
+    if (form.classList.contains("done")) inputs.forEach((x, i) => (x.value = names[i]));
+    page.moved(`#/vs/${names.map(encodeURIComponent).join("/")}`);
     const sides = names.map((n, i) => side(n, l, got[i]));
     const stuck = names.filter((_, i) => !sides[i] && !busy[i] && lost[i]);
     const gone = names.filter((_, i) => !sides[i] && !busy[i] && !lost[i]);
@@ -126,7 +130,7 @@ function table(names: string[], sides: (Side | null)[], got: (Found | null)[]): 
         return m === "40l" ? { label: MODE_NAME[m], hint: "최고 기록", low: true, d: 3, unit: "초", v: v.map((z) => (z == null ? null : z / 1000)) } : { label: MODE_NAME[m], hint: "최고 기록", v };
       })
     : [];
-  const met = (x.p?.recent || []).filter((m) => m.o === y.name).map(outcome).concat(x.p ? [] : (y.p?.recent || []).filter((m) => m.o === x.name).map((m) => TURNED[outcome(m)]));
+  const met = (x.p?.recent || []).filter((m) => nameNow(m.oi, m.o) === y.name).map(outcome).concat(x.p ? [] : (y.p?.recent || []).filter((m) => nameNow(m.oi, m.o) === x.name).map((m) => TURNED[outcome(m)]));
   const chance = w == null
     ? `<p class="note">${[x, y].some((s) => !s.tr && s.me.gp) ? "배치 중이라 예상 승률은 아직 없어요. 10판을 다 하면 나와요." : "리그 기록이 없어서 예상 승률은 없어요."}</p>`
     : `<div class="chance"><b>${share(w)}</b><span>예상 승률</span><b>${share(1 - w)}</b></div>

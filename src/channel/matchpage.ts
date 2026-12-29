@@ -11,7 +11,7 @@ import { fetchReplayById, keepReplay, LoadError, loadRecentReplays, loadRenderSe
 import { parseReplayJSON } from "../replay";
 import type { Match } from "../shape.mjs";
 import { loadBundledPack, loadSavedPack } from "../soundpack";
-import { hasLive, loadField, loadKnown, loadProfile, meetMissing, olderMatches } from "./data";
+import { hasLive, loadField, loadKnown, loadProfile, meetMissing, nameNow, olderMatches } from "./data";
 import { skeleton } from "./format";
 import { failure, type Page } from "./page";
 
@@ -45,6 +45,19 @@ async function fromList(name: string, t: string, alive: () => boolean): Promise<
   // Further back than the list of the profile goes
   if (!hit && !m && x && hasLive() && alive()) m = (await olderMatches(x.p.id, Date.parse(t) + 1, 1)).list.find((m) => m.t === t);
   return hit ?? (m ? fromRecord(m, { id: x!.p.id, name, c: x!.p.c, av: x!.p.av }) : null);
+}
+
+/** Someone renamed since is shown, and found, under today's name. */
+function rename(m: MatchInfo): boolean {
+  let any = false;
+  for (const p of m.who) {
+    const now = nameNow(p.id, p.name);
+    if (now === p.name) continue;
+    p.then ??= p.name;
+    p.name = now;
+    any = true;
+  }
+  return any;
 }
 
 let intro: MatchIntro | null = null;
@@ -82,6 +95,7 @@ export async function matchPage(el: HTMLElement, raw: string, q: URLSearchParams
   const draw = () => {
     if (!m || !page.alive()) return;
     noteStandings(m);
+    rename(m);
     // A page of one's own match has oneself on the left, unless it was opened from the other's
     const plays = !gone && PLAYABLE.has(m.mode);
     const official = !gone && (!plays || stillThere(m.t, !!file?.copy));
@@ -135,6 +149,7 @@ export async function matchPage(el: HTMLElement, raw: string, q: URLSearchParams
       Object.assign(p, { c: c || p.c, av: av ?? p.av });
       draw();
     };
+    if (rename(m!)) draw();
     for (const p of m!.who) {
       const row = f?.row.get(p.name) ?? -1;
       if (!p.c || p.av == null) put(p, p.c || (known.get(p.name)?.c ?? (row >= 0 ? f!.c[row] : "")), p.av ?? known.get(p.name)?.av);
@@ -163,6 +178,8 @@ export async function matchPage(el: HTMLElement, raw: string, q: URLSearchParams
     const whole = { ...fromReplay(r, slots.slice(0, r.players.length)), id };
     if (m) whole.who = whole.who.map((p, i) => ({ ...p, league: m!.who[i]?.league }));
     m = whole;
+    await Promise.race([loadField().catch(() => null), new Promise((ok) => setTimeout(ok, 1500))]); // who has another name now
+    if (!page.alive()) return;
     if (got.text) saveRecentReplay(recentItem(m), got.text);
     draw();
   } catch (err) {
