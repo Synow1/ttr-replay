@@ -296,6 +296,8 @@ export const STATS: Record<Stat, { label: string; hint: string; d: number; unit?
   stride: { label: "Stride", hint: "효율보다 속도로 치는 성향", d: 3 },
   infds: { label: "Inf. DS", hint: "쓰레기를 계속 파는 성향", d: 3 }
 };
+/** How exactly to write a value: the best GXE differ only in the third decimal. */
+export const digits = (k: Stat, v: number) => (k === "gx" && v >= 99.9 && v < 100 ? 3 : STATS[k].d);
 export const STAT_GROUPS: [string, Stat[]][] = [
   ["실력", ["tr", "gl", "gx", "win", "rd"]],
   ["속도·공격", ["p", "a", "vs", "app", "wapp"]],

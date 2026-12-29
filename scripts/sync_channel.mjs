@@ -3,7 +3,7 @@
 // so a run only fetches what is due, and at most PROFILE_BUDGET requests go to player profiles, oldest first.
 import fs from "fs";
 import path from "path";
-import { fillDays, kday, level, n, newsItem, recentDays, run, SHAPE, shapeProfile } from "../src/shape.mjs";
+import { fillDays, gxe, kday, level, n, newsItem, recentDays, run, SHAPE, shapeProfile } from "../src/shape.mjs";
 
 const root = path.resolve(import.meta.dirname, "..");
 const dir = path.join(root, "data");
@@ -164,7 +164,7 @@ await part("ladder", 6, async () => {
   if (list.length < 5000) throw new Error(`only ${list.length} players`);
   renamed(list.map((u) => [u._id, u.username]));
   const col = (f) => list.map(f);
-  const L = (f) => col((u) => f(u.league));
+  const L = (f) => col((u, i) => f(u.league, i < 3000 ? 1 : 0)); // the best with one digit more: within the hundred a place is told, not a share
   write("ladder.json", {
     at: now(),
     u: col((u) => u.username).join(" "),
@@ -172,11 +172,11 @@ await part("ladder", 6, async () => {
     r: L((l) => l.rank).join(" "),
     br: L((l) => l.bestrank || l.rank).join(" "),
     tr: L((l) => n(l.tr, 1)),
-    a: L((l) => n(l.apm, 1)),
+    a: L((l, more) => n(l.apm, 1 + more)),
     p: L((l) => n(l.pps, 2)),
-    vs: L((l) => n(l.vs, 1)),
-    gx: L((l) => n(l.gxe, 2)),
-    gl: L((l) => n(l.glicko)),
+    vs: L((l, more) => n(l.vs, 1 + more)),
+    gx: L((l) => gxe(l.gxe)),
+    gl: L((l, more) => n(l.glicko, more)),
     rd: L((l) => n(l.rd)),
     gp: L((l) => l.gamesplayed),
     gw: L((l) => l.gameswon),
@@ -198,7 +198,7 @@ await part("scan", 24 * 7, async () => {
       if (l?.rank !== "z" || !(l.tr > 0) || !l.pps) continue;
       seen.set(u.username, {
         i: u._id, u: u.username, c: u.country || "", br: l.bestrank || "z", tr: n(l.tr, 1), a: n(l.apm, 1), p: n(l.pps, 2), vs: n(l.vs, 1),
-        gx: n(l.gxe, 2), gl: n(l.glicko), rd: n(l.rd), gp: l.gamesplayed, gw: l.gameswon, lv: level(u.xp), ar: u.ar || 0
+        gx: gxe(l.gxe), gl: n(l.glicko), rd: n(l.rd), gp: l.gamesplayed, gw: l.gameswon, lv: level(u.xp), ar: u.ar || 0
       });
     }
   if (!seen.size) throw new Error("nobody found");
@@ -346,7 +346,7 @@ write("state.json", state);
     const { id, u, c, lv, ar, league: l } = read(`u/${name}.json`);
     all.delete(u);
     if (l.r === "z" && l.tr > 0 && l.p)
-      all.set(u, { i: id, u, c, br: l.br || "z", tr: n(l.tr, 1), a: n(l.a, 1), p: n(l.p, 2), vs: n(l.vs, 1), gx: n(l.gx, 2), gl: n(l.gl), rd: n(l.rd), gp: l.gp, gw: l.gw, lv, ar });
+      all.set(u, { i: id, u, c, br: l.br || "z", tr: n(l.tr, 1), a: n(l.a, 1), p: n(l.p, 2), vs: n(l.vs, 1), gx: gxe(l.gx), gl: n(l.gl), rd: n(l.rd), gp: l.gp, gw: l.gw, lv, ar });
   }
   const list = [...all.values()].sort((a, b) => b.tr - a.tr);
   const col = (k) => list.map((x) => x[k]);

@@ -95,7 +95,7 @@ const SORTS: Record<SortKey, { label: string; get: (p: DirectoryPlayer) => numbe
   vs: { label: "VS", get: (p) => p.vs, show: (v) => v.toFixed(1) },
   app: { label: "APP", get: (p) => derived(p).app, show: (v) => v.toFixed(3) },
   dss: { label: "DS/S", get: (p) => derived(p).dss, show: (v) => v.toFixed(3) },
-  gxe: { label: "GXE", get: (p) => p.gx || 0, show: (v) => `${v.toFixed(2)}%` },
+  gxe: { label: "GXE", get: (p) => p.gx || 0, show: (v) => `${v.toFixed(v >= 99.9 && v < 100 ? 3 : 2)}%` },
   win: { label: "승률", get: (p) => (p.gp ? ((p.gw || 0) / p.gp) * 100 : 0), show: (v) => `${v.toFixed(1)}%` },
   s40: { label: "40라인", get: (p) => p.s40?.[1] || 0, show: (v) => `${v.toFixed(2)}초`, low: true }
 };

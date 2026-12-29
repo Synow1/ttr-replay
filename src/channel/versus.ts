@@ -1,7 +1,7 @@
 import { duelRows, esc, type DuelRow } from "../duel";
 import { me } from "../me";
 import type { Profile } from "../shape.mjs";
-import { addRecent, loadProfile, nameNow, recents, rowNumbers, rowOf, stars, stat, STATS, type Field, type Found, type Ladder, type Numbers, type Stat } from "./data";
+import { addRecent, loadProfile, nameNow, recents, rowNumbers, rowOf, digits, stars, stat, STATS, type Field, type Found, type Ladder, type Numbers, type Stat } from "./data";
 import { cleanName, everyone, find } from "./find";
 import { avatar, flag, MODE_NAME, num, outcome, rankBadge, skeleton } from "./format";
 import { failure, two, type Page } from "./page";
@@ -123,7 +123,7 @@ function table(names: string[], sides: (Side | null)[], got: (Found | null)[]): 
   if (!x || !y) return `<section class="card">${heads}</section>${skeleton(5)}`;
   const w = x.tr && y.tr ? winChance(x, y) : null;
   const keys: Stat[] = ["tr", "a", "p", "vs", "app", "dss", "gx", "win", "gp", "lv", "ar"];
-  const rows: DuelRow[] = keys.map((k) => ({ label: STATS[k].label, hint: STATS[k].hint, d: STATS[k].d, unit: STATS[k].unit, flat: k === "gp", v: [value(x, k), value(y, k)] }));
+  const rows: DuelRow[] = keys.map((k) => ({ label: STATS[k].label, hint: STATS[k].hint, d: digits(k, Math.max(value(x, k) ?? 0, value(y, k) ?? 0)), unit: STATS[k].unit, flat: k === "gp", v: [value(x, k), value(y, k)] }));
   const solo: DuelRow[] = x.p && y.p
     ? (["40l", "blitz"] as const).map((m) => {
         const v = [x, y].map((s) => s.p!.modes[m]?.cur?.v ?? null);

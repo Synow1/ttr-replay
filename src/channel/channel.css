@@ -216,6 +216,10 @@ html:not(.pics) .ava { display: none; }
 .duo .more { color: var(--text); font-weight: 600; }
 .side { display: grid; grid-template-columns: minmax(0, 1fr) 22px 56px 38px 16px; align-items: center; gap: 4px; margin-left: -6px; padding: 2px 6px; border-radius: 6px; font-variant-numeric: tabular-nums; }
 .side:first-child { background: rgba(255, 236, 214, 0.13); }
+.nm { display: flex; align-items: baseline; gap: 5px; min-width: 0; }
+.nm b { min-width: 0; }
+.side .no { flex: none; font: 12.5px/1 var(--tetr); }
+.pair-heads { display: none; }
 .side em { font: 17px/1.2 var(--tetr); text-align: right; white-space: nowrap; }
 .side i { font-style: normal; font-size: 11px; white-space: nowrap; }
 .side strong { font: 21px/1.1 var(--tetr); text-align: right; }
@@ -795,9 +799,40 @@ tbody th .rank { width: 28px; height: 28px; min-width: 28px; }
   .two.list > div:last-child { position: sticky; top: 64px; }
   .match { contain-intrinsic-size: auto 78px; }
   .match > :is(a, div) { padding-block: 8px; min-height: 56px; }
-  .match .who:has(.duo) { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 28px; }
-  .match .side { grid-column: 1; }
-  .match .duo { grid-column: 2; grid-row: 1 / span 2; margin: 0; }
+  /* League matches: one table. Both players' lines share its columns, so every number stands under its name */
+  .legend-line { display: none; }
+  .pair > :is(a, div) { gap: 12px; padding: 9px 8px 9px 0; }
+  .pair::after { left: 0; right: 0; }
+  .pair .wl { width: 62px; margin: 0; }
+  .pair .wl small { font-size: 11px; }
+  .pair .who { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) 40px 66px 60px 56px repeat(4, 70px); grid-auto-rows: 28px; align-items: center; padding: 0 12px; font-variant-numeric: tabular-nums; }
+  .pair:not(.pair-heads) .who::before { content: ""; grid-area: 1 / 1 / 2 / -1; align-self: stretch; margin: 0 -12px; border-radius: 7px; background: rgba(255, 236, 214, 0.1); }
+  .pair :is(.side, .duo) { display: contents; }
+  .pair .side:first-child > *, .pair .duo b:nth-of-type(-n + 4) { grid-row: 1; }
+  .pair .side:nth-child(2) > *, .pair .duo b:nth-of-type(n + 5) { grid-row: 2; }
+  .pair .side > :nth-child(1) { grid-column: 1; }
+  .pair .side > :nth-child(2) { grid-column: 2; justify-self: center; }
+  .pair .side > :nth-child(3) { grid-column: 3; }
+  .pair .side > :nth-child(4) { grid-column: 4; text-align: right; font: 14px var(--tetr); }
+  .pair .side > :nth-child(5) { grid-column: 5; }
+  .pair .nm b { font-size: 15px; }
+  .pair .side .no { font-size: 15px; }
+  .pair .side em { font-size: 17px; }
+  .pair .side strong { font-size: 20px; }
+  .pair .duo i { display: none; }
+  .pair .duo b { padding: 0; border-radius: 0; background: none; text-align: right; font: 16px var(--tetr); color: var(--muted); }
+  .pair .duo b.more { color: var(--text); font-weight: 400; }
+  .pair .duo b:nth-of-type(4n + 1) { grid-column: 6; }
+  .pair .duo b:nth-of-type(4n + 2) { grid-column: 7; }
+  .pair .duo b:nth-of-type(4n + 3) { grid-column: 8; }
+  .pair .duo b:nth-of-type(4n) { grid-column: 9; }
+  .pair .who > small:not(.duo) { grid-area: 1 / 6 / 3 / -1; text-align: right; }
+  .pair-heads { display: flex; position: sticky; top: 45px; z-index: 2; content-visibility: visible; background: var(--bg); }
+  .pair-heads > div { min-height: 0; padding-block: 4px; }
+  .pair-heads :is(.wl, .who b) { background: none; color: var(--muted); font: 600 12.5px "Pretendard Variable", Pretendard, sans-serif; text-align: right; }
+  .pair-heads .who b:first-child { text-align: left; }
+  .pair-heads .who b:nth-child(2), .pair-heads .wl { text-align: center; }
+  .pair-heads .play { min-height: 0; }
   .ach-list, .ach-top { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 32px; }
   .found:has(> section + section) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 28px; }
   .found .head { margin-top: 12px; }
@@ -810,14 +845,18 @@ tbody th .rank { width: 28px; height: 28px; min-width: 28px; }
 }
 @media (min-width: 1000px) and (max-width: 1399px) and (min-height: 501px) {
   .cells .less1 { display: none !important; }
+  .two.list { grid-template-columns: minmax(0, 1fr); }
+  .two.list > div:last-child { position: static; order: -1; }
   .modes { grid-template-columns: 1fr 1fr; }
 }
 @media (min-width: 1000px) and (max-width: 1299px) and (min-height: 501px) {
-  .two.list { grid-template-columns: minmax(0, 1fr); }
-  .two.list > div:last-child { position: static; order: -1; }
   .home .top, .home .top:nth-child(-n + 2) { grid-column: span 3; }
   .home .top:first-child { grid-column: span 6; }
   .versus .two { grid-template-columns: 320px minmax(0, 1fr); }
+}
+@media (min-width: 1400px) and (max-width: 1699px) and (min-height: 501px) {
+  .two.list { grid-template-columns: minmax(0, 1fr) 320px; gap: 20px; }
+  .pair .who { grid-template-columns: minmax(0, 1fr) 34px 60px 54px 50px repeat(4, 58px); }
 }
 @media (min-width: 1700px) and (min-height: 501px) {
   #main, .lead > :not(canvas) { max-width: 1424px; width: auto; }

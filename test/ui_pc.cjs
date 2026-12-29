@@ -37,6 +37,7 @@ const kept = JSON.parse(require("fs").readFileSync(require("path").join(__dirnam
     // A narrow window gets the page of a phone, with its bar and nothing else in it
     await p.goto(`${lab.base}#/lb/league`);
     await p.waitForSelector(".cells .c");
+    await p.waitForTimeout(500); // the change of pages is over: nobody drags a window during it
     await p.setViewportSize({ width: 700, height: 900 });
     await p.waitForFunction(() => !document.querySelector(".cells") && document.querySelector("ol.rows .row"), null, { timeout: 4000 }).catch(() => check(false, "a narrow window keeps the table"));
     check((await p.locator(".tabbar > :visible").count()) === 5, "phone: something else in the bar");
@@ -54,6 +55,29 @@ const kept = JSON.parse(require("fs").readFileSync(require("path").join(__dirnam
         check(wide <= 0 && left >= 0, `${w} ${r || "home"}: ${wide} wider, ${left} from the menu`);
         if (w === 1300) await lab.shot(p, (r || "home").replace(/\W/g, "_"));
       }
+      await context.close();
+    }
+  };
+
+  // Matches are a table: the names of the columns and both players' numbers end at the same places
+  const matches = async () => {
+    for (const w of [1000, 1440, 1920]) {
+      const { page: p, context } = await lab.open("u/veteran", { size: [w, 900], app: true });
+      await p.click("[data-t=games]");
+      await p.waitForSelector(".pair a .duo");
+      const ends = await p.evaluate(() => {
+        const right = (l) => l.map((x) => Math.round(x.getBoundingClientRect().right)).join();
+        const row = document.querySelector(".pair a:has(.duo)");
+        const [a, b] = row.querySelectorAll(".side");
+        const n = [...row.querySelectorAll(".duo b")];
+        const part = (s, d) => right([...[...s.children].slice(2), ...d]);
+        return [right([...document.querySelectorAll(".pair-heads .who b")].slice(2)), part(a, n.slice(0, 4)), part(b, n.slice(4))];
+      });
+      check(new Set(ends).size === 1, `matches ${w}: ${ends.join(" | ")}`);
+      // Places within the hundred: as they were at the match, or today's where that was not noted (the first of the ladder)
+      await p.waitForFunction(() => !document.querySelector(".pair [data-no]"));
+      const no = await p.locator(".pair .no:not(:empty)").allInnerTexts();
+      check(no.join() === "#42,#100,#1", `matches: places ${no}`);
       await context.close();
     }
   };
@@ -122,6 +146,6 @@ const kept = JSON.parse(require("fs").readFileSync(require("path").join(__dirnam
     await p.waitForSelector("#modalOverview:not(.hidden) #btnOverviewPlay:enabled", { timeout: 8000 }).catch(() => check(false, "a pasted link does not open"));
     check((await p.getAttribute("#btnOverviewOfficial", "href")) === `tetrio:///R:${kept.id}`, "a pasted link opens something else");
   };
-  await Promise.all(Object.entries({ menu, widths, desktop, flags, mouse, pasted }).map(([n, f]) => f().catch((e) => check(false, `${n}: ${e.message.split("\n").slice(0, 3).join(" ")}`))));
+  await Promise.all(Object.entries({ menu, widths, matches, desktop, flags, mouse, pasted }).map(([n, f]) => f().catch((e) => check(false, `${n}: ${e.message.split("\n").slice(0, 3).join(" ")}`))));
   await lab.done("menu, tables, search, widths, Desktop, flags, mouse, pasting");
 })();

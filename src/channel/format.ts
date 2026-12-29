@@ -3,14 +3,14 @@ import { esc } from "../duel";
 import { DESKTOP, officialLink, officialUrl } from "../official";
 import { loadRenderSettings } from "../presets";
 import type { Match, Run } from "../shape.mjs";
-import { placeOf, topShare, STATS, type AchMeta, type Ladder, type RecordMode, type Stat } from "./data";
+import { digits, placeOf, topShare, STATS, type AchMeta, type Ladder, type RecordMode, type Stat } from "./data";
 
 export { esc };
 
 // Made once per number of decimals: toLocaleString with options is slow enough to feel in a long list
 const plain: Intl.NumberFormat[] = [];
 export const num = (v: number, d = 0) => (plain[d] ??= new Intl.NumberFormat("en-US", { minimumFractionDigits: d, maximumFractionDigits: d })).format(v);
-export const showStat = (k: Stat, v: number) => (v ? `${num(v, STATS[k].d)}${STATS[k].unit ?? ""}` : "—");
+export const showStat = (k: Stat, v: number) => (v ? `${num(v, digits(k, v))}${STATS[k].unit ?? ""}` : "—");
 
 /** TETRA CHANNEL's own colours for a place: the first violet, up to 10 gold, up to 100 silver. */
 export const tier = (place: number) => (place < 1 ? "" : place === 1 ? "pl1" : place <= 10 ? "pl10" : place <= 100 ? "pl100" : "");

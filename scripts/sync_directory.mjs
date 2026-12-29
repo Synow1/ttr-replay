@@ -1,6 +1,7 @@
 import fs from "fs";
 import path from "path";
 import zlib from "zlib";
+import { gxe } from "../src/shape.mjs";
 
 const root = path.resolve(import.meta.dirname, "..");
 const HEADERS = {
@@ -88,7 +89,7 @@ function add(id, username, country, avatar, lg, extra) {
     pps: r2(lg.pps),
     vs: r1(lg.vs),
     av: avatar || 0,
-    gx: r2(lg.gxe),
+    gx: gxe(lg.gxe),
     gl: Math.round(lg.glicko || 0),
     rd: Math.round(lg.rd || 0),
     gp: lg.gamesplayed || 0,

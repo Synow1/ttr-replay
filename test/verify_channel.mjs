@@ -3,7 +3,7 @@ import assert from "assert";
 import fs from "fs";
 import path from "path";
 import * as esbuild from "esbuild";
-import { fillDays, kday, level, run, shapeProfile } from "../src/shape.mjs";
+import { fillDays, gxe, kday, level, run, shapeProfile } from "../src/shape.mjs";
 
 const root = path.resolve(import.meta.dirname, "..");
 const s = JSON.parse(fs.readFileSync(path.join(root, "test/fixtures/summaries_5han.json"), "utf8"));
@@ -15,6 +15,10 @@ assert.equal(solo.p, Number(s["40l"].record.results.aggregatestats.pps.toFixed(2
 const climb = run(s.zenithex.best.record, "zenithex");
 assert.equal(climb.fl, s.zenithex.best.record.results.stats.zenith.floor);
 assert.ok(climb.x.length >= climb.fl - 1);
+
+// The best are thousandths of a GXE apart: enough of it is kept to tell their places
+assert.ok(gxe(99.99806946520336) > gxe(99.99766358293068) && gxe(99.9948188560846) > gxe(99.99479746105847));
+assert.equal(gxe(61.23456), 61.23);
 
 const u = { _id: "x", username: "5han", xp: 0, role: "user", supporter: false, badges: [], gamesplayed: -1, gameswon: -1, gametime: -1 };
 const start = Date.UTC(2026, 0, 1, 12);

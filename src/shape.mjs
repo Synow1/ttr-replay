@@ -4,6 +4,8 @@
 export const SHAPE = 2;
 
 export const n = (v, d = 0) => (v == null ? 0 : Number(Number(v).toFixed(d)));
+/** GXE: at the top the players are only thousandths apart, so the places need more of it there. */
+export const gxe = (v) => n(v, v > 99 ? 6 : 2);
 export const level = (xp) => Math.floor((xp / 500) ** 0.6 + xp / (5000 + Math.max(0, xp - 4e6) / 5000) + 1);
 export const newsItem = (e) => [e.type, e.ts, e.data];
 /** The day in Korea, counted from 1970: times this many milliseconds, it is nine in the morning there. */
@@ -106,7 +108,7 @@ export function shapeProfile({ u, s, flow, score, recent, news }, at) {
     ar: u.ar || 0,
     arc: u.ar_counts || {},
     league: {
-      tr: n(L.tr, 2), r: L.rank || "z", br: L.bestrank || "", a: L.apm, p: L.pps, vs: L.vs, gx: n(L.gxe, 3), gl: n(L.glicko, 1), rd: n(L.rd, 1),
+      tr: n(L.tr, 2), r: L.rank || "z", br: L.bestrank || "", a: L.apm, p: L.pps, vs: L.vs, gx: gxe(L.gxe), gl: n(L.glicko, 1), rd: n(L.rd, 1),
       gp: L.gamesplayed || 0, gw: L.gameswon || 0, s: L.standing ?? -1, sl: L.standing_local ?? -1, dc: !!L.decaying, pr: L.percentile_rank || "",
       up: L.next_rank || "", upAt: L.next_at ?? -1, down: L.prev_rank || "", downAt: L.prev_at ?? -1,
       past: Object.values(L.past || {}).map((x) => [x.season, x.placement, x.rank, n(x.tr, 1), x.apm, x.pps, x.vs])

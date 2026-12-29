@@ -18,6 +18,15 @@ const fs = require("fs");
 const os = require("os");
 const path = require("path");
 const dist = path.join(__dirname, "../dist");
+/** The first of the ladder being served. */
+const first = (() => {
+  try {
+    const l = JSON.parse(fs.readFileSync(path.join(dist, "data/ladder.json")));
+    return { id: l.id.slice(0, 24), username: l.u.split(" ")[0] };
+  } catch {
+    return null; // no data here
+  }
+})();
 const PHONE = [384, 780];
 const PC = [1280, 800];
 const TYPES = { ".js": "text/javascript", ".html": "text/html", ".json": "application/json", ".css": "text/css", ".woff2": "font/woff2", ".png": "image/png" };
@@ -145,8 +154,10 @@ function players() {
         const won = i % 3 !== 1;
         const foe = { id: `f0e0000000000000000000${String(i % 5).padStart(2, "0")}`, username: `rival_${i % 5}` };
         if (i === 13) Object.assign(foe, { id: "5e9d4eec530bc13f9fdcd2c0", username: "old_name" }); // 5han on the ladder, renamed since
+        if (i === 19 && first) Object.assign(foe, first); // on the ladder, and nothing noted of how they stood
         const side = (who, wins, k) => ({ ...who, wins, stats: { apm: 40 * k + i, pps: 1.6 * k, vsscore: 85 * k + i } });
-        const at = (tr, rank) => ({ glicko: tr > 0 ? 1500 + tr / 10 : 1500, rd: 80, tr, rank, placement: tr > 0 ? 9120 : null });
+        const at = (tr, rank, place = 9120) => ({ glicko: tr > 0 ? 1500 + tr / 10 : 1500, rd: 80, tr, rank, placement: tr > 0 ? place : null });
+        const placed = { 2: 42, 7: 100, 8: 101 }[i]; // the places of a few opponents then
         // Round by round; the newest match has none, as in what was collected before they were noted
         const [a, b] = [side({ id, username }, won ? 5 : i % 5, 1), side(foe, won ? i % 5 : 5, 1.1)];
         const rounds = Array.from({ length: a.wins + b.wins }, (_, k) => {
@@ -159,7 +170,7 @@ function players() {
         return {
           replayid: `${id.slice(-4)}1ea${String(i).padStart(5, "0")}`, stub: i > 15, ts: ts(3 + i * 20),
           results: { leaderboard: [a, b], ...(i ? { rounds } : {}) },
-          extras: { result: won ? "victory" : "defeat", league: { [id]: mine, [foe.id]: i % 5 === 4 ? [null, null] : [at(9000 + i * 400, "b+"), at(8980 + i * 400, "b+")] } }
+          extras: { result: won ? "victory" : "defeat", league: { [id]: mine, [foe.id]: i % 5 === 4 ? [null, null] : [at(9000 + i * 400, "b+", placed), at(8980 + i * 400, "b+", placed)] } }
         };
       })
     };
