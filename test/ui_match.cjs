@@ -53,6 +53,19 @@ const kept = JSON.parse(fs.readFileSync(path.join(__dirname, "../archive/index.j
     await lab.shot(p, "expired");
   };
 
+  // In the placement games there was no TR yet: today's must not stand there as if it were from then
+  const placing = async () => {
+    const { page: p } = await lab.open("u/veteran", { app: true, before: refuse });
+    await p.click("[data-t=games]");
+    await p.waitForSelector(".match a");
+    await p.locator(".match a").nth(4).click();
+    await p.waitForSelector(".mt-stand .mt-rank");
+    await p.waitForTimeout(1200); // long enough for today's to come
+    const [mine, theirs] = (await texts(p, ".mt-stand")).map((t) => t.replace(/\s+/g, " "));
+    check(/TR/.test(mine) && /배치 중/.test(theirs) && !/TR|위|지금/.test(theirs), `placement: ${mine} / ${theirs}`);
+    await lab.shot(p, "placing");
+  };
+
   // A link: the file says it all; the viewer plays and leads back here
   const linked = async () => {
     const m = kept.find((r) => r.m === "league" && r.w !== r.l);
@@ -63,6 +76,7 @@ const kept = JSON.parse(fs.readFileSync(path.join(__dirname, "../archive/index.j
     check((await texts(p, ".mt-score b")).map(Number).sort().join() === [m.w, m.l].sort().join(), "the file shows another score");
     check((await p.locator("[data-round]").count()) === m.w + m.l, "the file has other rounds");
     await p.waitForFunction(() => document.querySelectorAll(".mt-stand .mt-rank").length === 2).catch(() => check(false, "no rank and TR"));
+    check((await texts(p, ".mt-stand")).every((t) => /지금/.test(t)), "today's TR is not called today's");
     await p.click("[data-keep]");
     await p.waitForSelector("[data-keep][aria-pressed=true]").catch(() => check(false, "it cannot be kept"));
     await p.locator("[data-round]").nth(1).click();
@@ -101,6 +115,6 @@ const kept = JSON.parse(fs.readFileSync(path.join(__dirname, "../archive/index.j
     await p.waitForSelector(".lost button").catch(() => check(false, "no way on without a connection"));
   };
 
-  await Promise.all(Object.entries({ listed, expired, linked, run, lost }).map(([n, f]) => f().catch((e) => check(false, `${n}: ${e.message.split("\n").slice(0, 3).join(" ")}`))));
+  await Promise.all(Object.entries({ listed, expired, placing, linked, run, lost }).map(([n, f]) => f().catch((e) => check(false, `${n}: ${e.message.split("\n").slice(0, 3).join(" ")}`))));
   await lab.done("a match out of a list, expired, by link, a run, and lost");
 })();

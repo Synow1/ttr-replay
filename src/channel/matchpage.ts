@@ -4,7 +4,7 @@ import { ReplayAudio } from "../audio";
 import { cue } from "../cue";
 import { esc } from "../duel";
 import { MatchIntro } from "../intro";
-import { fromRecord, fromReplay, PLAYABLE, slotsFor, stillThere, type MatchInfo } from "../match";
+import { fromRecord, fromReplay, noteStandings, PLAYABLE, slotsFor, stillThere, type MatchInfo } from "../match";
 import { me } from "../me";
 import { fillPace, fillStandings, overviewHtml, recentItem } from "../overview";
 import { fetchReplayById, keepReplay, LoadError, loadRecentReplays, loadRenderSettings, realId, saveRecentReplay } from "../presets";
@@ -81,6 +81,7 @@ export async function matchPage(el: HTMLElement, raw: string, q: URLSearchParams
 
   const draw = () => {
     if (!m || !page.alive()) return;
+    noteStandings(m);
     // A page of one's own match has oneself on the left, unless it was opened from the other's
     const plays = !gone && PLAYABLE.has(m.mode);
     const official = !gone && (!plays || stillThere(m.t, !!file?.copy));

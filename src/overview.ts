@@ -37,9 +37,10 @@ const rankText = (rank: string) => {
 };
 const tier = (place: number) => (place < 1 ? "" : place === 1 ? "pl1" : place <= 10 ? "pl10" : place <= 100 ? "pl100" : "");
 
-/** Rank and TR as they were after the match; where that is not known, fill() puts today's there. */
+/** Rank and TR as they were after the match; where that is not known, fill() puts today's there, and says so. */
 function standing(p: MatchPlayer): string {
   const g = p.league;
+  if (g === null) return `${rankText("z")}<span>배치 중</span>`;
   if (!g) return "";
   const d = g.was ? g.tr - g.was : 0;
   return `${rankText(g.rank)}<span><b>${trText(g)}</b> TR</span>${
@@ -138,7 +139,7 @@ export function fillStandings(box: HTMLElement, m: MatchInfo) {
     void standingOf(p.id, p.name).then((s) => {
       const at = box.querySelector(`[data-i="${i}"] .mt-stand`);
       if (!s || !at) return;
-      if (!p.league) at.innerHTML = now(s);
+      if (p.league === undefined) at.innerHTML = now(s);
       // Beside a solo run these would look like its own numbers
       if (m.who.length < 2 || !s.pps) return;
       for (const [label, d, get] of STATS) box.querySelector(`[data-usual="${i}:${label}"]`)!.textContent = get([s.apm, s.pps, s.vs]).toFixed(d);
@@ -169,4 +170,4 @@ export function recentItem(m: MatchInfo): RecentReplayItem {
 }
 
 const now = (s: Standing) =>
-  rankText(s.rank) + (s.tr ? `<span><b>${trText(s)}</b> TR</span>${s.place ? `<span>${s.place}</span>` : ""}` : `<span>${s.games && s.games < 10 ? `배치 ${s.games}/10` : "TR 없음"}</span>`);
+  `<span>지금</span>` + rankText(s.rank) + (s.tr ? `<span><b>${trText(s)}</b> TR</span>${s.place ? `<span>${s.place}</span>` : ""}` : `<span>${s.games && s.games < 10 ? `배치 ${s.games}/10` : "TR 없음"}</span>`);

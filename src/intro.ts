@@ -41,7 +41,7 @@ export class MatchIntro {
     this.skip();
     const { who } = m;
     const wait = new Promise<null>((ok) => setTimeout(() => ok(null), 900));
-    const stands = await Promise.all(who.map((p) => (p.id === "solo" ? null : Promise.race([standingOf(p.id, p.name).then((s) => (s?.tr ? s : null)), wait]))));
+    const stands = await Promise.all(who.map((p) => (p.id === "solo" || p.league === null ? null : p.league ? then(p.league) : Promise.race([standingOf(p.id, p.name).then((s) => (s?.tr ? s : null)), wait]))));
 
     const ft = firstTo(m);
     this.#box.innerHTML = `${who.map((p, i) => side(p, stands[i], i)).join("")}
@@ -82,6 +82,9 @@ export class MatchIntro {
   }
 }
 
+/** Where a player stood after the match itself, not today. */
+const then = (g: { tr: number; rank: string; place: number }): Standing => ({ tr: g.tr, rank: g.rank, place: g.place > 0 ? `#${g.place.toLocaleString()}` : "", apm: 0, pps: 0, vs: 0 });
+
 function side(p: MatchPlayer, s: Standing | null, i: number): string {
   const st = s && getRankStyle(s.rank);
   const rankSrc = s ? getRankIconUrl(s.rank) : "";
@@ -90,6 +93,6 @@ function side(p: MatchPlayer, s: Standing | null, i: number): string {
     ${picture(p)}
     <strong style="--n:${Math.max(8, p.name.length)}">${esc(p.name)}</strong>
     <div class="in-stand num">${st ? `<b class="in-rank${isRankIconReady(rankSrc) ? " has-img" : ""}" style="color:${st.fg};--glow:${st.border}" aria-label="${esc(st.label)}"><span class="rank-txt" aria-hidden="true">${st.label}</span>${rankImg}</b><span><b data-tr="${i}">${trText(s!)}</b> <small>TR</small></span>` : ""}
-      ${s?.place ? `<span class="in-place">${s.place}</span>` : ""}<span class="in-flag">${countryToFlag(p.c)}</span></div>
+      ${p.league === null ? `<span class="in-place">배치 중</span>` : s?.place ? `<span class="in-place">${p.league ? "" : "지금 "}${s.place}</span>` : ""}<span class="in-flag">${countryToFlag(p.c)}</span></div>
   </div></div>`;
 }

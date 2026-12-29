@@ -12,7 +12,8 @@ export interface MatchPlayer {
   av?: number;
   wins: number;
   v: Three | null; // over the whole match
-  league?: { was: number; tr: number; rank: string; place: number }; // before and after; 0 where there is none
+  /** Before and after, 0 where there is none; null: had no TR yet, still in the placement games; undefined: not known */
+  league?: { was: number; tr: number; rank: string; place: number } | null;
 }
 export interface MatchRound {
   won: number; // 0 or 1, -1 for nobody
@@ -40,15 +41,35 @@ export const PLAYABLE = new Set(["league", "40l", "custom"]);
 /** TETR.IO deletes replays after a few weeks, some already after days: a match opened from a copy may be one of those. */
 export const stillThere = (ts: string, copy: boolean) => (Date.now() - Date.parse(ts)) / 864e5 < (copy ? 9 : 21);
 
+const NOTED = "ttr_standings";
+/** A replay file does not say where the players stood then, TETR.IO's record does: kept for the viewer, which only gets the file. */
+export function noteStandings(m: MatchInfo) {
+  if (!m.id || m.who.every((p) => p.league === undefined)) return;
+  try {
+    sessionStorage.setItem(NOTED, JSON.stringify({ id: m.id, l: Object.fromEntries(m.who.map((p) => [p.id, p.league])) }));
+  } catch {
+    // then the viewer shows today's
+  }
+}
+function standingsNoted(id: string): Record<string, MatchPlayer["league"]> {
+  try {
+    const d = JSON.parse(sessionStorage.getItem(NOTED) || "null");
+    return d?.id === id && id ? d.l : {};
+  } catch {
+    return {};
+  }
+}
+
 export function fromReplay(r: ParsedReplay, slots: number[]): MatchInfo {
   const two = r.isMultiplayer && slots.length > 1;
   const who = slots.slice(0, two ? 2 : 1).map((i) => r.players[i]);
+  const then = standingsNoted(r.id);
   const all = who.map((p) => numbersFor(r.rounds, p.id));
   return {
     id: r.id,
     mode: r.gamemode.toLowerCase(),
     t: r.ts,
-    who: who.map((p, i) => ({ id: p.id, name: p.username, c: p.country, av: p.av, wins: p.wins, v: all[i] && [all[i]!.apm, all[i]!.pps, all[i]!.vs] })),
+    who: who.map((p, i) => ({ id: p.id, name: p.username, c: p.country, av: p.av, wins: p.wins, v: all[i] && [all[i]!.apm, all[i]!.pps, all[i]!.vs], league: then[p.id] })),
     rounds: two
       ? r.rounds.map((rd) => ({
           won: who.findIndex((p) => p.id === rd.winnerUserId),
@@ -64,7 +85,12 @@ export function fromReplay(r: ParsedReplay, slots: number[]): MatchInfo {
 }
 
 export function fromRecord(m: Match, who: { id: string; name: string; c: string; av?: number }): MatchInfo {
-  const league = ([a, b]: [number, string, number, number?, number?][] = [] as any) => (b?.[0] ? { was: a[0], tr: b[0], rank: b[1], place: b[2] } : undefined);
+  // One entry: the last placement game, so what the player got first. None, though the match counted: before that
+  const league = (l?: [number, string, number, number?, number?][]): MatchPlayer["league"] => {
+    const after = l?.at(-1);
+    if (after?.[0]) return { was: l!.length > 1 ? l![0][0] : 0, tr: after[0], rank: after[1], place: after[2] };
+    return l && m.tr ? null : undefined;
+  };
   return {
     id: m.r,
     mode: "league",
