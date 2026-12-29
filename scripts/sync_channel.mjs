@@ -32,7 +32,8 @@ if (state.v !== VERSION) {
   for (const key of Object.keys(state.at)) if (key.startsWith("b/")) delete state.at[key];
   for (const [name, t] of Object.entries(state.users)) state.users[name] = Math.min(t, Date.now() - 5 * H);
 }
-const due = (key, hours) => Date.now() - (state.at[key] || 0) > hours * H;
+const leastAge = Number(process.env.LEAST_AGE_H ?? 0); // a code push does not wait for lists that are merely due
+const due = (key, hours) => Date.now() - (state.at[key] || 0) > Math.max(hours, leastAge) * H;
 const done = (key) => {
   state.at[key] = Date.now();
   write("state.json", state);

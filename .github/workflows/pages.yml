@@ -68,10 +68,12 @@ jobs:
       # TETR.IO deletes replays after a few weeks, so keep the chosen players' new ones here
       - name: Archive replays
         id: archive
+        if: github.event_name != 'push' # a change of the code goes out in a few minutes; collecting is for the other runs
         run: node scripts/archive.mjs
         continue-on-error: true
       - name: Commit archive
         id: commit
+        if: github.event_name != 'push'
         continue-on-error: true
         run: |
           git add archive
@@ -87,8 +89,8 @@ jobs:
         id: ranking
         run: npm run sync
         env:
-          # A code push or a run by hand reuses the ranking on the site if it is recent; the scheduled runs always fetch
-          SYNC_MAX_AGE_H: ${{ github.event_name != 'schedule' && !inputs.renew && '6' || '0' }}
+          # A code push reuses the ranking on the site, a run by hand if it is recent; the scheduled runs always fetch
+          SYNC_MAX_AGE_H: ${{ github.event_name == 'push' && '72' || github.event_name != 'schedule' && !inputs.renew && '6' || '0' }}
         continue-on-error: true
       # The channel pages' data is kept between runs; each part is fetched again only when it is due
       - uses: actions/cache/restore@v6
@@ -104,6 +106,7 @@ jobs:
           # A code push should be quick: a few profiles, unless nothing was kept from earlier runs
           PROFILE_BUDGET: ${{ github.event_name != 'schedule' && !inputs.renew && steps.kept.outputs.cache-matched-key != '' && '60' || '700' }}
           # Old places on the graphs: collected bit by bit, not while a code push waits
+          LEAST_AGE_H: ${{ github.event_name == 'push' && '72' || '0' }}
           PLACES_BUDGET: ${{ github.event_name == 'push' && '0' || '900' }}
         continue-on-error: true
       - uses: actions/cache/save@v6
