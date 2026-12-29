@@ -21,6 +21,13 @@ export interface Page {
   refresh?: () => void;
 }
 
+/** A computer's window: a menu at the side, lists as tables and pages in two columns. The same words stand in channel.css. */
+export const PC: Pick<MediaQueryList, "matches" | "addEventListener"> =
+  globalThis.matchMedia?.("(min-width: 1000px) and (min-height: 501px)") ?? { matches: false, addEventListener: () => {} }; // none in the tests that run without a browser
+/** Two columns on a computer, `phone` (the same parts in their order there) elsewhere or when one column would be empty. */
+export const two = (left: string, right: string, phone = left + right, cls = "") =>
+  PC.matches && left && right ? `<div class="two ${cls}"><div>${left}</div><div>${right}</div></div>` : phone;
+
 const last: Record<string, unknown> = {};
 const LASTING = "ttr_ch_choices";
 try {

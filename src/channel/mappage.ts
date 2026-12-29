@@ -1,3 +1,4 @@
+import { PC } from "./page";
 import { getRankStyle } from "../directory";
 import { me } from "../me";
 import { loadField, loadLadder, placeText, rowNumbers, stat, STAT_GROUPS, STATS, type Stat } from "./data";
@@ -71,7 +72,7 @@ export async function mapPage(el: HTMLElement, query: URLSearchParams, alive: ()
     if (!r.height) return false;
     const was = room.join();
     const top = el.querySelector(".map-axis.y")!.getBoundingClientRect().bottom - r.top;
-    const bar = Math.min(r.height, document.querySelector(".tabbar")!.getBoundingClientRect().top - r.top); // below the page while typing
+    const bar = PC.matches ? r.height - 10 : Math.min(r.height, document.querySelector(".tabbar")!.getBoundingClientRect().top - r.top); // below the page while typing
     const side = el.querySelector(".map-side")!.getBoundingClientRect().left - r.left || r.width;
     room = [40, top + 10, r.width - side + 10, r.height - bar + 34];
     el.querySelector<HTMLElement>(".map-page")!.style.setProperty("--floor", `${r.height - bar + 34}px`);

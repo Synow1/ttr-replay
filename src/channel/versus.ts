@@ -4,7 +4,7 @@ import type { Profile } from "../shape.mjs";
 import { addRecent, loadProfile, nameNow, recents, rowNumbers, rowOf, stars, stat, STATS, type Field, type Found, type Ladder, type Numbers, type Stat } from "./data";
 import { cleanName, everyone, find } from "./find";
 import { avatar, flag, MODE_NAME, num, outcome, rankBadge, skeleton } from "./format";
-import { failure, type Page } from "./page";
+import { failure, two, type Page } from "./page";
 
 // Two players side by side.
 
@@ -136,7 +136,7 @@ function table(names: string[], sides: (Side | null)[], got: (Found | null)[]): 
     : `<div class="chance"><b>${share(w)}</b><span>예상 승률</span><b>${share(1 - w)}</b></div>
       <div class="split"><i style="width:${(w * 100).toFixed(1)}%;background:var(--p1)"></i><i style="flex:1;background:var(--p2)"></i></div>
       <p class="note">Glicko 레이팅(${num(x.gl)}±${Math.round(x.rd)}, ${num(y.gl)}±${Math.round(y.rd)})으로 어림잡은 값이에요. 공식 수치가 아니에요.</p>`;
-  return `<section class="card">${heads}${chance}
-      ${met.length ? `<p class="note">최근 맞대결: ${esc(x.name)} ${met.filter((m) => m === "win").length}승 ${met.filter((m) => m === "loss").length}패</p>` : ""}</section>
-    <section class="card">${duelRows([...rows, ...solo].filter((r) => r.v.some((v) => v != null)))}</section>`;
+  return two(`<section class="card">${heads}${chance}
+      ${met.length ? `<p class="note">최근 맞대결: ${esc(x.name)} ${met.filter((m) => m === "win").length}승 ${met.filter((m) => m === "loss").length}패</p>` : ""}</section>`,
+    `<section class="card">${duelRows([...rows, ...solo].filter((r) => r.v.some((v) => v != null)))}</section>`);
 }

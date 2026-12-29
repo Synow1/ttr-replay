@@ -10,8 +10,9 @@ import { leaguePage } from "./league";
 import { mapPage } from "./mappage";
 import { matchPage } from "./matchpage";
 import { extractReplayId } from "../presets";
-import { admitSlow, failure, type Page } from "./page";
+import { admitSlow, failure, PC, type Page } from "./page";
 import { searchPage } from "./search";
+import { drawFavs } from "./side";
 import { userPage } from "./user";
 import { vsPage } from "./versus";
 
@@ -75,15 +76,15 @@ function parse(hash: string) {
 function mark(hash: string) {
   const { page, a } = parse(hash);
   const tab = page === "u" || page === "vs" || page === "match" ? "search" : page === "league" || page === "map" ? "lb" : page || "home";
-  document.querySelectorAll<HTMLElement>(".tabbar a").forEach((x) => {
-    const on = x.dataset.tab === tab;
+  const all = [...document.querySelectorAll<HTMLElement>(".tabbar > a:not(.logo)")];
+  all.forEach((x) => {
+    const on = x.classList.contains("pc") ? x.dataset.side === page : x.dataset.tab === tab;
     x.classList.toggle("on", on);
-    if (on) {
-      x.setAttribute("aria-current", "page");
-      x.parentElement!.style.setProperty("--at", String([...x.parentElement!.querySelectorAll<HTMLElement>("a")].indexOf(x)));
-    }
+    if (on) x.setAttribute("aria-current", "page");
     else x.removeAttribute("aria-current");
+    if (on && x.dataset.tab) x.parentElement!.style.setProperty("--at", String(all.filter((a) => !a.classList.contains("pc")).indexOf(x)));
   });
+  void drawFavs();
   document.documentElement.dataset.page = page || "home";
   document.title = page ? `${page === "u" ? a : TITLES[page] || "없는 페이지"} · TTR Mobile` : "TTR Mobile · 비공식 TETR.IO 채널";
 }
@@ -283,6 +284,11 @@ function renew() {
   top?.page.refresh?.();
 }
 onNewLadder(renew);
+// A window made wide or narrow gets the other kind of page
+PC.addEventListener("change", () => {
+  for (const n of shown.keys()) if (n !== top?.n) shown.delete(n);
+  top?.page.redraw();
+});
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) return remember();
   if (top?.failed) top.page.redraw();

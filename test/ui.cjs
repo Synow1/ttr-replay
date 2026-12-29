@@ -42,7 +42,7 @@ const PAGES = ["", "lb/league", "lb/40l", "lb/zenith", "lb/xp", "lb/s1", "league
     check(y > 2000 && Math.abs((await p.evaluate(() => scrollY)) - y) < 3, "back did not return to the same place");
     // Search, tabs, a match in the viewer
     await p.tap("[data-tab=search]");
-    await p.fill("input[type=search]", "vexs");
+    await p.fill("main input[type=search]", "vexs");
     await p.keyboard.press("Enter");
     for (const t of ["games", "records", "ach", "info", "sum", "games"]) await p.tap(`[data-t=${t}]`);
     check(p.url().endsWith("#/u/vexsery"), "search did not open the player");
@@ -189,7 +189,7 @@ const PAGES = ["", "lb/league", "lb/40l", "lb/zenith", "lb/xp", "lb/s1", "league
   // On a slow line Enter comes before the list of players: it must not be lost
   const slow = async () => {
     const { page: p } = await lab.open("search", { before: (c) => c.route(/data\/(ladder|index)\.json/, async (r) => (await new Promise((ok) => setTimeout(ok, 2500)), r.continue())) });
-    await p.fill("input[type=search]", "vexs");
+    await p.fill("main input[type=search]", "vexs");
     await p.keyboard.press("Enter");
     await p.waitForURL(/#\/u\/vexsery$/, { timeout: 15000 }).catch(() => lab.check(false, `slow: Enter while loading led to ${p.url()}`));
     await p.goto("about:blank");

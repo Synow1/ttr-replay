@@ -210,7 +210,7 @@ const [, , url, shots = path.join(os.tmpdir(), "ttr-viewer")] = process.argv;
     // The engine does not follow BLITZ: only TETR.IO is offered
     await open(kept.find((r) => r.m === "blitz").id);
     await p.waitForSelector("#btnOverviewPlay:enabled");
-    check((await p.locator(".ov-go .btn:visible").allInnerTexts()).join() === "▶ 테트리오에서 보기", "BLITZ can be played here");
+    check((await p.locator(".ov-go .btn:visible").allInnerTexts()).join() === "웹에서 ↗,▶ 데스크톱에서 보기", "BLITZ can be played here");
     // A 40 LINES run says where it was slow; a tap plays from there, and its report has no empty tabs
     await p.evaluate(() => localStorage.removeItem("ttr_viewer_settings_v1")); // the overview is on again
     const run = kept.find((r) => r.m === "40l");
@@ -242,7 +242,7 @@ const [, , url, shots = path.join(os.tmpdir(), "ttr-viewer")] = process.argv;
     await p.waitForSelector("#btnOverviewKeep.active");
     await open("abcdefabcdef");
     await p.waitForSelector("#btnErrorRetry:visible");
-    check((await p.locator("#errorOverlay .btn:visible").allInnerTexts()).join() === "다시 시도,테트리오에서 보기,뒤로", "a match that does not load leaves no way on");
+    check((await p.locator("#errorOverlay .btn:visible").allInnerTexts()).join() === "다시 시도,데스크톱에서 ↗,뒤로", "a match that does not load leaves no way on");
     await shot("failed");
     // Picked in the list, it leads back there, also after another try and without overviews; so does a wrong file
     const pick = async () => {

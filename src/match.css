@@ -123,6 +123,18 @@ button.pace-line { cursor: pointer; }
   #overviewBody > .mt-rounds { grid-row: 1 / span 2; }
 }
 
+/* A computer: the same two columns, each as long as it is */
+@media (min-width: 1000px) and (min-height: 501px) {
+  #modalOverview .modal-sheet { max-width: 1120px; max-height: min(88vh, 860px); }
+  #overviewBody:not(:has(> .ov-wait)) { display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: max-content 1fr; align-items: start; gap: 18px 28px; padding: 20px; }
+  #overviewBody > .hint-card { grid-column: 1 / -1; }
+  #overviewBody > :is(.mt-rounds, .ov-cells, #ovPace) { grid-column: 2; }
+  #overviewBody:not(:has(> .hint-card)) > .mt-rounds { grid-row: 1 / span 6; }
+  .ov-go { justify-content: flex-end; padding: 12px 20px; }
+  .ov-go .btn.side { padding: 0 20px; }
+  .ov-go .btn.primary { flex: 0 1 360px; }
+}
+
 /* Before the first round: two players, one match */
 .intro { position: fixed; inset: 0; z-index: 60; display: none; overflow: hidden; background: #050403; font-family: var(--tetr); color: #fff; cursor: pointer; user-select: none; -webkit-user-select: none; }
 .intro.on { display: block; animation: in-fade 0.16s both; }

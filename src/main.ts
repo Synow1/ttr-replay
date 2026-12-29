@@ -60,14 +60,21 @@ import { me } from "./me";
 import { fillPace, fillStandings, modeKorean, modeName, overviewHtml, recentItem } from "./overview";
 import { clock, derived, MEANING, NOT_A_REPLAY, numbersFor, parseReplayJSON, type ParsedReplay } from "./replay";
 import { MatchReport, reportTabs, type ReportTab } from "./report";
+import { DESKTOP, officialUrl, webUrl } from "./official";
 import { canShare, saveFile, shareFile } from "./savefile";
 import { lookFirstIn } from "./standing";
 import { importSkin, loadSavedSkin, type CustomSkin } from "./skin";
 import { loadBundledPack, loadSavedPack, readPackFiles, savePack } from "./soundpack";
 
-const IN_GAME = "▶ 테트리오에서 보기";
+const IN_GAME = DESKTOP ? "▶ 데스크톱에서 보기" : "▶ 테트리오에서 보기";
 const HERE = "▶ 리플레이 보기";
-const officialUrl = (id: string) => `https://tetr.io/#R:${encodeURIComponent(id)}`;
+
+/** Makes a link lead to TETR.IO with this replay. */
+function leadOut(a: HTMLAnchorElement, id: string) {
+  a.href = officialUrl(id);
+  a.target = APP || DESKTOP ? "" : "_blank";
+  if (DESKTOP) a.textContent = "데스크톱에서 ↗";
+}
 
 /** Where playing starts. */
 interface Spot {
@@ -204,6 +211,7 @@ class ReplayViewerApp {
   readonly btnAudio = document.getElementById("btnAudio")!;
   readonly btnFullscreen = document.getElementById("btnFullscreen")!;
 
+  #mute = () => {}; // set with the other sound controls
   #intro = new MatchIntro(document.getElementById("intro")!);
   #opening = 0; // counts up, so a slow download cannot replace a newer choice
   #waiting: ParsedReplay | null = null;
@@ -403,7 +411,7 @@ class ReplayViewerApp {
     }
     if (plays || !this.settings.showOverview) return this.#hideModals();
     document.getElementById("overviewBody")!.innerHTML = `<div class="ov-wait"><span>경기 불러오는 중…</span></div>`;
-    for (const b of ["btnOverviewKeep", "btnOverviewOwn", "btnOverviewOfficial"]) document.getElementById(b)!.classList.add("hidden");
+    for (const b of ["btnOverviewKeep", "btnOverviewOwn", "btnOverviewOfficial", "btnOverviewWeb"]) document.getElementById(b)!.classList.add("hidden");
     const go = document.getElementById("btnOverviewPlay") as HTMLButtonElement;
     go.disabled = true;
     go.textContent = APP ? IN_GAME : HERE;
@@ -445,7 +453,10 @@ class ReplayViewerApp {
     own.classList.toggle("hidden", !inGame || !plays);
     own.onclick = () => void this.#start(parsed, 0);
     link.classList.toggle("hidden", !!APP || !id || !plays);
-    link.href = officialUrl(id);
+    leadOut(link, id);
+    const web = document.getElementById("btnOverviewWeb") as HTMLAnchorElement;
+    web.classList.toggle("hidden", !DESKTOP || !id);
+    web.href = webUrl(id);
     this.#syncKeep(id);
     this.#openModal("modalOverview");
   }
@@ -467,7 +478,7 @@ class ReplayViewerApp {
   }
 
   #official(id: string) {
-    if (APP) location.href = officialUrl(id); // the app opens it over this page
+    if (APP || DESKTOP) location.href = officialUrl(id); // the app opens it over this page, Desktop beside it
     else window.open(officialUrl(id), "_blank", "noopener");
   }
 
@@ -999,7 +1010,7 @@ class ReplayViewerApp {
     const { id } = this.replay!;
     this.#closeAllModals();
     try {
-      await navigator.clipboard.writeText(BUNDLED ? officialUrl(id) : `${location.origin}${location.pathname}#R:${id}`);
+      await navigator.clipboard.writeText(BUNDLED ? webUrl(id) : `${location.origin}${location.pathname}#R:${id}`);
       this.#toast("링크를 복사했어요");
     } catch {
       this.#toast(`R:${id}`);
@@ -1211,7 +1222,7 @@ class ReplayViewerApp {
     this.#showError("이 경기는 여기 안 들어 있어요. 파일을 받아서 열거나 테트리오에서 볼 수 있어요.");
     const box = document.getElementById("missingActions")!;
     (box.querySelector(".get") as HTMLAnchorElement).href = `https://inoue.szy.lol/api/replay/${encodeURIComponent(id)}`;
-    (box.querySelector(".official") as HTMLAnchorElement).href = officialUrl(id);
+    leadOut(box.querySelector(".official") as HTMLAnchorElement, id);
     box.classList.remove("hidden");
   }
 
@@ -1249,8 +1260,7 @@ class ReplayViewerApp {
     const link = document.getElementById("btnErrorOfficial") as HTMLAnchorElement;
     link.classList.toggle("hidden", !realId(id));
     link.classList.toggle("primary", !again);
-    link.href = officialUrl(id);
-    link.target = APP ? "" : "_blank";
+    leadOut(link, id);
     document.getElementById("btnErrorClose")!.textContent = this.replay ? "닫기" : "뒤로";
   }
 
@@ -2034,22 +2044,64 @@ class ReplayViewerApp {
 
     // Audio: on by default, starts with the first tap or key (browser rule)
     const syncAudio = () => {
-      const on = this.audio.enabled;
-      document.getElementById("iconMuted")!.style.display = on ? "none" : "";
-      document.getElementById("iconUnmuted")!.style.display = on ? "" : "none";
+      const on = this.audio.enabled && this.audio.volume > 0;
+      const icons = ["iconMuted", "iconUnmuted"].map((id) => document.getElementById(id)!);
+      icons.forEach((x, i) => (x.style.display = on === !!i ? "" : "none"));
+      const level = Math.round(this.audio.volume * 100);
+      document.getElementById("btnMute")!.innerHTML = icons[Number(on)].outerHTML.replace(/ id="\w+"/, "");
+      document.getElementById("volNow")!.textContent = on ? `${level}` : "끔";
+      vol.value = quick.value = String(level);
+      quick.style.setProperty("--k", `${on ? level : 0}%`);
     };
+    const vol = document.getElementById("volumeSlider") as HTMLInputElement;
+    const quick = document.getElementById("volQuick") as HTMLInputElement;
+    const pop = document.getElementById("volPop")!;
     syncAudio();
     for (const type of ["pointerup", "keydown"]) window.addEventListener(type, () => this.audio.unlock(), true);
-    const vol = document.getElementById("volumeSlider") as HTMLInputElement;
-    vol.value = String(Math.round(this.audio.volume * 100));
-    vol.addEventListener("input", () => this.audio.setVolume(Number(vol.value) / 100));
+    vol.addEventListener("input", () => (this.audio.setVolume(Number(vol.value) / 100), syncAudio()));
     vol.addEventListener("change", () => this.audio.play(cue("harddrop")));
-    this.btnAudio.addEventListener("click", () => {
-      const next = !this.audio.enabled;
+    this.#mute = () => {
+      const next = !this.audio.enabled || !this.audio.volume;
+      if (next && !this.audio.volume) this.audio.setVolume(0.5);
       this.audio.setEnabled(next);
       syncAudio();
       this.#flashHud(next ? "소리 켬" : "소리 끔");
-    });
+    };
+    // With a mouse the speaker brings up the slider; by touch, where the volume keys are at hand, it only turns the sound on and off
+    const fine = matchMedia("(hover: hover) and (pointer: fine)");
+    const show = (open: boolean) => {
+      pop.classList.toggle("hidden", !open);
+      this.btnAudio.classList.toggle("active", open);
+      if (!open) return;
+      const r = this.btnAudio.getBoundingClientRect();
+      pop.style.left = `${Math.max(8, Math.min(innerWidth - pop.offsetWidth - 8, r.left + r.width / 2 - pop.offsetWidth / 2))}px`;
+      pop.style.bottom = `${innerHeight - r.top + 8}px`;
+    };
+    this.btnAudio.addEventListener("click", () => (fine.matches ? show(pop.classList.contains("hidden")) : this.#mute()));
+    document.getElementById("btnMute")!.addEventListener("click", () => this.#mute());
+    const loud = (v: number) => {
+      this.audio.setVolume(Math.max(0, Math.min(100, v)) / 100);
+      if (!this.audio.enabled) this.audio.setEnabled(true); // whoever moves it wants to hear it
+      syncAudio();
+    };
+    quick.addEventListener("input", () => loud(Number(quick.value)));
+    quick.addEventListener("change", () => this.audio.play(cue("harddrop")));
+    quick.addEventListener("pointerup", () => quick.blur()); // the arrow keys are for the replay again
+    for (const x of [pop, this.btnAudio])
+      x.addEventListener("wheel", (e) => {
+        if (!fine.matches || pop.classList.contains("hidden")) return;
+        e.preventDefault();
+        loud(Math.round(this.audio.volume * 100) - Math.sign(e.deltaY) * 5);
+      }, { passive: false });
+    document.addEventListener("pointerdown", (e) => {
+      if (!(e.target as Element).closest("#volPop, #btnAudio")) show(false);
+    }, true);
+    window.addEventListener("resize", () => show(false));
+    window.addEventListener("keydown", (e) => {
+      if (e.key !== "Escape" || pop.classList.contains("hidden")) return;
+      e.stopImmediatePropagation();
+      show(false);
+    }, true);
 
     // Fullscreen + Android Chrome landscape lock
     this.btnFullscreen.addEventListener("click", async () => {
@@ -2405,7 +2457,7 @@ class ReplayViewerApp {
         }
         return;
       }
-      if (at.matches("input:not([type=range]), textarea, select")) return;
+      if (at.matches("input:not([type=range]), textarea, select") || (at.id === "volQuick" && e.key.startsWith("Arrow"))) return;
       if (e.code === "Space") {
         e.preventDefault();
         this.setPlaying(!this.playing);
@@ -2442,7 +2494,7 @@ class ReplayViewerApp {
       KeyF: () => void this.#copyFumen(0, 0),
       KeyV: () => this.btnViewMode.click(),
       KeyX: () => this.#swapSides(),
-      KeyM: () => this.btnAudio.click(),
+      KeyM: () => this.#mute(),
       KeyL: () => this.#openModal("modalLoad")
     };
     act[e.code]?.();

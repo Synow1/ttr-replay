@@ -2057,3 +2057,111 @@ label.seg-btn {
   flex-wrap: wrap;
   gap: 6px;
 }
+
+/* The volume, above the speaker */
+.vol-pop {
+  position: fixed;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 260px;
+  padding: 8px 14px 8px 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: 14px;
+  background: var(--surface);
+  box-shadow: 0 10px 34px rgba(0, 0, 0, 0.6);
+}
+.vol-pop.hidden {
+  display: none;
+}
+.vol-pop button {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  color: var(--text);
+  cursor: pointer;
+}
+.vol-pop button:hover {
+  background: var(--surface-3);
+}
+.vol-pop svg {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+}
+.vol-pop input {
+  appearance: none;
+  flex: 1;
+  min-width: 0;
+  height: 38px;
+  margin: 0;
+  background: linear-gradient(90deg, var(--accent-strong) var(--k), var(--surface-3) var(--k)) center / 100% 6px no-repeat;
+  cursor: pointer;
+}
+.vol-pop input::-webkit-slider-thumb {
+  appearance: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #fff;
+}
+.vol-pop input::-moz-range-thumb {
+  width: 18px;
+  height: 18px;
+  border: 0;
+  border-radius: 50%;
+  background: #fff;
+}
+.vol-pop output {
+  flex: none;
+  width: 28px;
+  text-align: right;
+  font: 16px var(--tetr);
+  color: var(--text);
+}
+
+/* Opening a replay: on a phone the famous matches come last */
+.td {
+  display: contents;
+}
+#sampleSection {
+  order: 1;
+}
+
+/* A computer: the list of replays in two columns */
+@media (min-width: 1000px) and (min-height: 501px) {
+  #modalLoad .modal-sheet {
+    max-width: 960px;
+    max-height: 760px;
+  }
+  #tabDirect.active {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    align-content: start;
+    gap: 18px 28px;
+  }
+  .td {
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+    min-width: 0;
+  }
+  .td-lists {
+    grid-column: 2;
+  }
+  .td-own {
+    grid-area: 1 / 1;
+  }
+  #modalSummary .modal-sheet {
+    max-width: 860px;
+    max-height: 860px;
+  }
+}

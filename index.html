@@ -100,7 +100,7 @@
           <button id="btnViewMode" class="icon-btn" title="보기 전환: 둘 다 / 왼쪽 / 오른쪽"><b id="viewState">1·2</b><span>보기</span></button>
           <button id="btnSummary" class="icon-btn" title="경기 분석: 그래프, 스탯, 명장면 (G)"><svg viewBox="0 0 24 24"><polyline points="3 17 9 10 13 14 21 5"/><line x1="3" y1="21" x2="21" y2="21"/></svg><span>분석</span></button>
           <button id="btnTools" class="icon-btn" title="도구: 녹화, 구간 반복, 퓨멘, 단축키 (?)"><svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="19" cy="12" r="1.4"/></svg><span>도구</span></button>
-          <button id="btnAudio" class="icon-btn" title="효과음 켜기/끄기"><svg id="iconMuted" viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>
+          <button id="btnAudio" class="icon-btn" title="소리 크기 (M: 켜기/끄기)"><svg id="iconMuted" viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>
           <svg id="iconUnmuted" viewBox="0 0 24 24" style="display:none"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg><span>소리</span></button>
           <button id="btnFullscreen" class="icon-btn" title="전체화면 / 가로모드"><svg viewBox="0 0 24 24"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg><span>전체화면</span></button>
           <button id="btnSettings" class="icon-btn" title="설정"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg><span>설정</span></button>
@@ -138,6 +138,7 @@
       <div class="modal-body" id="loadModalBody">
         <!-- TAB 1: RECENT / LINK / FILE -->
         <div id="tabDirect" class="tab-panel active">
+          <div class="td td-lists">
           <div id="keptSection" class="hidden">
             <div class="section-label">보관한 경기</div>
             <div id="keptList" class="preset-list"></div>
@@ -148,6 +149,12 @@
             <div id="recentList" class="preset-list"></div>
           </div>
 
+          <div id="sampleSection" class="hidden">
+            <div class="section-label">고수 경기</div>
+            <div id="sampleList" class="preset-list"></div>
+          </div>
+          </div>
+          <div class="td td-own">
           <div>
             <div class="section-label">링크나 ID</div>
             <form id="loadIdForm" class="input-row">
@@ -164,10 +171,6 @@
             </label>
           </div>
           <div id="loadNote" class="load-note" role="alert"></div>
-
-          <div id="sampleSection" class="hidden">
-            <div class="section-label">고수 경기</div>
-            <div id="sampleList" class="preset-list"></div>
           </div>
         </div>
 
@@ -314,6 +317,7 @@
       <div class="ov-go">
         <button id="btnOverviewOwn" class="btn side hidden">여기서 보기</button>
         <a id="btnOverviewOfficial" class="btn side hidden" target="_blank" rel="noopener noreferrer">테트리오 ↗</a>
+        <a id="btnOverviewWeb" class="btn side hidden" target="_blank" rel="noopener noreferrer">웹에서 ↗</a>
         <button id="btnOverviewPlay" class="btn primary">▶ 리플레이 보기</button>
       </div>
     </div>
@@ -321,6 +325,13 @@
 
   <!-- Before a replay starts -->
   <div id="intro" class="intro" aria-hidden="true"></div>
+
+  <!-- The volume, opened by the speaker on a computer -->
+  <div id="volPop" class="vol-pop hidden" role="group" aria-label="소리">
+    <button id="btnMute" type="button" aria-label="소리 켜기/끄기" title="소리 켜기/끄기 (M)"></button>
+    <input id="volQuick" type="range" min="0" max="100" aria-label="소리 크기" />
+    <output id="volNow" for="volQuick"></output>
+  </div>
 
   <!-- MODAL: SETTINGS -->
   <div id="modalSettings" class="modal-backdrop hidden">
@@ -333,7 +344,7 @@
         <div>
           <div class="section-label">소리</div>
           <div class="setting-row">
-            <span><b class="setting-title">효과음 크기</b><small class="setting-desc">켜고 끄기는 아래쪽 소리 버튼</small></span>
+            <span><b class="setting-title">효과음 크기</b><small class="setting-desc">아래쪽 소리 버튼으로도 켜고 꺼요</small></span>
             <input id="volumeSlider" type="range" min="0" max="100" aria-label="효과음 크기" />
           </div>
           <div class="setting-row">

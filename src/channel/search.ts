@@ -43,7 +43,7 @@ export async function searchPage(el: HTMLElement, page: Page) {
   let known = before;
   let guess = 0;
   const rows = (names: string[]) => `<ol class="rows">${names.map((u) => ladderRow(l, known, u)).join("")}</ol>`;
-  const block = (title: string, names: string[]) => (names.length ? `<h2 class="head">${title}</h2>${rows(names)}` : "");
+  const block = (title: string, names: string[]) => (names.length ? `<section><h2 class="head">${title}</h2>${rows(names)}</section>` : "");
   const draw = () => {
     clearTimeout(guess);
     const raw = (page.state.typed = input.value.trim());

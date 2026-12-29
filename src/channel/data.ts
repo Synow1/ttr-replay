@@ -814,6 +814,7 @@ export function toggleStar(name: string): boolean {
   const all = stars();
   const on = !all.includes(name);
   store("ttr_ch_stars", on ? [...all, name] : all.filter((x) => x !== name));
+  dispatchEvent(new Event("ttr-stars")); // the list beside the page
   return on;
 }
 export const recents = () => stored("ttr_ch_recent");

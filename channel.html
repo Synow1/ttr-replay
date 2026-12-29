@@ -21,11 +21,17 @@
 <body>
   <main id="main"></main>
   <nav class="tabbar" aria-label="메뉴">
+    <a class="pc logo" href="#/"><img src="icon-192.png" alt="" />TTR Mobile</a>
+    <form class="pc side-find" role="search"><input type="search" placeholder="닉네임, 리플레이 링크" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="닉네임 또는 리플레이 링크" /><kbd>/</kbd><div class="side-found" hidden></div></form>
     <a href="#/" data-tab="home"><svg viewBox="0 0 24 24"><path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/></svg>홈</a>
     <a href="#/lb/league" data-tab="lb"><svg viewBox="0 0 24 24"><path d="M4 20v-7h5v7M9 20V5h6v15M15 20V10h5v10M2 20h20"/></svg>랭킹</a>
+    <a class="pc" href="#/map" data-side="map"><svg viewBox="0 0 24 24"><path d="M4 4v16h16"/><path d="M8 16h.01M11 14h.01M14 11h.01M17 6h.01M13 15h.01M16 9h.01"/></svg>랭커 지도</a>
+    <a class="pc" href="#/league" data-side="league"><svg viewBox="0 0 24 24"><path d="M3 20c5 0 5-14 9-14s4 14 9 14"/></svg>컷과 분포</a>
     <a href="#/search" data-tab="search"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l5 5"/></svg>검색</a>
     <a href="#/ach" data-tab="ach"><svg viewBox="0 0 24 24"><path d="M7 4h10v6a5 5 0 01-10 0zM7 6H4c0 3 1 5 3 5M17 6h3c0 3-1 5-3 5M12 15v4M8 20h8"/></svg>업적</a>
+    <a class="pc" href="#/vs" data-side="vs"><svg viewBox="0 0 24 24"><path d="M9 4v16M15 4v16M9 8H4M9 13H6M15 8h3M15 13h5"/></svg>두 명 비교</a>
     <a href="watch.html"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M10 9l5 3-5 3z"/></svg>리플레이</a>
+    <section class="pc side-fav" hidden><h2>즐겨찾기</h2><div></div></section>
   </nav>
   <!--__INLINE_JS__-->
 </body>

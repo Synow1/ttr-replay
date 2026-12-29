@@ -14,7 +14,7 @@ import {
 import { everyone, find, ladderRow, near } from "./find";
 import { matchHref } from "./matchpage";
 import { form, LAST, usual } from "./mine";
-import { choice, failure, lastChoice, type Page } from "./page";
+import { choice, failure, lastChoice, two, type Page } from "./page";
 
 // One player: header, then tabs that fit a phone.
 
@@ -64,6 +64,7 @@ export async function userPage(el: HTMLElement, raw: string, page: Page) {
     const body = el.querySelector<HTMLElement>(".tab-body")!;
     const t = tab();
     body.classList.toggle("still", !asked);
+    body.dataset.of = t;
     shown = part(t, ctx);
     graph = flowPart(ctx);
     el.querySelectorAll<HTMLElement>("[data-t]").forEach((b) => (b.classList.toggle("on", b.dataset.t === t), b.setAttribute("aria-pressed", String(b.dataset.t === t))));
@@ -266,10 +267,11 @@ function summary(el: HTMLElement, x: Ctx) {
         return `<div><small>${STATS[k].label}</small><b>${showStat(k, v)}</b>${among(l, k, v, x.name, r === "z")}</div>`;
       }).join("")}</div>
       ${g ? `<p class="note">${g.br && g.br !== "z" ? `최고 랭크 ${g.br.toUpperCase()} · ` : ""}${num(g.gp)}판 ${num(g.gw)}승</p>${g.dc && r !== "z" ? `<p class="note">오차가 100을 넘으면 랭크가 ?로 숨겨져요. TR은 그대로예요.</p>` : ""}` : ""}
-    </section>
-    <section class="card"><div class="flow"></div></section>
-    ${guess(x, me)}
-    ${info ? `<section class="card"><h2>플레이 스타일 <small>${r.toUpperCase()} 랭크 평균과 비교</small></h2><div class="style"><div class="radar"></div>${versusAverage(me, info)}</div></section>` : ""}`;
+    </section>`;
+    const flow = `<section class="card"><div class="flow"></div></section>
+    ${guess(x, me)}`;
+    const style = `${info ? `<section class="card"><h2>플레이 스타일 <small>${r.toUpperCase()} 랭크 평균과 비교</small></h2><div class="style"><div class="radar"></div>${versusAverage(me, info)}</div></section>` : ""}`;
+    league = two(league, flow) + style;
   }
   if (x.missing.has("sum") || x.failed.has("sum")) {
     el.innerHTML = `${me ? league : ""}<div class="rest">${skeleton(4)}</div>`;
@@ -598,14 +600,14 @@ async function games(el: HTMLElement, x: Ctx) {
     foes.set(foe, f);
   }
   const often = [...foes].filter(([, [a, b]]) => a + b > 1).sort((a, b) => b[1][0] + b[1][1] - a[1][0] - a[1][1]).slice(0, 4);
-  el.innerHTML = `${list.length ? `<section class="card"><h2>최근 ${list.length}경기</h2>
+  const sums = `${list.length ? `<section class="card"><h2>최근 ${list.length}경기</h2>
       <div class="stats three"><div><small>전적</small><b>${record(won, done.length - won)}</b>${done.length ? `<em>승률 ${Math.round((won / done.length) * 100)}%</em>` : ""}</div><div><small>흐름</small><b>${!streak ? "—" : `${Math.abs(streak)}${Math.abs(streak) > 1 ? "연" : ""}${streak > 0 ? "승" : "패"}`}</b></div><div><small>라운드</small><b>${list.reduce((s, m) => s + m.me[0], 0)} : ${list.reduce((s, m) => s + m.op[0], 0)}</b></div></div>
       <div class="form">${done.slice().reverse().map((m) => `<i class="${wins(m) ? "w" : "l"}" title="${esc(nameNow(m.oi, m.o))} ${m.me[0]}-${m.op[0]}"></i>`).join("")}</div>${done.length > 1 ? `<div class="ends"><span>예전</span><span>최근</span></div>` : ""}
-      ${often.length ? `<p class="note">자주 만난 상대: ${often.map(([n, [a, b]]) => `<a href="#/u/${encodeURIComponent(n)}">${esc(n)}</a> ${a}승 ${b}패`).join(" · ")}</p>` : ""}${againstBetter(done)}</section>
-      <p class="note legend-line"><i class="lit">밝은 줄</i>이 ${esc(x.name)}</p>
-      <ol class="rows matches"></ol>` : `<p class="note pad">최근 리그 경기가 없어요.</p>`}`;
-  // Before the list, whose end is far away
-  el.querySelector(".legend-line, .pad")!.insertAdjacentHTML("beforebegin", `<div class="kept"></div>`);
+      ${often.length ? `<p class="note">자주 만난 상대: ${often.map(([n, [a, b]]) => `<a href="#/u/${encodeURIComponent(n)}">${esc(n)}</a> ${a}승 ${b}패`).join(" · ")}</p>` : ""}${againstBetter(done)}</section>` : ""}<div class="kept"></div>`;
+  // The list comes last on a phone: its end is far away
+  const all = `<p class="note legend-line"><i class="lit">밝은 줄</i>이 ${esc(x.name)}</p>
+      <ol class="rows matches"></ol>`;
+  el.innerHTML = list.length ? two(all, sums, sums + all, "list") : `${sums}<p class="note pad">최근 리그 경기가 없어요.</p>`;
   if (list.length) allMatches(el.querySelector(".matches")!, x);
   const kept = (await loadArchive())?.replays.filter((r) => r.p === x.p!.id) || [];
   const box = el.querySelector<HTMLElement>(".kept");
@@ -678,8 +680,9 @@ function records(el: HTMLElement, x: Ctx) {
     return out;
   }).join("");
   const [sprint, rest] = [cards(["40l"]), cards(MODES40)];
-  el.innerHTML = `${sprint}<div class="sprint"></div>${rest}${sprint || rest ? "" : `<p class="note pad">솔로 기록이 없어요.</p>`}
-    ${p.zen ? `<section class="card"><h2>젠</h2><div class="stats three"><div><small>레벨</small><b>${num(p.zen.level)}</b></div><div><small>점수</small><b>${short(p.zen.score)}</b></div></div></section>` : ""}`;
+  const zen = `${p.zen ? `<section class="card"><h2>젠</h2><div class="stats three"><div><small>레벨</small><b>${num(p.zen.level)}</b></div><div><small>점수</small><b>${short(p.zen.score)}</b></div></div></section>` : ""}`;
+  const solo = `${sprint}<div class="sprint"></div>`;
+  el.innerHTML = sprint || rest ? two(sprint && solo, rest && rest + zen, solo + rest + zen) : `${solo}<p class="note pad">솔로 기록이 없어요.</p>${zen}`;
   const box = el.querySelector<HTMLElement>(".sprint")!;
   usually(box, x);
   if (p.pbs.length >= 2) {
@@ -805,8 +808,8 @@ function info(el: HTMLElement, x: Ctx) {
   const badges = p.badges.map((b) => `<li><img src="https://tetr.io/res/badges/${esc(b.id)}.png" alt="" loading="lazy" data-pic /><span>${esc(b.label)}${b.ts ? `<small>${day(b.ts)}</small>` : ""}</span></li>`);
   const first = badges.length > 8 ? 6 : badges.length;
   const news = p.news.filter((n) => n[0] !== "badge" || !p.badges.some((b) => b.label === n[2]?.label)); // those are listed above
-  el.innerHTML = `<section class="card"><dl class="facts">${facts.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("")}</dl></section>
+  el.innerHTML = two(`<section class="card"><dl class="facts">${facts.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("")}</dl></section>
     ${p.league.past.length ? `<section class="card"><h2>지난 시즌</h2>${p.league.past.map(([s, pl, r, tr, a, pp, vs]) => `<div class="past">${rankBadge(r)}<span><b>시즌 ${esc(s)} · ${pl > 0 ? placeTag(pl, "") : "순위 없음"}</b><small>${num(tr)} TR · ${num(a || 0, 1)} APM · ${(pp || 0).toFixed(2)} PPS · ${num(vs || 0, 1)} VS</small></span></div>`).join("")}</section>` : ""}
-    ${p.badges.length ? `<section class="card"><h2>배지 ${p.badges.length}개</h2><ul class="badge-list">${badges.slice(0, first).join("")}</ul>${badges.length > first ? `<details><summary>나머지 ${badges.length - first}개</summary><ul class="badge-list">${badges.slice(first).join("")}</ul></details>` : ""}</section>` : ""}
-    ${news.length ? `<section class="card"><h2>소식</h2><ul class="news">${news.map((n) => newsText(n, true)).join("")}</ul></section>` : ""}`;
+    ${p.badges.length ? `<section class="card"><h2>배지 ${p.badges.length}개</h2><ul class="badge-list">${badges.slice(0, first).join("")}</ul>${badges.length > first ? `<details><summary>나머지 ${badges.length - first}개</summary><ul class="badge-list">${badges.slice(first).join("")}</ul></details>` : ""}</section>` : ""}`,
+    `${news.length ? `<section class="card"><h2>소식</h2><ul class="news">${news.map((n) => newsText(n, true)).join("")}</ul></section>` : ""}`);
 }

@@ -6,6 +6,7 @@ import { esc } from "../duel";
 import { MatchIntro } from "../intro";
 import { fromRecord, fromReplay, noteStandings, PLAYABLE, slotsFor, stillThere, type MatchInfo } from "../match";
 import { me } from "../me";
+import { DESKTOP, officialLink, officialUrl, webUrl } from "../official";
 import { fillPace, fillStandings, overviewHtml, recentItem } from "../overview";
 import { fetchReplayById, keepReplay, LoadError, loadRecentReplays, loadRenderSettings, realId, saveRecentReplay } from "../presets";
 import { parseReplayJSON } from "../replay";
@@ -77,7 +78,7 @@ async function inGame(m: MatchInfo) {
     if (location.href !== here) return;
   }
   saveRecentReplay(recentItem(m), "");
-  location.href = `https://tetr.io/#R:${encodeURIComponent(m.id)}`; // the app opens it over this page
+  location.href = webUrl(m.id); // the app opens it over this page
 }
 
 export async function matchPage(el: HTMLElement, raw: string, q: URLSearchParams, page: Page) {
@@ -102,17 +103,19 @@ export async function matchPage(el: HTMLElement, raw: string, q: URLSearchParams
     const app = official && (APP || !plays);
     const kept = !!loadRecentReplays().find((x) => x.id === id)?.keep;
     const here = `<a class="btn ${app ? "" : "primary"}" href="${viewer(id)}">${app ? "여기서 보기" : "▶ 리플레이 보기"}</a>`;
-    const there = `<a class="btn" href="https://tetr.io/#R:${esc(encodeURIComponent(id))}" target="_blank" rel="noopener noreferrer">테트리오 ↗</a>`;
+    const web = `<a class="btn" href="${webUrl(id)}" target="_blank" rel="noopener noreferrer">${DESKTOP ? "웹에서 ↗" : "테트리오 ↗"}</a>`;
+    const there = DESKTOP ? `${plays ? `<a class="btn" ${officialLink(id)}>데스크톱에서 ↗</a>` : ""}${web}` : web;
     box.innerHTML = overviewHtml(m, { link: true, plays });
     box.querySelector(".mt-top")!.insertAdjacentHTML("afterend", `<div class="mt-act">${
-      gone ? `<p class="note">리플레이는 테트리오에서 지워졌어요. 기록만 남아 있어요.</p>` : `${app ? `<button class="btn primary" data-game>▶ 테트리오에서 보기</button>` : ""}${plays ? here : ""}${!app && official ? there : ""}`
+      gone ? `<p class="note">리플레이는 테트리오에서 지워졌어요. 기록만 남아 있어요.</p>` : `${app ? `<button class="btn primary" data-game>▶ ${DESKTOP ? "데스크톱에서 보기" : "테트리오에서 보기"}</button>` : ""}${plays ? here : ""}${official && (!app || DESKTOP) ? there : ""}`
     }${gone ? "" : `<button class="btn ${kept ? "on" : ""}" data-keep aria-pressed="${kept}" title="이 기기에 저장돼요. 테트리오에서 지워져도 열려요">${kept ? "보관됨" : "보관"}</button>`}${
       m.who.length > 1 ? `<a class="btn" href="#/vs/${m.who.map((p) => encodeURIComponent(p.name)).join("/")}">비교</a>` : ""
     }</div>`);
     fillStandings(box, m);
     box.querySelector("[data-game]")?.addEventListener("click", () => {
       if (APP) void inGame(m!);
-      else window.open(`https://tetr.io/#R:${encodeURIComponent(id)}`, "_blank", "noopener");
+      else if (DESKTOP) location.href = officialUrl(id);
+      else window.open(webUrl(id), "_blank", "noopener");
     });
     box.querySelectorAll<HTMLElement>("[data-round]").forEach((b) => b.addEventListener("click", () => (location.href = viewer(id, Number(b.dataset.round)))));
     box.querySelector<HTMLButtonElement>("[data-keep]")?.addEventListener("click", async (e) => {

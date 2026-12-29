@@ -36,7 +36,7 @@
       await page.goto(lab.base + "#/vs/turtle/icly");
       lab.check(await has(page, ".chance", "%"), "versus: no chance between two with a rating");
       await page.goto(lab.base + "#/search");
-      await page.fill("input[type=search]", "vexseryy");
+      await page.fill("main input[type=search]", "vexseryy");
       lab.check(await has(page, "main", "혹시 이 유저?"), "search: nothing suggested for a typo");
       lab.check((await page.$$('main a[href="#/u/vexsery"]')).length > 0, "search: the right name is not suggested");
       await page.goto(lab.base + "#/u/vexseryy");

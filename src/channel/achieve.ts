@@ -2,7 +2,7 @@ import { loadAch, loadAchTop, loadProfile, showable, type AchMeta } from "./data
 import { achText } from "./achtext";
 import { achValue, CATEGORIES, day, duration, esc, firstText, MEDALS, num, placeMark, short, skeleton } from "./format";
 import { row } from "./lists";
-import { choice, failure, type Page } from "./page";
+import { choice, failure, two, type Page } from "./page";
 
 export async function achPage(el: HTMLElement, page: Page) {
   el.innerHTML = `${skeleton(6)}`;
@@ -65,9 +65,9 @@ export async function achOnePage(el: HTMLElement, k: number, who: string, page: 
   if (!page.alive()) return;
   const text = achText(m);
   const more = [m.object, m.desc].filter((t) => t && t !== text);
-  el.innerHTML = `<h1 class="page">${esc(m.name)}</h1><section class="card"><p>${esc(text)}</p>${more.map((t) => `<p class="note">${esc(t)}</p>`).join("")}<p class="note">가진 사람 ${num(m.total)}명${m.event_past ? " · 끝난 이벤트" : ""}</p></section>
-    <div class="whose"></div><div class="medal-cuts">${cutoffs(m)}</div>
-    ${top?.top.length ? `<h2 class="head">순위 ${top.top.length}위까지</h2><ol class="rows">${top.top.map((p, i) => row({ place: `${i + 1}`, cls: p.u === who ? "me" : "", pic: p, c: p.c, sub: day(p.t), value: achValue(m, p.v, p.a) })).join("")}</ol><p class="note end-note">${esc(showable(top.at))} 기준</p>` : lost ? `<div class="rest"></div>` : `<p class="note pad">순위가 없는 업적이에요.</p>`}`;
+  const about = `<section class="card"><p>${esc(text)}</p>${more.map((t) => `<p class="note">${esc(t)}</p>`).join("")}<p class="note">가진 사람 ${num(m.total)}명${m.event_past ? " · 끝난 이벤트" : ""}</p></section>
+    <div class="whose"></div><div class="medal-cuts">${cutoffs(m)}</div>`;
+  el.innerHTML = `<h1 class="page">${esc(m.name)}</h1>${two(about, `${top?.top.length ? `<h2 class="head">순위 ${top.top.length}위까지</h2><ol class="rows">${top.top.map((p, i) => row({ place: `${i + 1}`, cls: p.u === who ? "me" : "", pic: p, c: p.c, sub: day(p.t), value: achValue(m, p.v, p.a) })).join("")}</ol><p class="note end-note">${esc(showable(top.at))} 기준</p>` : lost ? `<div class="rest"></div>` : `<p class="note pad">순위가 없는 업적이에요.</p>`}`)}`;
   if (lost) failure(el.querySelector(".rest")!, page.redraw, "순위를 불러오지 못했어요");
   if (!who) return;
   const x = await loadProfile(who, page.alive, false).catch(() => null);

@@ -1,5 +1,6 @@
 import { countryToFlag, getAvatarUrl, getRankIconUrl, getRankStyle, isRankIconReady } from "../directory";
 import { esc } from "../duel";
+import { DESKTOP, officialLink, officialUrl } from "../official";
 import { loadRenderSettings } from "../presets";
 import type { Match, Run } from "../shape.mjs";
 import { placeOf, topShare, STATS, type AchMeta, type Ladder, type RecordMode, type Stat } from "./data";
@@ -176,13 +177,13 @@ export function replayLink(mode: string, id: string): { href: string; out: boole
   if (!id) return null;
   return mode === "league" || mode === "40l"
     ? { href: loadRenderSettings().showOverview ? `#/match/${encodeURIComponent(id)}` : `watch.html?play=0#R:${encodeURIComponent(id)}`, out: false }
-    : { href: `https://tetr.io/#R:${encodeURIComponent(id)}`, out: true };
+    : { href: officialUrl(id), out: true };
 }
 export function playButton(mode: string, id: string): string {
   const l = replayLink(mode, id);
   if (!l) return "";
-  const what = l.out ? "테트리오에서 보기" : "리플레이 보기";
-  return `<a class="play" href="${l.href}" ${l.out ? 'target="_blank" rel="noopener noreferrer"' : ""} title="${what}" aria-label="${what}">${l.out ? "↗" : "▶"}</a>`;
+  const what = l.out ? (DESKTOP ? "테트리오 데스크톱에서 보기 (Ctrl+클릭은 웹)" : "테트리오에서 보기") : "리플레이 보기";
+  return `<a class="play" ${l.out ? officialLink(id) : `href="${l.href}"`} title="${what}" aria-label="${what}">${l.out ? "↗" : "▶"}</a>`;
 }
 
 // ---------------------------------------------------------------- achievements
