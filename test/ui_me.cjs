@@ -120,7 +120,7 @@
       lab.check(await has(page, ".plot", "받지 못했어요"), "season 1: silent when the archive is down");
       down = false;
       await page.click(".plot ~ .note .renew");
-      lab.check(await has(page, ".plot", "시즌 1 TR") && await has(page, ".plot", "15,2"), "season 1: no graph");
+      lab.check(await has(page, ".plot", "시즌 1 TR 2024년 3월까지") && await has(page, ".plot", "15,2"), "season 1: no graph");
       lab.check(await has(page, ".tab-body", "15,234.5") && await has(page, ".tab-body", "최고 랭크 S · 300판 160승") && await has(page, ".spots", "5,120위"), "season 1: not how it ended");
       await page.click("[data-of=vs]");
       lab.check(await has(page, ".plot", "시즌 1 VS"), "season 1: no VS");

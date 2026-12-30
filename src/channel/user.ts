@@ -432,9 +432,14 @@ async function season1(el: HTMLElement, x: Ctx, k: Stat, here: () => boolean, ag
   }
   const s = STATS[k];
   const points = days.map(([d, tr, row]): [number, number] => [d, k === "tr" ? tr : (["gl", "rd", "gx"].includes(k) ? row[1] : row[4] && row[5]) ? stat(dayNumbers(row), k) : NaN]);
+  // Nobody's days were kept from July 2022 to July 2023: no line across them
+  const hole = Date.UTC(2022, 6, 1) / 86400000;
+  const after = points.findIndex(([d]) => d >= hole);
+  if (after > 0) points.splice(after, 0, [hole, NaN]);
+  const until = new Date((days.at(-1)?.[0] ?? 0) * 86400000);
   if (points.filter(([, v]) => !Number.isNaN(v)).length < 2) plot.innerHTML = `<p class="note pad">시즌 1의 날짜별 기록은 남아 있지 않아요.</p>`;
-  else lineChart(plot, { title: `시즌 1 ${s.label}`, sub: "2024년 3월까지", points, when: (d) => day(d * 86400000), fmt: (v) => `${num(v, digits(k, v))}${s.unit ?? ""}`, tick: (v) => (Math.abs(v) >= 1000 ? num(v) : String(Number(v.toFixed(3)))) });
-  note.innerHTML = `${k === "tr" ? "지금 TR과는 계산이 달라요 · " : ""}자료 <a href="https://ts.dan63.by" target="_blank" rel="noopener noreferrer">p1nkl0bst3r, Tetra Stats</a>`;
+  else lineChart(plot, { title: `시즌 1 ${s.label}`, sub: `${until.getUTCFullYear()}년 ${until.getUTCMonth() + 1}월까지`, points, when: (d) => day(d * 86400000), fmt: (v) => `${num(v, digits(k, v))}${s.unit ?? ""}`, tick: (v) => (Math.abs(v) >= 1000 ? num(v) : String(Number(v.toFixed(3)))) });
+  note.innerHTML = `${k === "tr" ? "지금 TR과는 계산이 달라요. " : ""}2022년 7월~2023년 7월은 원래 자료가 비어 있어요 · 자료 <a href="https://ts.dan63.by" target="_blank" rel="noopener noreferrer">p1nkl0bst3r, Tetra Stats</a>`;
 }
 
 /** What the graph can show; the rest is behind the last button. */
