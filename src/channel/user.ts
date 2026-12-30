@@ -247,13 +247,15 @@ function titleText(t: NonNullable<Profile["title"]>): string {
 const ended = (x: Ctx) => x.p?.league.past.find(([s]) => s === "1");
 /** Whether the page shows season 1. Not carried over to other players: everyone is first seen as they are now. */
 const past = (x: Ctx) => (x.page.state.season === 1 ? ended(x) : undefined);
+/** How many had a rank when season 1 ended: the last place on TETR.IO's own list of it, which no longer changes. */
+const SEASON1_PLAYERS = 49073;
 function season1Card(x: Ctx, [, place, r, tr, a, p, vs, gp = 0, gw = 0, gl = 0, rd = 0, gx = 0, best = "", name = ""]: Profile["league"]["past"][number]): string {
   const me: Numbers = { tr, a: a || 0, p: p || 0, vs: vs || 0, gx, gp, gw };
   const keys = (["a", "p", "vs", "app", "dss", "gx", "win", "gp"] as Stat[]).filter((k) => stat(me, k) > 0);
   const note = [best && best !== "z" ? `최고 랭크 ${best.toUpperCase()}` : "", gp ? `${num(gp)}판 ${num(gw)}승` : "", name && name !== x.name ? `그때 이름 ${esc(name)}` : ""].filter(Boolean).join(" · ");
   return `<section class="card"><h2>테트라 리그 시즌 1 <small>최종 성적</small></h2>
     <div class="league">${rankBadge(r, true)}<div><b class="tr">${num(tr, 1)}</b><i class="unit">TR</i>${gl > 0 ? `<div class="glicko">Glicko: <b>${num(gl)}</b> ± ${Math.round(rd)}</div>` : ""}${place > 0 ? "" : `<div class="where"><small>최종 순위 없음</small></div>`}</div></div>
-    ${place > 0 ? spots(place, -1, "", 0) : ""}
+    ${place > 0 ? spots(place, -1, "", (place / SEASON1_PLAYERS) * 100) : ""}
     <div class="stats">${keys.map((k) => `<div><small>${STATS[k].label}</small><b>${showStat(k, stat(me, k))}</b></div>`).join("")}</div>
     ${note && `<p class="note">${note}</p>`}</section>`;
 }
