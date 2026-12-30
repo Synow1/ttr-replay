@@ -111,7 +111,7 @@ export function shapeProfile({ u, s, flow, score, recent, news }, at) {
       tr: n(L.tr, 2), r: L.rank || "z", br: L.bestrank || "", a: L.apm, p: L.pps, vs: L.vs, gx: gxe(L.gxe), gl: n(L.glicko, 1), rd: n(L.rd, 1),
       gp: L.gamesplayed || 0, gw: L.gameswon || 0, s: L.standing ?? -1, sl: L.standing_local ?? -1, dc: !!L.decaying, pr: L.percentile_rank || "",
       up: L.next_rank || "", upAt: L.next_at ?? -1, down: L.prev_rank || "", downAt: L.prev_at ?? -1,
-      past: Object.values(L.past || {}).map((x) => [x.season, x.placement, x.rank, n(x.tr, 1), x.apm, x.pps, x.vs])
+      past: Object.values(L.past || {}).map((x) => [x.season, x.placement, x.rank, n(x.tr, 1), x.apm, x.pps, x.vs, x.gamesplayed || 0, x.gameswon || 0, n(x.glicko, 1), n(x.rd, 1), gxe(x.gxe), x.bestrank || "", x.username || ""])
     },
     modes,
     zen: s.zen || null,

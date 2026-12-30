@@ -68,7 +68,9 @@ export interface Profile {
   league: {
     tr: number; r: string; br: string; a: number | null; p: number | null; vs: number | null; gx: number; gl: number; rd: number;
     gp: number; gw: number; s: number; sl: number; dc: boolean; pr: string; up: string; upAt: number; down: string; downAt: number;
-    past: [season: string, placement: number, rank: string, tr: number, apm: number, pps: number, vs: number][];
+    /** The last seven are missing in what was collected before. */
+    past: [season: string, placement: number, rank: string, tr: number, apm: number, pps: number, vs: number,
+      gp?: number, gw?: number, gl?: number, rd?: number, gx?: number, best?: string, name?: string][];
   };
   modes: Partial<Record<"40l" | "blitz" | "zenith" | "zenithex", Mode>>;
   zen: { level: number; score: number } | null;

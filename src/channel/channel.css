@@ -100,6 +100,7 @@ button { cursor: pointer; }
 .seg button { border-radius: 10px; }
 .seg button.on { background: rgba(255, 236, 214, 0.16); color: var(--text); }
 .seg.small { margin-top: 8px; display: flex; }
+.seg.seasons { margin: 0 0 12px; max-width: 360px; }
 .aka { margin: 6px 0 8px; font-size: 13px; color: var(--muted); }
 .aka b { color: var(--text); font-weight: 500; }
 .aka summary { min-height: 32px; margin: -6px 0; color: inherit; }

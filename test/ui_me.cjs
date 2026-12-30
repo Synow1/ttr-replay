@@ -116,24 +116,24 @@
         if (down) return r.fulfill({ status: 502, body: "" });
         return r.fulfill({ headers: { "access-control-allow-origin": "*" }, body: "2022-01-01,20,9,14000.123,1600,70,30.5,1.5,\n2022-01-02,25,12,14500,1650,69,31.5,1.52,66\n2024-03-12,300,160,15234.5,1700,68,40,1.7,85\n" });
       }) });
-      await page.click('[data-n="-1"]');
+      await page.click('[data-season="1"]');
       lab.check(await has(page, ".plot", "받지 못했어요"), "season 1: silent when the archive is down");
       down = false;
       await page.click(".plot ~ .note .renew");
       lab.check(await has(page, ".plot", "시즌 1 TR") && await has(page, ".plot", "15,2"), "season 1: no graph");
-      lab.check(await has(page, ".plot ~ .note", "최종 5,120위 · 15,234.5 TR"), "season 1: not how it ended");
+      lab.check(await has(page, ".tab-body", "15,234.5") && await has(page, ".tab-body", "최고 랭크 S · 300판 160승") && await has(page, ".spots", "5,120위"), "season 1: not how it ended");
       await page.click("[data-of=vs]");
       lab.check(await has(page, ".plot", "시즌 1 VS"), "season 1: no VS");
-      await page.click("[data-of=place]");
-      lab.check(await has(page, ".plot", "순위가 남아 있지"), "season 1: a place nobody kept");
-      await page.reload();
-      await page.click('[data-n="-1"]');
+      lab.check(!(await page.$("[data-of=place]")), "season 1: places nobody kept");
+      await page.click('[data-season="0"]');
+      lab.check(await has(page, ".tab-body", "13,010.4") && await has(page, ".tab-body", "플레이 스타일"), "season 1: no way back");
+      await page.click('[data-season="1"]');
       await page.click("[data-of=tr]");
       lab.check(await has(page, ".plot", "시즌 1 TR") && asked === 2, `season 1: asked ${asked} times`);
       // Someone who did not play it has no button for it
       await page.goto(lab.base + "#/u/newcomer");
       await has(page, ".tab-body", "4판 더 하면");
-      lab.check(!(await page.$('[data-n="-1"]')), "season 1: offered to someone without one");
+      lab.check(!(await page.$("[data-season]")), "season 1: offered to someone without one");
     })()
   ]);
   await lab.done("own card, placement, versus, typos, ladder choices");
