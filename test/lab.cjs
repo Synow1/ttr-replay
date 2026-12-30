@@ -181,7 +181,7 @@ function players() {
   });
   add({
     id: "5e9d4eec530bc13f9fdcd2c2", username: "veteran", country: "GB-ENG", best: 24210, runs: 400, matches: 25, flow: Array.from({ length: 40 }, (_, i) => 12500 + i * 10 + (i % 4) * 60),
-    league: { gamesplayed: 412, gameswon: 215, tr: 13010.4, gxe: 61.2, glicko: 1712, rd: 64, rank: "a+", bestrank: "s-", standing: 9120, standing_local: 88, apm: 52.1, pps: 1.94, vs: 109.3, percentile_rank: "a+", next_rank: "s-", next_at: 8000, prev_rank: "a", prev_at: 9900, past: {} }
+    league: { gamesplayed: 412, gameswon: 215, tr: 13010.4, gxe: 61.2, glicko: 1712, rd: 64, rank: "a+", bestrank: "s-", standing: 9120, standing_local: 88, apm: 52.1, pps: 1.94, vs: 109.3, percentile_rank: "a+", next_rank: "s-", next_at: 8000, prev_rank: "a", prev_at: 9900, past: { 1: { season: "1", username: "veteran", country: "GB-ENG", placement: 5120, gamesplayed: 300, gameswon: 160, glicko: 1700, gxe: 60, tr: 15234.5, rd: 70, rank: "s-", bestrank: "s", ranked: true, apm: 40, pps: 1.7, vs: 85 } } }
   });
   return out;
 }

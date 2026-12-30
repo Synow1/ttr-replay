@@ -5,7 +5,7 @@ import { recentDays, type DayRow, type Match, type Mode, type Profile, type Run 
 import { achText } from "./achtext";
 import { lineChart, radar } from "./chart";
 import {
-  addRecent, column, dayNumbers, digits, FRESH, hasLive, loadAch, loadField, loadHome, loadDays, loadLadder, loadProfile, loadRuns, met, nameNow, olderMatches, rowNumbers, rowOf, showable, stars, stat, STAT_GROUPS, STATS, toggleStar, likelyTr,
+  addRecent, column, dayNumbers, digits, FRESH, hasLive, loadAch, loadField, loadHome, loadDays, loadLadder, loadProfile, loadOldDays, loadRuns, met, nameNow, olderMatches, rowNumbers, rowOf, showable, stars, stat, STAT_GROUPS, STATS, toggleStar, likelyTr,
   type AchMeta, type Field, type Found, type Home, type Ladder, type Numbers, type Piece, type RecordMode, type Stat
 } from "./data";
 import {
@@ -233,7 +233,7 @@ function part(t: Tab, x: Ctx): string {
   return JSON.stringify([t, t === "sum" && x.l.at, x.missing.has(pieceOf(t)), x.failed.has(pieceOf(t)), what]);
 }
 /** The same for the graph in the summary: it comes later and is drawn alone. */
-const flowPart = (x: Ctx) => JSON.stringify([x.missing.has("flow"), x.failed.has("flow"), x.p?.flow]);
+const flowPart = (x: Ctx) => JSON.stringify([x.missing.has("flow"), x.failed.has("flow"), x.p?.flow, x.p?.league.past]);
 
 function titleText(t: NonNullable<Profile["title"]>): string {
   if (t.type === "twc") return `🏆 TETR.IO 월드 챔피언십 ${t.detail ?? ""} 우승`;
@@ -384,7 +384,8 @@ function versusAverage(me: Numbers, r: { apm: number; pps: number; vs: number; t
 }
 
 const RANGES: [number, string][] = [[30, "30일"], [90, "90일"], [365, "1년"], [0, "전체"]];
-const ranges = (now: number) => `<div class="seg small">${RANGES.map(([n, t]) => `<button data-n="${n}" class="${n === now ? "on" : ""}" aria-pressed="${n === now}">${t}</button>`).join("")}</div>`;
+const SEASON1 = -1; // in place of a number of days
+const ranges = (now: number, old = false) => `<div class="seg small">${(old ? [...RANGES, [SEASON1, "시즌 1"] as const] : RANGES).map(([n, t]) => `<button data-n="${n}" class="${n === now ? "on" : ""}" aria-pressed="${n === now}">${t}</button>`).join("")}</div>`;
 const pickRange = (el: HTMLElement, f: (days: number) => void) =>
   el.querySelectorAll<HTMLElement>("[data-n]").forEach((b) => b.addEventListener("click", () => f(Number(b.dataset.n))));
 /** The names of before, the last one first; many are folded. */
@@ -395,6 +396,32 @@ function aka(old: string[]): string {
   return some === all.length ? `<p class="aka">${text}</p>` : `<details class="aka"><summary><span>${text} 외 ${all.length - some}개</span></summary><b>${all.slice(some).join(", ")}</b></details>`;
 }
 
+/** The graph of season 1: another TR than today's, so never in one line with it. */
+async function season1(el: HTMLElement, x: Ctx, k: "place" | "top" | Stat, [, place, , tr]: Profile["league"]["past"][number], here: () => boolean, again: () => void) {
+  const plot = el.querySelector<HTMLElement>(".plot")!;
+  const note = el.querySelector<HTMLElement>(".note")!;
+  const end = `최종 ${place && place > 0 ? `${num(place)}위 · ` : ""}${num(tr, 1)} TR`;
+  if (k === "place" || k === "top") {
+    plot.innerHTML = `<p class="note pad">시즌 1은 그날그날 순위가 남아 있지 않아요.</p>`;
+    note.textContent = end;
+    return;
+  }
+  plot.innerHTML = `<div class="skel" style="padding:0"><i style="height:155px"></i></div>`;
+  note.textContent = "시즌 1 기록을 받는 중이에요. 처음엔 10~30초 걸려요";
+  const days = await loadOldDays(x.p!.id).catch(() => null);
+  if (!here()) return;
+  if (!days) {
+    plot.innerHTML = `<p class="note pad">시즌 1 기록을 받지 못했어요.</p>`;
+    note.innerHTML = `${end} <button class="renew">다시 시도</button>`;
+    return note.querySelector("button")!.addEventListener("click", again);
+  }
+  const s = STATS[k];
+  const points = days.map(([d, tr, row]): [number, number] => [d, k === "tr" ? tr : (["gl", "rd", "gx"].includes(k) ? row[1] : row[4] && row[5]) ? stat(dayNumbers(row), k) : NaN]);
+  if (points.filter(([, v]) => !Number.isNaN(v)).length < 2) plot.innerHTML = `<p class="note pad">시즌 1의 날짜별 기록은 남아 있지 않아요.</p>`;
+  else lineChart(plot, { title: `시즌 1 ${s.label}`, sub: "2024년 3월까지", points, when: (d) => day(d * 86400000), fmt: (v) => `${num(v, digits(k, v))}${s.unit ?? ""}`, tick: (v) => (Math.abs(v) >= 1000 ? num(v) : String(Number(v.toFixed(3)))) });
+  note.innerHTML = `${end}${k === "tr" ? " · 지금 TR과는 계산이 달라요" : ""} · 자료 <a href="https://ts.dan63.by" target="_blank" rel="noopener noreferrer">p1nkl0bst3r, Tetra Stats</a>`;
+}
+
 /** What the graph can show; the rest is behind the last button. */
 const FLOWS: ["place" | "top" | Stat, string][] = [["tr", "TR"], ["place", "등수"], ["top", "상위 %"], ["vs", "VS"], ["a", "APM"], ["p", "PPS"], ["app", "APP"], ["gl", "Glicko"]];
 const MORE_FLOWS = STAT_GROUPS.map(([name, keys]): [string, Stat[]] => [name, keys.filter((k) => !["win", "lv", "ar", "gp"].includes(k) && !FLOWS.some(([f]) => f === k))]).filter(([, keys]) => keys.length);
@@ -403,7 +430,8 @@ function trChart(el: HTMLElement, x: Ctx) {
   if (x.missing.has("flow")) return void (el.innerHTML = `<div class="skel" style="padding:0"><i style="height:${lastChoice("flowOf", "tr") === "tr" ? 261 : 280}px"></i></div>`);
   if (x.failed.has("flow")) return failure(el, x.again, "그래프를 불러오지 못했어요");
   const flow = x.p?.flow || [];
-  if (flow.length < 2) return void (el.innerHTML = `<h2>TR 변화</h2><p class="note">아직 그래프가 없어요.</p>`);
+  const ended = x.p?.league.past.find(([s]) => s === "1"); // how season 1 went
+  if (flow.length < 2 && !ended) return void (el.innerHTML = `<h2>TR 변화</h2><p class="note">아직 그래프가 없어요.</p>`);
   const range = choice(x.page, "range", 90);
   const kind = choice<"place" | "top" | Stat>(x.page, "flowOf", "tr");
   const at = new Map<number, DayRow>();
@@ -412,12 +440,14 @@ function trChart(el: HTMLElement, x: Ctx) {
   let turn = 0; // of the drawings; an older one asks for nothing more
   const draw = () => {
     const mine = ++turn;
-    const last = flow[flow.length - 1][0];
-    let pts = range.v ? flow.filter(([d]) => d >= last - range.v) : flow;
+    // Nobody but those who played it has a season 1, and someone may have nothing else
+    const span = flow.length < 2 ? SEASON1 : range.v === SEASON1 && !ended ? 90 : range.v;
+    const last = flow.at(-1)?.[0] ?? 0;
+    let pts = span ? flow.filter(([d]) => d >= last - span) : flow;
     if (pts.length < 2) pts = flow.slice(-2);
     const more = !FLOWS.some(([k]) => k === kind.v);
     el.innerHTML = `<div class="chips scroll flows">${FLOWS.map(([k, t]) => `<button data-of="${k}" class="${k === kind.v ? "on" : ""}" aria-pressed="${k === kind.v}">${t}</button>`).join("")}<label class="${more ? "on" : ""}">${more ? STATS[kind.v as Stat].label : "더보기"} ▾<select aria-label="다른 스탯">${more ? "" : `<option value="" selected hidden></option>`}${MORE_FLOWS.map(([name, keys]) => `<optgroup label="${name}">${keys.map((k) => `<option value="${k}" ${k === kind.v ? "selected" : ""}>${STATS[k].label} · ${STATS[k].hint}</option>`).join("")}</optgroup>`).join("")}</select></label></div>
-      <div class="plot"></div>${ranges(range.v)}<p class="note" role="status" ${kind.v === "tr" ? "hidden" : ""}>&nbsp;</p>`;
+      <div class="plot"></div>${flow.length < 2 ? "" : ranges(span, !!ended)}<p class="note" role="status" ${kind.v === "tr" && span !== SEASON1 ? "hidden" : ""}>&nbsp;</p>`;
     el.querySelectorAll<HTMLElement>("[data-of]").forEach((b) => b.addEventListener("click", () => ((kind.v = b.dataset.of as typeof kind.v), draw())));
     const chips = el.querySelector<HTMLElement>(".flows")!;
     const on = chips.querySelector<HTMLElement>(".on")!;
@@ -428,6 +458,7 @@ function trChart(el: HTMLElement, x: Ctx) {
     pickRange(el, (n) => ((range.v = n), draw()));
     const plot = el.querySelector<HTMLElement>(".plot")!;
     const when = (d: number) => day(d * 86400000);
+    if (span === SEASON1) return void season1(el, x, kind.v, ended!, () => mine === turn && el.isConnected && x.page.alive(), draw);
     if (kind.v === "tr") return lineChart(plot, { title: "TR 변화", sub: "하루 마지막 경기 기준", points: pts, fmt: (v) => num(v), when });
 
     const note = el.querySelector<HTMLElement>(".note")!;

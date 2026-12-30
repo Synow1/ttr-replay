@@ -689,6 +689,35 @@ async function lookUp(name: string, old: Kept | undefined, step: Step, graphs: b
   return x;
 }
 
+/** A day of season 1: its TR, and the rest as in a `DayRow` (no place was kept). */
+export type OldDay = [day: number, tr: number, row: DayRow];
+/** The lines of the archive: date, games, wins, TR, Glicko, RD, APM, PPS, VS. */
+export function oldDays(csv: string): OldDay[] {
+  const out: OldDay[] = [];
+  for (const line of csv.split("\n")) {
+    const [date, , , ...rest] = line.trim().split(",");
+    const [tr, gl, rd, a, p, vs] = rest.map((v) => Number(v) || 0);
+    if (/^\d{4}-\d\d-\d\d$/.test(date) && tr > 0) out.push([Date.parse(date) / 86400000, Number(tr.toFixed(1)), [0, Number(gl.toFixed(1)), Number(rd.toFixed(1)), a, p, vs]]);
+  }
+  return out.sort((x, y) => x[0] - y[0]);
+}
+/**
+ * Season 1 day by day, up to March 2024. TETR.IO itself only tells how it ended; this is p1nkl0bst3r's archive, as Tetra Stats
+ * hands it to any page. It takes that server ten seconds, so it is asked for one player when someone wants to see it, and kept.
+ */
+export async function loadOldDays(id: string): Promise<OldDay[]> {
+  const key = `season1:${id}`;
+  const had = await loadLocal<OldDay[]>(key).catch(() => undefined);
+  if (had) return had;
+  const r = await fetch(`https://ts.dan63.by/oskware_bridge.php?endpoint=TLHistory&user=${encodeURIComponent(id)}`, { signal: AbortSignal.timeout(45000), referrerPolicy: "no-referrer", credentials: "omit" });
+  if (!r.ok && r.status !== 404) throw new Error(`HTTP ${r.status}`);
+  const text = r.ok ? (await r.text()).trim() : "";
+  const days = oldDays(text);
+  if (text && !days.length) throw new Error("not the archive");
+  await saveLocal(key, days).catch(() => {}); // it is over and does not change
+  return days;
+}
+
 /**
  * How the days ended: place, Glicko, APM and so on. What the site has collected comes first, then the rest from TETR.IO,
  * one request a second (see `fillDays`). `count` is about how many matches there were in them.
