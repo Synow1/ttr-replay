@@ -324,11 +324,12 @@ html:not(.pics) .ava { display: none; }
 .tab-body > * { animation: appear 0.25s var(--out) backwards; }
 .still > *, .still .my-shape, .still .line { animation: none; }
 .league { display: flex; align-items: center; gap: 16px; }
-.league .tr { font: 46px/1 var(--tetr); letter-spacing: -0.02em; }
+.league .tr { font: 46px/1 var(--tetr); letter-spacing: -0.02em; margin-left: -3px; } /* the digits have room of their own at the left */
+.league + .note { margin-top: 14px; }
 .unit { color: var(--muted); margin-left: 5px; }
-.glicko { margin-top: 3px; font-size: 15px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.glicko { margin-top: 5px; font-size: 15px; line-height: 1.4; color: var(--muted); font-variant-numeric: tabular-nums; }
 .glicko b { font-weight: 600; color: var(--text); }
-.where { margin-top: 5px; }
+.where { margin-top: 3px; line-height: 1.4; }
 .placing { display: flex; align-items: baseline; margin-bottom: 8px; }
 .placing .tr { font: 46px/1 var(--tetr); }
 .ten { flex: 1; align-self: center; display: flex; gap: 4px; margin-left: 18px; }
