@@ -364,7 +364,7 @@ write("state.json", state);
 // Who has a full profile, with enough to list the ones that are not on the ladder
 const known = collected().map((u) => {
   const p = read(`u/${u}.json`);
-  return { u, i: p.id, av: p.av, c: p.c, r: p.league.r, tr: n(p.league.tr), a: n(p.league.a, 1), p: n(p.league.p, 2), gp: p.league.gp, ...(fs.existsSync(path.join(dir, "pl", `${u}.json`)) ? { pl: 1 } : {}) };
+  return { u, i: p.id, av: p.av, c: p.c, r: p.league.r, tr: n(p.league.tr), a: n(p.league.a, 1), p: n(p.league.p, 2), vs: n(p.league.vs, 1), gp: p.league.gp, ...(fs.existsSync(path.join(dir, "pl", `${u}.json`)) ? { pl: 1 } : {}) };
 });
 write("index.json", { v: VERSION, at: now(), users: known });
 // Pages keep the ladder on the device; this tells them whether there is a newer one without fetching it

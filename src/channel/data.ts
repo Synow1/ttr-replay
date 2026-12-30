@@ -462,6 +462,7 @@ export interface Known {
   tr: number;
   a: number;
   p: number;
+  vs?: number; // not in what was kept before
   gp?: number; // league games this season
   s?: number; // official place, if looked up on this device
   pl?: 1; // the places of old were collected as well

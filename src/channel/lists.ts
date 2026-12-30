@@ -96,7 +96,7 @@ RUN_CELLS.zenith = RUN_CELLS.zenithex = [
 ];
 for (const m of ["40l", "blitz", "zenith"] as const) RUN_CELLS[m].push([{ t: "날짜", less: 1, date: true }, (p) => day(p.t)]);
 
-const abc = (a: number, p: number, vs: number) => `${num(a)} APM · ${p.toFixed(2)} PPS<span class="wide"> · ${num(vs, 1)} VS</span>`;
+const abc = (a: number, p: number, vs: number) => `${num(a)} APM · ${p.toFixed(2)} PPS · ${num(vs)} VS`;
 
 /** Adds rows as the end of the list comes near, so tens of thousands stay light. Coming back, as many as there were. */
 function endless(list: HTMLElement, count: number, item: (i: number) => Item, page: Page) {

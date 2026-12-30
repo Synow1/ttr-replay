@@ -63,13 +63,13 @@ export function near(l: Field, others: string[], q: string): string[] {
 export function ladderRow(l: Field, known: Map<string, Known>, u: string): string {
   const i = l.row.get(u);
   const k = known.get(u);
-  const ap = (a: number, p: number) => `${num(a)} APM · ${p.toFixed(2)} PPS`;
+  const ap = (a: number, p: number, vs?: number) => `${num(a)} APM · ${p.toFixed(2)} PPS${vs ? ` · ${num(vs)} VS` : ""}`;
   if (k && (newerThan(l, k) || (i === undefined && k.tr > 0))) {
     const guess = !k.s && i !== undefined && k.r === "z" && l.r[i] === "z";
-    return row({ place: k.s ? num(k.s) : guess ? placeText(l, i) : "–", cls: guess ? "est" : "", pic: k, c: k.c, badge: rankBadge(k.r), sub: ap(k.a, k.p), value: num(k.tr), unit: "TR" });
+    return row({ place: k.s ? num(k.s) : guess ? placeText(l, i) : "–", cls: guess ? "est" : "", pic: k, c: k.c, badge: rankBadge(k.r), sub: ap(k.a, k.p, k.vs), value: num(k.tr), unit: "TR" });
   }
-  if (i === undefined) return row({ place: "–", pic: k || { u }, c: k?.c || "", sub: k?.gp && k.gp < 10 ? `배치 ${k.gp}/10 · ${ap(k.a, k.p)}` : k?.at === 0 ? "" : "리그 순위 없음", value: "" });
-  return row({ place: placeText(l, i), cls: l.r[i] === "z" ? "est" : "", pic: k || { i: l.id(i), u }, c: k?.c || l.c[i], badge: rankBadge(l.r[i]), sub: ap(l.a[i], l.p[i]), value: num(l.tr[i]), unit: "TR" });
+  if (i === undefined) return row({ place: "–", pic: k || { u }, c: k?.c || "", sub: k?.gp && k.gp < 10 ? `배치 ${k.gp}/10 · ${ap(k.a, k.p, k.vs)}` : k?.at === 0 ? "" : "리그 순위 없음", value: "" });
+  return row({ place: placeText(l, i), cls: l.r[i] === "z" ? "est" : "", pic: k || { i: l.id(i), u }, c: k?.c || l.c[i], badge: rankBadge(l.r[i]), sub: ap(l.a[i], l.p[i], l.vs[i]), value: num(l.tr[i]), unit: "TR" });
 }
 /** Someone just looked up gets their picture where they already stand. */
 export function redraw(box: HTMLElement, l: Field, known: Map<string, Known>, u: string) {
