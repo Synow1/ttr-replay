@@ -595,6 +595,55 @@ select {
 }
 
 /* Transport */
+/* The phone's screen with the fingers: between the boards and the controls, beside the board on a phone held sideways */
+.touch-pad {
+  position: relative;
+  z-index: 11;
+  margin: auto auto 0;
+  width: min(100% - 16px, 32dvh * var(--shape, 2));
+  aspect-ratio: var(--shape, 2);
+  flex: 0 0 auto;
+}
+.touch-pad canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.touch-pad + .dock {
+  margin-top: auto;
+}
+.touch-pad:not(.hidden) + .dock {
+  margin-top: 4px;
+}
+.touch-bar {
+  position: absolute;
+  top: 2px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 4px;
+  white-space: nowrap;
+}
+.touch-bar button:disabled {
+  display: none;
+}
+@media (orientation: landscape) and (max-height: 500px) {
+  .touch-pad {
+    position: absolute;
+    right: calc(env(safe-area-inset-right, 0px) + 8px);
+    top: 50%;
+    transform: translateY(-50%);
+    margin: 0;
+    width: 50%;
+  }
+  .touch-pad:not(.hidden) + .dock {
+    margin-top: auto;
+  }
+  .with-touch .stage {
+    right: calc(50% + 8px);
+  }
+}
+
 .dock {
   position: relative;
   z-index: 12;

@@ -6,7 +6,7 @@
   "description": "Ultra-lightweight mobile-first TETR.IO replay viewer (portrait & landscape, zero-desync S2 engine)",
   "scripts": {
     "build": "node build.mjs",
-    "test": "node test/verify_engine.mjs && node test/verify_analysis.mjs && node test/verify_channel.mjs",
+    "test": "node test/verify_engine.mjs && node test/verify_analysis.mjs && node test/verify_channel.mjs && node test/verify_touch.mjs",
     "test:ui": "node test/run_ui.cjs",
     "test:viewer": "node test/viewer.cjs",
     "typecheck": "tsc --noEmit",

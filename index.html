@@ -86,6 +86,15 @@
       </div>
     </main>
 
+    <!-- The player's fingers, when the app wrote them down -->
+    <div id="touchPad" class="touch-pad hidden">
+      <canvas aria-label="손가락이 닿은 자리"></canvas>
+      <div class="touch-bar">
+        <button id="btnStray" class="text-btn" title="두 버튼 사이에 걸치거나 버튼을 벗어난 터치로 가기"></button>
+        <button id="btnTouchOff" class="text-btn" title="터치 화면 끄기" aria-label="터치 화면 끄기">✕</button>
+      </div>
+    </div>
+
     <!-- Transport: shown with the first match, but it takes its room from the start -->
     <footer id="dock" class="dock" style="visibility:hidden">
       <div class="dock-info">
@@ -166,8 +175,8 @@
           <div>
             <div class="section-label">리플레이 파일</div>
             <label id="fileDropzone" class="dropzone" for="fileInput">
-              <strong>파일 고르기</strong> (.ttrm, .ttr)<span class="drop"> 또는 여기로 끌어 놓기</span>
-              <input id="fileInput" type="file" style="display:none" />
+              <strong>파일 고르기</strong> (.ttrm, .ttr, 앱의 터치 기록)<span class="drop"> 또는 여기로 끌어 놓기</span>
+              <input id="fileInput" type="file" multiple style="display:none" />
             </label>
           </div>
           <div id="loadNote" class="load-note" role="alert"></div>
@@ -263,6 +272,7 @@
           <button data-tool="shot"><b>화면 저장</b><small>지금 장면을 그림으로</small></button>
           <button data-tool="swap"><b>좌우 바꾸기</b><small>응원하는 쪽을 왼쪽으로</small></button>
           <button data-tool="official"><b>테트리오에서 보기</b><small>진짜 게임 화면으로</small></button>
+          <button data-tool="touch"><b id="touchTitle">내 터치 보기</b><small id="touchHint"></small></button>
           <button data-tool="link"><b>링크 복사</b><small>이 경기 주소</small></button>
         </div>
         <div>

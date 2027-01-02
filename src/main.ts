@@ -65,6 +65,9 @@ import { DESKTOP, officialUrl, webUrl } from "./official";
 import { canShare, saveFile, shareFile } from "./savefile";
 import { lookFirstIn } from "./standing";
 import { importSkin, loadSavedSkin, type CustomSkin } from "./skin";
+import { TOUCH_HEAD, type TouchMatch } from "./touch";
+import { keepTouches, touchesFor } from "./touchfiles";
+import { TouchPad } from "./touchpad";
 import { loadBundledPack, loadSavedPack, readPackFiles, savePack } from "./soundpack";
 
 const IN_GAME = DESKTOP ? "▶ 데스크톱에서 보기" : "▶ 테트리오에서 보기";
@@ -213,6 +216,9 @@ class ReplayViewerApp {
   readonly btnFullscreen = document.getElementById("btnFullscreen")!;
 
   #mute = () => {}; // set with the other sound controls
+  #touchPad = new TouchPad(document.getElementById("touchPad")!);
+  #touch: { of: ParsedReplay; match: TouchMatch | null } | null = null;
+  #layOut = () => {}; // set in #setupResizeObserver
   #intro = new MatchIntro(document.getElementById("intro")!);
   #opening = 0; // counts up, so a slow download cannot replace a newer choice
   #waiting: ParsedReplay | null = null;
@@ -254,7 +260,9 @@ class ReplayViewerApp {
   #setupResizeObserver() {
     const updateSize = () => {
       const r = this.stageEl.getBoundingClientRect();
-      const bottom = Math.max(0, r.bottom - this.elDock.getBoundingClientRect().top);
+      const pad = this.#touchPad.el;
+      const low = pad.offsetParent && getComputedStyle(pad).position !== "absolute" ? pad : this.elDock; // beside the board on a phone held sideways
+      const bottom = Math.max(0, r.bottom - low.getBoundingClientRect().top);
       this.stageEl.style.setProperty("--dock", `${bottom}px`);
       const top = this.elMultiPicker.classList.contains("visible") ? this.elMultiPicker : this.elTopbar;
       this.renderer.resize(r.width, r.height, {
@@ -264,7 +272,8 @@ class ReplayViewerApp {
       this.#renderFrame();
     };
     const ro = new ResizeObserver(updateSize);
-    for (const el of [this.stageEl, this.elTopbar, this.elMultiPicker, this.elDock]) ro.observe(el);
+    for (const el of [this.stageEl, this.elTopbar, this.elMultiPicker, this.elDock, this.#touchPad.el]) ro.observe(el);
+    this.#layOut = updateSize;
     window.addEventListener("orientationchange", () => setTimeout(updateSize, 120));
     updateSize();
   }
@@ -388,6 +397,82 @@ class ReplayViewerApp {
     }
   }
 
+  /** Files picked together: the touches first, so that the replay finds them. */
+  async loadFromFiles(files: File[]) {
+    const isTouch = await Promise.all(files.map(async (f) => (await f.slice(0, TOUCH_HEAD.length).text()) === TOUCH_HEAD));
+    const replay = files.find((_, i) => !isTouch[i]);
+    if (replay) for (const f of files.filter((_, i) => isTouch[i])) await keepTouches(await f.text());
+    if (replay) await this.loadFromFile(replay);
+    else await this.#gotTouches(await files[0].text());
+  }
+
+  // ===== FINGERS =====
+
+  /** A file with touches was opened: for the match on screen, or for one opened later. */
+  async #gotTouches(text: string) {
+    await keepTouches(text);
+    const r = this.replay;
+    const match = r && (await touchesFor(r, text));
+    if (r && match) {
+      this.#touch = { of: r, match };
+      this.#hideModals();
+      this.#set({ showTouch: true });
+      this.#syncTouch();
+      return this.#toast("손가락을 리플레이에 맞췄어요");
+    }
+    const note = r ? "이 경기 때 터치가 아니에요. 저장했으니 그때 한 경기를 열면 손가락이 같이 보여요" : "터치 기록을 저장했어요. 이제 그때 한 경기를 열면 손가락이 같이 보여요";
+    document.getElementById("loadNote")!.textContent = note;
+    this.#toast(note);
+  }
+
+  /** Looks for the touches of a match that was opened; true if there are some. */
+  async #findTouches(parsed: ParsedReplay): Promise<boolean> {
+    if (this.#touch?.of === parsed) return !!this.#touch.match;
+    const match = await touchesFor(parsed).catch(() => null);
+    if (this.#touch?.of !== parsed && (this.replay === parsed || this.#waiting === parsed)) this.#touch = { of: parsed, match };
+    this.#syncTouch();
+    return !!match;
+  }
+
+  #touchesNow() {
+    return this.#touch && this.#touch.of === this.replay ? this.#touch.match : null;
+  }
+
+  /** The small phone screen is there when this round's fingers are known and wanted. */
+  #syncTouch() {
+    const match = this.#touchesNow();
+    const track = match?.rounds[this.roundIdx] ?? null;
+    const el = this.#touchPad.el;
+    const on = !!track && this.settings.showTouch;
+    const was = !el.classList.contains("hidden");
+    this.#touchPad.track = track;
+    el.classList.toggle("hidden", !on);
+    document.querySelector(".app")!.classList.toggle("with-touch", on);
+    if (on) el.style.setProperty("--shape", String(this.#touchPad.shape));
+    if (on && !was && match && getComputedStyle(el).position === "absolute" && this.viewMode === "2p") {
+      // No room for two boards beside it: the one these fingers played
+      this.viewMode = this.replay!.players[this.slotIndices[1]]?.id === match.userId && this.slotIndices[1] !== this.slotIndices[0] ? "p2" : "p1";
+      this.#syncViewModeBtn();
+    }
+    const n = track?.strays.length ?? 0;
+    const stray = document.getElementById("btnStray") as HTMLButtonElement;
+    stray.innerHTML = n ? `애매한 터치 <b>${n}</b> ›` : "";
+    stray.disabled = !n;
+    this.#layOut();
+    this.#renderFrame();
+  }
+
+  /** To a second before the next touch that lay between two buttons, or on none. */
+  #nextStray() {
+    const all = this.#touchPad.track?.strays;
+    if (!all?.length || !this.runner) return;
+    const now = this.runner.frame / 0.06;
+    const next = all.find((t) => t > now + 1100) ?? all[0];
+    this.#seekTo(Math.max(0, Math.round((next - 1000) * 0.06)));
+    this.setPlaying(true);
+    this.#syncTransportUI();
+  }
+
   /** Into the list of recent matches, with its file. */
   #remember(parsed: ParsedReplay, text: string) {
     if (!realId(parsed.id)) return;
@@ -459,6 +544,11 @@ class ReplayViewerApp {
     web.classList.toggle("hidden", !DESKTOP || !id);
     web.href = webUrl(id);
     this.#syncKeep(id);
+    own.textContent = "여기서 보기";
+    if (plays)
+      void this.#findTouches(parsed).then((found) => {
+        if (found && this.#waiting === parsed) (inGame ? own : go).textContent = inGame ? "터치랑 보기" : "▶ 터치랑 보기";
+      });
     this.#openModal("modalOverview");
   }
 
@@ -561,6 +651,7 @@ class ReplayViewerApp {
       this.elMultiPicker.classList.remove("visible");
     }
 
+    void this.#findTouches(parsed);
     this.btnAutoNext.style.visibility = parsed.rounds.length > 1 ? "" : "hidden";
     this.#buildRoundPills();
     this.selectRound(round, autoPlay);
@@ -691,6 +782,7 @@ class ReplayViewerApp {
     this.#syncHeader();
     this.#syncTransportUI();
     this.#renderFrame();
+    this.#syncTouch();
     void this.#loadMarks();
   }
 
@@ -949,6 +1041,9 @@ class ReplayViewerApp {
     document.getElementById("clipHint")!.textContent = this.#loop?.b != null ? "반복 구간만 영상으로" : `소리까지 영상으로 (최대 ${CLIP_MAX}초)`;
     const button = (tool: string) => document.querySelector(`[data-tool="${tool}"]`) as HTMLButtonElement;
     for (const tool of ["prevMoment", "nextMoment", "reel", "swap"]) button(tool).classList.toggle("hidden", !multi);
+    const touch = this.#touchesNow();
+    document.getElementById("touchTitle")!.textContent = touch && this.settings.showTouch ? "내 터치 끄기" : "내 터치 보기";
+    document.getElementById("touchHint")!.textContent = touch ? "손가락이 닿은 자리" : "앱에서 보낸 터치 기록 파일 고르기";
     for (const tool of ["official", "link"]) button(tool).disabled = !r || !realId(r.id); // files can come without an id
     this.#openModal("modalTools");
   }
@@ -1003,6 +1098,11 @@ class ReplayViewerApp {
     } else if (tool === "swap") {
       close();
       this.#swapSides();
+    } else if (tool === "touch") {
+      if (!this.#touchesNow()) return (document.getElementById("fileInput") as HTMLInputElement).click();
+      close();
+      this.#set({ showTouch: !this.settings.showTouch });
+      this.#syncTouch();
     } else if (tool === "official") this.#official(this.replay!.id);
     else if (tool === "link") void this.#copyLink();
   }
@@ -1150,6 +1250,7 @@ class ReplayViewerApp {
     const slots = this.#getActiveSlots();
     const layout = this.#computeLayoutMode(slots.length);
     this.renderer.render(slots, layout, this.settings, this.runner.frame);
+    if (this.#touchPad.track && this.settings.showTouch) this.#touchPad.draw(this.runner.frame / 0.06);
   }
 
   #syncTransportUI() {
@@ -2286,16 +2387,21 @@ class ReplayViewerApp {
     const fileInput = document.getElementById("fileInput") as HTMLInputElement;
     const dropzone = document.getElementById("fileDropzone")!;
     fileInput.addEventListener("change", () => {
-      if (fileInput.files && fileInput.files[0]) {
-        this.loadFromFile(fileInput.files[0]);
-        fileInput.value = "";
-      }
+      const files = [...(fileInput.files || [])];
+      fileInput.value = "";
+      if (files.length) void this.loadFromFiles(files);
+    });
+    document.getElementById("btnStray")!.addEventListener("click", () => this.#nextStray());
+    document.getElementById("btnTouchOff")!.addEventListener("click", () => {
+      this.#set({ showTouch: false });
+      this.#syncTouch();
+      this.#toast("도구에서 다시 켤 수 있어요");
     });
     const handleDrop = (e: DragEvent) => {
       e.preventDefault();
       dropzone.classList.remove("dragover");
-      const file = e.dataTransfer?.files?.[0];
-      if (file) this.loadFromFile(file);
+      const files = [...(e.dataTransfer?.files ?? [])];
+      if (files.length) void this.loadFromFiles(files);
       else open(e.dataTransfer?.getData("text") ?? "");
     };
     dropzone.addEventListener("dragover", (e) => {

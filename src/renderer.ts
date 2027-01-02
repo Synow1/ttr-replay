@@ -21,6 +21,7 @@ export interface RenderSettings {
   showOverview: boolean; // the match overview before playing
   showIntro: boolean; // the players come in before the first round
   autoNext: boolean; // the next round follows by itself
+  showTouch: boolean; // the fingers, where the touches of a match are known
   speed: number; // 1 or 2: what a match starts at
 }
 
@@ -37,6 +38,7 @@ export const DEFAULT_RENDER_SETTINGS: RenderSettings = {
   showOverview: true,
   showIntro: true,
   autoNext: true,
+  showTouch: true,
   speed: 1
 };
 

@@ -7,6 +7,7 @@ export interface App {
   savePart(base64: string): boolean;
   saveEnd(good: boolean): boolean;
   share?(): void; // from version 15: offers the file saved last to other apps
+  touches?(from: number, to: number): string; // from version 25: where the fingers landed between two moments (ms), as in touch.ts
 }
 export const APP = (globalThis as any).TTRApp as App | undefined;
 
