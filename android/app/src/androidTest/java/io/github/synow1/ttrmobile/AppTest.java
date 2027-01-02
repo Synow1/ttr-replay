@@ -436,6 +436,35 @@ public class AppTest {
         in.runOnMainSync(() -> app.pad.keyboard = false); // two thumbs look where they press
         tap(rim, y * h, "KeyZ");
         in.runOnMainSync(() -> app.pad.keyboard = true);
+        // While pieces fall a key reaches further than otherwise
+        float far = x * w - (z.size / 2 + 50) * dp;
+        for (int i = 0; i < 40; i++) tap(x * w, y * h, "KeyZ");
+        for (int i = 0; i < 5; i++) {
+            touch(MotionEvent.ACTION_DOWN, x * w, y * h);
+            touch(MotionEvent.ACTION_UP, x * w, y * h);
+        }
+        log();
+        tap(far, y * h, "KeyZ");
+        SystemClock.sleep(2700);
+        touch(MotionEvent.ACTION_DOWN, far, y * h);
+        touch(MotionEvent.ACTION_UP, far, y * h);
+        assertEquals("", log());
+        // Just below the middle between ↑ and ↓ is still ↑, for the one who plays with a finger for each key
+        PadView.Button up = app.pad.button("cw"), down = app.pad.button("soft");
+        float ux = .5f * w, uy = .28f * h, gap = 1.1f * s, line = uy + gap / 2;
+        in.runOnMainSync(() -> {
+            app.pad.setEditing(true);
+            app.pad.setEditing(false); // forgets where the fingers were
+            up.size = down.size = z.size;
+            up.x = down.x = .5f;
+            up.y = uy / h;
+            down.y = (uy + gap) / h;
+        });
+        tap(ux, line + 3 * dp, "ArrowUp");
+        tap(ux, line + 8 * dp, "ArrowDown");
+        in.runOnMainSync(() -> app.pad.keyboard = false);
+        tap(ux, line + 3 * dp, "ArrowDown");
+        in.runOnMainSync(() -> app.pad.keyboard = true);
     }
 
     private void tap(float x, float y, String key) throws Exception {

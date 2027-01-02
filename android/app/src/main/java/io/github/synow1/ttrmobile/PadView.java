@@ -684,6 +684,11 @@ final class PadView extends View {
 
     // dp around a button that are still its own: with the nearest one winning, each key is a zone and not a spot to hit
     private static final float NEAR = 44;
+    // While pieces fall the hand is surely playing, and a finger that strayed further still means its key
+    private static final float FAR = 56;
+    // ↓ is pressed an eighth as often as ↑, so what lands between the two is mostly ↑ pulled short.
+    // In 52 recorded rounds this many dp turned 10 of 13 such slips into ↑ and cost 1 of 283 wanted ↓
+    private static final float YIELD = 9;
     // Without a press for this long nobody is playing: the zones shrink to the buttons, so that TETR.IO's own START and
     // options between them can be tapped
     private static final int IDLE = 4000;
@@ -722,7 +727,7 @@ final class PadView extends View {
 
     private Button at(float x, float y, float reach, boolean leaning, float part) {
         Button best = null;
-        float near = Float.MAX_VALUE;
+        float near = Float.MAX_VALUE, zone = falling() ? FAR : NEAR;
         for (Button b : buttons) {
             if (!b.on && !editing) continue;
             float dx = x - b.x * getWidth() - (leaning ? b.leanX * dp : 0), dy = y - b.y * getHeight() - (leaning ? b.leanY * dp : 0);
@@ -730,7 +735,8 @@ final class PadView extends View {
             float d = (float) Math.hypot(Math.max(0, aside), dy);
             // Glass has no edges to feel, so a finger a little off still gets the nearest key; not the two that end a game
             d -= b.size * dp / 2 * (ends(b) ? 1 : part);
-            if (d < (editing || ends(b) || reach == 0 || SystemClock.uptimeMillis() - pressed > IDLE ? reach : NEAR) * dp && d < near) {
+            if (leaning && keyboard && b.id.equals("soft")) d += YIELD * dp;
+            if (d < (editing || ends(b) || reach == 0 || SystemClock.uptimeMillis() - pressed > IDLE ? reach : zone) * dp && d < near) {
                 if (editing && b == picked && d < 0) return b; // it is drawn over the others
                 near = d;
                 best = b;
