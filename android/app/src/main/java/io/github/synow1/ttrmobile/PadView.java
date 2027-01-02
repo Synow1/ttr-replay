@@ -31,6 +31,9 @@ final class PadView extends View {
     interface Listener {
         void key(Keys key, boolean down);
 
+        /** A short touch that may have been meant for TETR.IO's own button under it; in px of this view, times as in MotionEvent. */
+        void tap(float x, float y, long down, long up);
+
         /** While arranging: the button now selected, or null. */
         void picked(Button b);
 
@@ -685,6 +688,22 @@ final class PadView extends View {
     // options between them can be tapped
     private static final int IDLE = 4000;
     long pressed = -IDLE, retried; // retried: when R was last pressed, 0 if never
+    // Pieces are falling as long as the last presses came this fast: 98% of 5,980 recorded touches. Otherwise a
+    // touch on a button nobody sees there counts twice, as the key and as a tap on what TETR.IO shows, for its START lies
+    // under Space and the zones of the keys around it; during play a tap on the board does nothing
+    private static final int FALLING = 2500;
+    private final long[] lately = new long[5];
+    private int latest;
+    private final SparseArray<float[]> taps = new SparseArray<>(); // finger: where it came down
+
+    private boolean falling() {
+        return lately[latest] > SystemClock.uptimeMillis() - FALLING; // the oldest of them
+    }
+
+    /** Whether this touch lies on something the player sees as a button. */
+    private boolean plain(Button b, float x, float y) {
+        return !silent(b) && seen(b) > 0 && at(x, y, 0, false) == b;
+    }
 
     private Button at(float x, float y, float reach) {
         if (reach == 0 || editing) return at(x, y, reach, false);
@@ -769,7 +788,10 @@ final class PadView extends View {
             }
             if (b == null && peek) reveal(); // lost them
             if (b == null) return action != MotionEvent.ACTION_DOWN; // a first touch beside the buttons is for the game
+            if (!ends(b) && !falling() && !plain(b, e.getX(i), e.getY(i))) taps.put(e.getPointerId(i), new float[]{e.getX(i), e.getY(i), e.getEventTime()});
             pressed = SystemClock.uptimeMillis();
+            lately[latest] = pressed;
+            latest = (latest + 1) % lately.length;
             if (b.id.equals("retry")) retried = pressed;
             lean(b, e.getX(i), e.getY(i));
             hold(e.getPointerId(i), b);
@@ -787,13 +809,20 @@ final class PadView extends View {
             }
         } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_POINTER_UP) {
             if (touches != null) touches.up(e, e.getActionIndex());
-            hold(e.getPointerId(e.getActionIndex()), null);
+            int i = e.getActionIndex();
+            hold(e.getPointerId(i), null);
+            float[] from = taps.get(e.getPointerId(i));
+            taps.remove(e.getPointerId(i));
+            if (from != null && e.getEventTime() - (long) from[2] < TAP && Math.hypot(e.getX(i) - from[0], e.getY(i) - from[1]) < 16 * dp)
+                listener.tap(from[0], from[1], (long) from[2], e.getEventTime());
         } else if (action == MotionEvent.ACTION_CANCEL) {
             if (touches != null) touches.cancelled(e);
             releaseAll();
         }
         return true;
     }
+
+    private static final int TAP = 400;
 
     private void hold(int finger, Button b) {
         Button was = held.get(finger);
@@ -822,6 +851,7 @@ final class PadView extends View {
 
     void releaseAll() {
         held.clear();
+        taps.clear();
         for (Map.Entry<Keys, Integer> p : presses.entrySet())
             if (p.getValue() > 0) {
                 p.setValue(0);

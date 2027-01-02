@@ -36,7 +36,7 @@ import java.util.concurrent.Executors;
  * s time finger x y button: slid over to another; u time finger x y: went up; c time: Android took the touches away
  */
 final class Touches {
-    static final int MOST = 250_000; // bytes in each of the two files
+    static final int MOST = 1_000_000; // bytes in each of the two files; together some four hours of play
     private static final int PLAYING = 4000;
     private final File now, old;
     private final float dp;
@@ -145,6 +145,24 @@ final class Touches {
         } catch (ExecutionException | InterruptedException e) {
             return "";
         }
+    }
+
+    /** The stretches of play that touch this time (wall clock, ms), for the site to lay over a replay. */
+    static String between(String text, long from, long to) {
+        StringBuilder s = new StringBuilder("TTRTOUCH 1\n");
+        for (String part : text.split("(?m)^(?=N )")) {
+            if (!part.startsWith("N ")) continue;
+            try {
+                long began = Long.parseLong(part.split(" ", 3)[1]), last = 0;
+                int at = part.lastIndexOf('\n', part.length() - 2);
+                for (; at > 0 && last == 0; at = part.lastIndexOf('\n', at - 1)) // the last line with a time
+                    if ("dusc".indexOf(part.charAt(at + 1)) >= 0) last = Long.parseLong(part.substring(at + 3).trim().split(" ", 2)[0]);
+                if (began <= to && began + last >= from) s.append(part);
+            } catch (RuntimeException e) {
+                // a line cut short when the phone went off
+            }
+        }
+        return s.toString();
     }
 
     void clear() {

@@ -178,12 +178,13 @@ public class AppTest {
         apart();
         // Beside the buttons the game gets the touch, even with a button pressed after it
         float mx = app.pad.getWidth() / 2f, my = app.pad.getHeight() / 2f;
+        int before = Integer.parseInt(js(app.game, "taps")); // Space, with too few presses before it to be play
         touch(MotionEvent.ACTION_DOWN, mx, my);
         touch(MotionEvent.ACTION_POINTER_DOWN | second, mx, my, cw[0], cw[1]);
         touch(MotionEvent.ACTION_POINTER_UP | second, mx, my, cw[0], cw[1]);
         touch(MotionEvent.ACTION_UP, mx, my);
         assertEquals("+ArrowUp -ArrowUp", log());
-        assertEquals("1", js(app.game, "taps"));
+        assertEquals(before + 1, Integer.parseInt(js(app.game, "taps")));
         // Leaving lets go of what is held
         touch(MotionEvent.ACTION_DOWN, l);
         in.runOnMainSync(app::leave);
@@ -946,6 +947,12 @@ public class AppTest {
         assertEquals(1, seen.get().missed);
         assertEquals(2, seen.get().sums.get("ccw").n);
         assertEquals(-(b.size / 2 + 5) / 2, seen.get().sums.get("ccw").x, 1);
+        // The site gets the part of a given time
+        long now = System.currentTimeMillis();
+        SiteBridge b2 = new SiteBridge(app);
+        assertEquals("TTRTOUCH 1\n" + text.get(), b2.touches(now - 60_000, now));
+        assertEquals("TTRTOUCH 1\n", b2.touches(now - 120_000, now - 60_000));
+        assertEquals("TTRTOUCH 1\n", b2.touches(now + 1000, now + 60_000));
         in.runOnMainSync(app::back);
         in.runOnMainSync(() -> assertTrue(tapText(app.play, "문제 해결")));
         in.runOnMainSync(() -> assertTrue(tapText(app.play, "터치 기록")));
@@ -1082,6 +1089,52 @@ public class AppTest {
         CharSequence[] copied = new CharSequence[1];
         in.runOnMainSync(() -> copied[0] = ((android.content.ClipboardManager) app.getSystemService(android.content.Context.CLIPBOARD_SERVICE)).getPrimaryClip().getItemAt(0).getText());
         assertTrue(String.valueOf(copied[0]), copied[0].toString().contains("광고 막기 켜짐") && copied[0].toString().contains("a.pub.network 1"));
+    }
+
+    /** TETR.IO's own START lies under Space, which nobody sees there: outside play a touch there is the key and a tap on the page. */
+    @Test
+    public void start_under_space() throws Exception {
+        openPlay(false);
+        float dp = app.getResources().getDisplayMetrics().density;
+        float[] space = middle("hard"), z = middle("ccw");
+        PadView.Button b = app.pad.button("ccw");
+        float[] beside = {z[0], z[1] + (b.size / 2 + 30) * dp};
+        js(app.game, "at=[];addEventListener('click',e=>at.push(Math.round(e.clientX),Math.round(e.clientY)));0");
+        js(app.game, "taps=0");
+        tap(space[0], space[1], "Space");
+        tap(space[0] + 60 * dp, space[1], "Space"); // again right after, as someone does whose first tap did nothing
+        SystemClock.sleep(600);
+        assertEquals("2", js(app.game, "taps"));
+        String at = js(app.game, "at.join(' ')").replace("\"", "");
+        float k = Integer.parseInt(js(app.game, "innerWidth")) / (float) app.game.getWidth();
+        assertEquals(at, 4, at.split(" ").length);
+        assertEquals(space[0] * k, Float.parseFloat(at.split(" ")[0]), 3);
+        assertEquals(space[1] * k, Float.parseFloat(at.split(" ")[1]), 3);
+        // A button that is seen there is only itself; with a press before it, the zone around it is wide and taps too
+        tap(z[0], z[1], "KeyZ");
+        SystemClock.sleep(400);
+        assertEquals("2", js(app.game, "taps"));
+        tap(beside[0], beside[1], "KeyZ");
+        SystemClock.sleep(400);
+        assertEquals("3", js(app.game, "taps"));
+        // A finger that stays down holds the key and is no tap
+        SystemClock.sleep(2600);
+        js(app.game, "taps=0");
+        touch(MotionEvent.ACTION_DOWN, space);
+        SystemClock.sleep(600);
+        touch(MotionEvent.ACTION_UP, space);
+        assertEquals("+Space -Space", log());
+        assertEquals("0", js(app.game, "taps"));
+        // While pieces fall, every touch is a key and nothing else
+        for (int i = 0; i < 8; i++) {
+            touch(MotionEvent.ACTION_DOWN, z);
+            touch(MotionEvent.ACTION_UP, z);
+        }
+        js(app.game, "taps=0;log.length=0");
+        tap(space[0], space[1], "Space");
+        tap(beside[0], beside[1], "KeyZ");
+        SystemClock.sleep(400);
+        assertEquals("0", js(app.game, "taps"));
     }
 
     /** Pressing Space shows nothing, for the board lies under it; where buttons show only when pressed it is never there. */

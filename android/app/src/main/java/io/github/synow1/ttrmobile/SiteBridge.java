@@ -12,6 +12,8 @@ import android.webkit.JavascriptInterface;
 
 import java.io.IOException;
 import java.io.OutputStream;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
 
 /** window.TTRApp on the site's pages. Called off the main thread. */
 final class SiteBridge {
@@ -37,6 +39,18 @@ final class SiteBridge {
     @JavascriptInterface
     public void update() {
         app.runOnUiThread(app.updater::start);
+    }
+
+    /** Where the fingers landed between two moments (wall clock, ms), as in the file of Touches. From version 25. */
+    @JavascriptInterface
+    public String touches(double from, double to) {
+        FutureTask<String> all = new FutureTask<>(() -> app.touches.text());
+        app.runOnUiThread(all);
+        try {
+            return Touches.between(all.get(5, TimeUnit.SECONDS), (long) from, (long) to);
+        } catch (Exception e) {
+            return "";
+        }
     }
 
     // A file made in the page goes to the Downloads folder, handed over in pieces

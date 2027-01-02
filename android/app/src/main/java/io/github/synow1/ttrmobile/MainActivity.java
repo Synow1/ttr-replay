@@ -17,6 +17,7 @@ import android.view.Display;
 import android.view.InputDevice;
 import android.view.KeyCharacterMap;
 import android.view.KeyEvent;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowInsets;
@@ -422,6 +423,11 @@ public final class MainActivity extends Activity {
                 }
 
                 @Override
+                public void tap(float x, float y, long down, long up) {
+                    tapGame(x, y, down, up);
+                }
+
+                @Override
                 public void picked(PadView.Button b) {
                     menu.picked(b);
                 }
@@ -660,6 +666,23 @@ public final class MainActivity extends Activity {
         long now = SystemClock.uptimeMillis();
         game.dispatchKeyEvent(new KeyEvent(now, now, down ? KeyEvent.ACTION_DOWN : KeyEvent.ACTION_UP, k.code, 0, 0,
             KeyCharacterMap.VIRTUAL_KEYBOARD, k.scan, 0, InputDevice.SOURCE_KEYBOARD));
+    }
+
+    /** A touch on TETR.IO's page itself, at a place of the pad over it. */
+    private void tapGame(float x, float y, long down, long up) {
+        if (game == null) return;
+        int[] a = new int[2], b = new int[2];
+        pad.getLocationInWindow(a);
+        game.getLocationInWindow(b);
+        x += a[0] - b[0];
+        y += a[1] - b[1];
+        if (x < 0 || y < 0 || x >= game.getWidth() || y >= game.getHeight()) return;
+        for (int what : new int[]{MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP}) {
+            MotionEvent e = MotionEvent.obtain(down, what == MotionEvent.ACTION_DOWN ? down : up, what, x, y, 0);
+            e.setSource(InputDevice.SOURCE_TOUCHSCREEN);
+            game.dispatchTouchEvent(e);
+            e.recycle();
+        }
     }
 
     /** To the site with the game in a small window: it goes on, for instance with the search for an opponent. */
