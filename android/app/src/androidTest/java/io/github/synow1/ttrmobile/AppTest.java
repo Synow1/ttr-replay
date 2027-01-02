@@ -439,16 +439,16 @@ public class AppTest {
         // While pieces fall a key reaches further than otherwise
         float far = x * w - (z.size / 2 + 50) * dp;
         for (int i = 0; i < 40; i++) tap(x * w, y * h, "KeyZ");
+        SystemClock.sleep(2700);
+        touch(MotionEvent.ACTION_DOWN, far, y * h);
+        touch(MotionEvent.ACTION_UP, far, y * h);
+        assertEquals("", log());
         for (int i = 0; i < 5; i++) {
             touch(MotionEvent.ACTION_DOWN, x * w, y * h);
             touch(MotionEvent.ACTION_UP, x * w, y * h);
         }
         log();
         tap(far, y * h, "KeyZ");
-        SystemClock.sleep(2700);
-        touch(MotionEvent.ACTION_DOWN, far, y * h);
-        touch(MotionEvent.ACTION_UP, far, y * h);
-        assertEquals("", log());
         // Just below the middle between ↑ and ↓ is still ↑, for the one who plays with a finger for each key
         PadView.Button up = app.pad.button("cw"), down = app.pad.button("soft");
         float ux = .5f * w, uy = .28f * h, gap = 1.1f * s, line = uy + gap / 2;
